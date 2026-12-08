@@ -46,6 +46,8 @@ import {
   makeDefaultPeriod,
   makeKey,
 } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 export default function BudgetView({
   budgetData = {},
@@ -219,6 +221,11 @@ export default function BudgetView({
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => !onlyUnpaid || !item.done);
   }, [periodData.expenses, onlyUnpaid]);
+
+  const expensesPagination = usePaginatedList(visibleExpenses, {
+    defaultPageSize: 10,
+    resetKey: `${monthKey}|${periodKey}|${onlyUnpaid}`,
+  });
 
   const overviewChartData = useMemo(() => {
     const cats = { Fixed: { b: 0, a: 0 }, Debt: { b: 0, a: 0 }, Investment: { b: 0, a: 0 }, Variable: { b: 0, a: 0 } };
@@ -421,17 +428,24 @@ export default function BudgetView({
 
             {/* Expense Checklist */}
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-3">
+              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0 pb-3">
                 <div>
                   <CardTitle>Planned Bills &amp; Expenses</CardTitle>
                   <CardDescription>
                     {(periodData.expenses || []).filter((e) => e.done).length} of {(periodData.expenses || []).length} marked paid
                   </CardDescription>
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
-                  <Switch checked={onlyUnpaid} onCheckedChange={setOnlyUnpaid} />
-                  <span>Unpaid only</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
+                    <Switch checked={onlyUnpaid} onCheckedChange={setOnlyUnpaid} />
+                    <span>Unpaid only</span>
+                  </label>
+                  <PageSizeSelect
+                    value={expensesPagination.pageSize}
+                    onChange={expensesPagination.setPageSize}
+                    options={expensesPagination.pageSizeOptions}
+                  />
+                </div>
               </CardHeader>
               <CardContent>
                 {visibleExpenses.length === 0 ? (
@@ -469,7 +483,7 @@ export default function BudgetView({
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {visibleExpenses.map(({ item, idx }) => {
+                          {expensesPagination.visibleItems.map(({ item, idx }) => {
                             const diff = (Number(item.budget) || 0) - (Number(item.amount) || 0);
                             const isConfirming = confirmDeleteIdx === idx;
                             return (
@@ -553,7 +567,7 @@ export default function BudgetView({
 
                     {/* Mobile iPhone Tap Cards */}
                     <div className="md:hidden divide-y divide-border">
-                      {visibleExpenses.map(({ item, idx }) => {
+                      {expensesPagination.visibleItems.map(({ item, idx }) => {
                         const isConfirming = confirmDeleteIdx === idx;
                         return (
                           <div key={`${item.name}-${idx}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
@@ -613,6 +627,7 @@ export default function BudgetView({
                         );
                       })}
                     </div>
+                    <DataPagination pagination={expensesPagination} itemLabel="expenses" />
                   </>
                 )}
               </CardContent>

@@ -1,73 +1,104 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BarChart,
-  Bar,
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  AreaChart,
-  Area,
 } from "recharts";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  FileCode2,
+  History,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  ScanSearch,
+  Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  X,
+} from "lucide-react";
+import { usePaginatedList } from "@/hooks/usePaginatedList";
+import { DataPagination, PageSizeSelect } from "@/components/ui/data-pagination";
+import { KpiCard } from "@/components/tremor/AnalyticsKit";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/primitives";
 
-// Solid-color DTCG-aligned palette (Zero gradients per DOCTRINE.md Rule 2)
-const PALETTE = {
-  bg: "#020814",
-  panel: "#07111f",
-  card: "#0f1a2a",
-  cardElevated: "#101d31",
-  highContrast: "#050b16",
-  border: "#1c2b42",
-  text: "#ffffff",
-  soft: "#eef5ff",
-  muted: "#9fb1c9",
-  green: "#24d17e",
-  greenBg: "#0a2e1f",
-  red: "#ff514f",
-  redBg: "#3b0d11",
-  amber: "#f2a71b",
-  amberBg: "#332206",
-  blue: "#4b8dff",
-  blueBg: "#0d2347",
-  teal: "#30d6b0",
-  purple: "#7257ff",
+const SEV_META = {
+  CRITICAL: {
+    label: "CRITICAL",
+    badge: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+    bar: "bg-rose-500",
+  },
+  HIGH: {
+    label: "HIGH",
+    badge: "border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+    bar: "bg-orange-500",
+  },
+  MEDIUM: {
+    label: "MEDIUM",
+    badge: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    bar: "bg-amber-500",
+  },
+  LOW: {
+    label: "LOW",
+    badge: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+    bar: "bg-sky-500",
+  },
+  INFO: {
+    label: "INFO",
+    badge: "border-border bg-secondary text-muted-foreground",
+    bar: "bg-slate-400",
+  },
 };
 
-const SEV_STYLE = {
-  CRITICAL: { fg: "#ffffff", bg: "#991b1b", border: "#ff514f", label: "CRITICAL" },
-  HIGH: { fg: "#ffffff", bg: "#9a3412", border: "#fb923c", label: "HIGH" },
-  MEDIUM: { fg: "#050b16", bg: "#f2a71b", border: "#fbbf24", label: "MEDIUM" },
-  LOW: { fg: "#eef5ff", bg: "#1e3a8a", border: "#60a5fa", label: "LOW" },
-  INFO: { fg: "#eef5ff", bg: "#101d31", border: "#1c2b42", label: "INFO" },
+const STATUS_META = {
+  PENDING_REVIEW: {
+    label: "Awaiting Approval",
+    badge: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  APPROVED_QUEUED: {
+    label: "Approved & Queued",
+    badge: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  },
+  FIXED_VERIFIED: {
+    label: "Verified & Fixed",
+    badge: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  ROLLED_BACK: {
+    label: "Rolled Back",
+    badge: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  },
+  IGNORED: {
+    label: "Ignored",
+    badge: "border-border bg-secondary text-muted-foreground",
+  },
 };
-
-const STATUS_STYLE = {
-  PENDING_REVIEW: { fg: "#fbbf24", bg: "#332206", label: "Awaiting Approval" },
-  APPROVED_QUEUED: { fg: "#38bdf8", bg: "#0d2347", label: "Approved & Queued" },
-  FIXED_VERIFIED: { fg: "#4ade80", bg: "#0a2e1f", label: "Verified & Fixed" },
-  ROLLED_BACK: { fg: "#fca5a5", bg: "#3b0d11", label: "Rolled Back" },
-  IGNORED: { fg: "#9fb1c9", bg: "#101d31", label: "Ignored" },
-};
-
-function solidBtnStyle({ bg = PALETTE.cardElevated, fg = PALETTE.text, border = PALETTE.border, disabled = false }) {
-  return {
-    minHeight: 44,
-    padding: "10px 16px",
-    borderRadius: 8,
-    border: `2px solid ${border}`,
-    backgroundColor: bg,
-    color: fg,
-    fontSize: 13,
-    fontWeight: 700,
-    cursor: disabled ? "not-allowed" : "pointer",
-    opacity: disabled ? 0.55 : 1,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  };
-}
 
 function downloadFile(filename, content, mimeType) {
   const blob = new Blob([content], { type: mimeType });
@@ -133,7 +164,6 @@ export function useCodeSentinelLive({ budgetData, setBudgetData, session, canWri
       persistSnapshot(fJson.summary, fJson.findings, lJson.logs);
       return true;
     } catch {
-      // Fallback to cloud API (Vercel deployment mode)
       if (session?.access_token) {
         try {
           const res = await fetch("/api/admin/code-sentinel", {
@@ -293,7 +323,6 @@ export function useCodeSentinelLive({ budgetData, setBudgetData, session, canWri
           await fetchFromDaemon();
           return { ok: true, data };
         } else {
-          // Cloud mode (Vercel) — route via /api/admin/code-sentinel
           const actionMap = {
             "/approve-fix": "approve",
             "/ignore": "ignore",
@@ -372,72 +401,34 @@ export function useCodeSentinelLive({ budgetData, setBudgetData, session, canWri
  */
 export function CodeSentinelNotificationBanner({ toast, onDismiss, onReview }) {
   if (!toast) return null;
-  const sev = SEV_STYLE[toast.severity] || SEV_STYLE.INFO;
+  const sev = SEV_META[toast.severity] || SEV_META.INFO;
   return (
     <div
       role="alert"
-      style={{
-        position: "fixed",
-        right: 20,
-        bottom: 20,
-        zIndex: 99980,
-        maxWidth: 440,
-        backgroundColor: PALETTE.highContrast,
-        border: `2px solid ${sev.border}`,
-        borderRadius: 12,
-        padding: 16,
-        boxShadow: "0 18px 40px rgba(0,0,0,0.6)",
-        color: PALETTE.text,
-      }}
+      className="fixed bottom-5 right-5 z-[99980] w-[calc(100vw-2.5rem)] max-w-md rounded-xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
-        <span
-          style={{
-            backgroundColor: sev.bg,
-            color: sev.fg,
-            border: `1px solid ${sev.border}`,
-            padding: "3px 9px",
-            borderRadius: 6,
-            fontSize: 11,
-            fontWeight: 800,
-          }}
-        >
-          🛡️ CODE SENTINEL · {sev.label}
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${sev.badge}`}>
+          <ShieldAlert className="h-3.5 w-3.5" />
+          Code Sentinel · {sev.label}
         </span>
-        <button
-          type="button"
-          onClick={onDismiss}
-          style={{
-            backgroundColor: "transparent",
-            border: `1px solid ${PALETTE.border}`,
-            color: PALETTE.muted,
-            borderRadius: 6,
-            padding: "4px 10px",
-            cursor: "pointer",
-            fontWeight: 700,
-          }}
-        >
+        <Button type="button" variant="ghost" size="sm" onClick={onDismiss} className="h-7 px-2 text-xs">
           Dismiss
-        </button>
+        </Button>
       </div>
-      <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>{toast.title}</div>
-      <div style={{ fontSize: 13, color: PALETTE.soft, marginBottom: 12, lineHeight: 1.45 }}>{toast.message}</div>
-      <button
-        type="button"
-        onClick={() => onReview(toast.findingId)}
-        style={solidBtnStyle({ bg: PALETTE.blueBg, fg: PALETTE.text, border: PALETTE.blue })}
-      >
-        🔍 Review & Approve Fix
-      </button>
+      <div className="text-sm font-semibold text-foreground">{toast.title}</div>
+      <div className="mt-1 mb-3 text-xs leading-relaxed text-muted-foreground">{toast.message}</div>
+      <Button type="button" size="sm" onClick={() => onReview(toast.findingId)} className="w-full sm:w-auto">
+        <ScanSearch className="h-4 w-4" />
+        Review &amp; Approve Fix
+      </Button>
     </div>
   );
 }
 
 export default function CodeSentinelTab({
   sentinel,
-  budgetData,
   setBudgetData,
-  sm,
   canUpdate,
   setTab,
   onAppendSecurityLog,
@@ -467,9 +458,7 @@ export default function CodeSentinelTab({
     history: [],
     policy: { watchEnabled: true, autoFixMode: "review-first", notifyEmail: false },
   };
-  const policy = summary.policy || {};
 
-  // Auto-open finding modal if navigated from real-time toast notification
   useEffect(() => {
     if (!initialFindingId) return;
     const match = findings.find((f) => f.id === initialFindingId);
@@ -493,13 +482,15 @@ export default function CodeSentinelTab({
     });
   }, [findings, sevFilter, statusFilter, categoryFilter, searchQuery]);
 
-  const verifiedFixedHistory = useMemo(() => {
-    return findings.filter((f) => f.status === "FIXED_VERIFIED");
-  }, [findings]);
+  const verifiedFixedHistory = useMemo(
+    () => findings.filter((f) => f.status === "FIXED_VERIFIED"),
+    [findings]
+  );
 
-  const ignoredHistory = useMemo(() => {
-    return findings.filter((f) => f.status === "IGNORED");
-  }, [findings]);
+  const ignoredHistory = useMemo(
+    () => findings.filter((f) => f.status === "IGNORED"),
+    [findings]
+  );
 
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
@@ -513,16 +504,15 @@ export default function CodeSentinelTab({
     });
   }, [logs, logSevFilter, logSearch]);
 
-  const chartSeverityData = useMemo(
-    () => [
-      { name: "Critical", count: summary.bySeverity?.CRITICAL || 0 },
-      { name: "High", count: summary.bySeverity?.HIGH || 0 },
-      { name: "Medium", count: summary.bySeverity?.MEDIUM || 0 },
-      { name: "Low", count: summary.bySeverity?.LOW || 0 },
-      { name: "Fixed", count: summary.fixedCount || 0 },
-    ],
-    [summary]
-  );
+  const findingsPagination = usePaginatedList(filteredFindings, {
+    defaultPageSize: 10,
+    resetKey: `${statusFilter}|${sevFilter}|${categoryFilter}|${searchQuery}`,
+  });
+
+  const logsPagination = usePaginatedList(filteredLogs, {
+    defaultPageSize: 10,
+    resetKey: `${logSevFilter}|${logSearch}`,
+  });
 
   const historyChartData = useMemo(() => {
     const pts = Array.isArray(summary.history) ? summary.history : [];
@@ -536,9 +526,11 @@ export default function CodeSentinelTab({
   const handleApproveFix = async (finding) => {
     const res = await sentinel.approveFix(finding.id);
     if (res.ok) {
-      const msg = res.data?.message || (sentinel.daemonMode === "cloud-direct"
-        ? `Fix approved! Queued for Direct Daemon on your PC to apply and verify.`
-        : `Fixed and verified ${finding.filePath}.`);
+      const msg =
+        res.data?.message ||
+        (sentinel.daemonMode === "cloud-direct"
+          ? "Fix approved! Queued for Direct Daemon on your PC to apply and verify."
+          : `Fixed and verified ${finding.filePath}.`);
       setFeedbackBanner({ type: "success", text: msg });
       if (onAppendSecurityLog) {
         onAppendSecurityLog(`Code Sentinel approved fix for ${finding.ruleId} in ${finding.filePath}.`, "INFO");
@@ -625,1257 +617,809 @@ export default function CodeSentinelTab({
     downloadFile(`code-sentinel-history-${stamp}.csv`, [header.join(","), ...rows].join("\n"), "text/csv");
   };
 
-  const scoreColor = summary.score >= 85 ? PALETTE.green : summary.score >= 65 ? PALETTE.amber : PALETTE.red;
+  const scoreToneClass =
+    summary.score >= 85
+      ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
+      : summary.score >= 65
+        ? "text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10"
+        : "text-rose-600 dark:text-rose-400 border-rose-500/30 bg-rose-500/10";
 
   const daemonBadge = useMemo(() => {
     if (sentinel?.daemonMode === "local-ws") {
-      return { text: "● LOCAL DAEMON WS (Live Watching Files)", bg: PALETTE.greenBg, fg: PALETTE.green, border: PALETTE.green };
+      return {
+        text: "Local Daemon Live",
+        cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      };
     }
     if (sentinel?.daemonMode === "cloud-direct") {
-      return { text: "● DIRECT DAEMON ONLINE (Direct Supabase Sync Active)", bg: PALETTE.blueBg, fg: "#38bdf8", border: PALETTE.blue };
+      return {
+        text: "Direct Cloud Sync Active",
+        cls: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+      };
     }
-    return { text: "☁️ CLOUD SNAPSHOT (Run 'npm run sentinel:watch' on PC to enable fix execution)", bg: PALETTE.amberBg, fg: PALETTE.amber, border: PALETTE.amber };
+    return {
+      text: "Cloud Snapshot Mode",
+      cls: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+    };
   }, [sentinel?.daemonMode]);
 
   return (
-    <div style={{ color: PALETTE.soft }}>
-      {/* Top Solid-Color Header Banner (No Gradients) */}
-      <div
-        style={{
-          backgroundColor: PALETTE.panel,
-          border: `2px solid ${PALETTE.border}`,
-          borderRadius: 12,
-          padding: sm ? 16 : 22,
-          marginBottom: 16,
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 16,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-          <div
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 12,
-              backgroundColor: PALETTE.highContrast,
-              border: `3px solid ${scoreColor}`,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <span style={{ fontSize: 24, fontWeight: 900, color: scoreColor, lineHeight: 1 }}>{summary.score}</span>
-            <span style={{ fontSize: 10, fontWeight: 700, color: PALETTE.muted }}>/ 100</span>
-          </div>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 6 }}>
-              <h2 style={{ margin: 0, fontSize: sm ? 18 : 22, fontWeight: 800, color: PALETTE.text }}>
-                🛡️ Code Sentinel — Real-Time Snyk-Style Code Agent
-              </h2>
-              <span
-                style={{
-                  backgroundColor: daemonBadge.bg,
-                  color: daemonBadge.fg,
-                  border: `1px solid ${daemonBadge.border}`,
-                  padding: "4px 10px",
-                  borderRadius: 999,
-                  fontSize: 11,
-                  fontWeight: 800,
-                }}
-              >
-                {sentinel?.scanning ? "⏳ SCANNING REPOSITORY…" : daemonBadge.text}
-              </span>
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <Card>
+        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div
+              className={`flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-xl border font-mono ${scoreToneClass}`}
+            >
+              <span className="text-2xl font-bold leading-none tabular-nums">{summary.score}</span>
+              <span className="mt-1 text-[10px] font-medium text-muted-foreground">/ 100</span>
             </div>
-            <div style={{ fontSize: 13, color: PALETTE.muted, lineHeight: 1.45 }}>
-              Strict <strong style={{ color: PALETTE.amber }}>Approve-First</strong> security gate: All findings require human review before applying verified patches & Quality Gate builds.
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+                  <Shield className="h-5 w-5 text-primary" />
+                  Code Sentinel Security Agent
+                </h2>
+                <span className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${daemonBadge.cls}`}>
+                  {sentinel?.scanning ? "Scanning repository..." : daemonBadge.text}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Strict <strong className="font-semibold text-foreground">Approve-First</strong> security gate: all findings require human review before applying verified patches and Quality Gate builds.
+              </p>
             </div>
           </div>
-        </div>
 
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            disabled={sentinel?.actionBusy || sentinel?.scanning}
-            onClick={() => sentinel.runScan(true)}
-            style={solidBtnStyle({
-              bg: PALETTE.blueBg,
-              fg: PALETTE.text,
-              border: PALETTE.blue,
-              disabled: sentinel?.actionBusy || sentinel?.scanning,
-            })}
-          >
-            {sentinel?.scanning ? "⏳ Scanning…" : "🔍 Run Full Scan"}
-          </button>
-          <button
-            type="button"
-            onClick={() => sentinel.refresh()}
-            style={solidBtnStyle({ bg: PALETTE.card, fg: PALETTE.soft, border: PALETTE.border })}
-          >
-            ↻ Refresh Cloud Sync
-          </button>
-        </div>
-      </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              disabled={sentinel?.actionBusy || sentinel?.scanning}
+              onClick={() => sentinel.runScan(true)}
+              className="min-h-[40px]"
+            >
+              <ScanSearch className="h-4 w-4" />
+              {sentinel?.scanning ? "Scanning..." : "Run Full Scan"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => sentinel.refresh()}
+              className="min-h-[40px]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Refresh Sync
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* Sub-Navigation: Dashboard vs Historical Audits vs Real-Time Logs */}
-      <div style={{ display: "flex", gap: 10, marginBottom: 16, flexWrap: "wrap" }}>
-        <button
-          type="button"
-          onClick={() => setSubView("dashboard")}
-          style={solidBtnStyle({
-            bg: subView === "dashboard" ? PALETTE.blueBg : PALETTE.card,
-            fg: PALETTE.text,
-            border: subView === "dashboard" ? PALETTE.blue : PALETTE.border,
-          })}
-        >
-          📊 Dashboard & Review Queue ({summary.pendingReviewCount || 0} Awaiting Approval)
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubView("history")}
-          style={solidBtnStyle({
-            bg: subView === "history" ? PALETTE.blueBg : PALETTE.card,
-            fg: PALETTE.text,
-            border: subView === "history" ? PALETTE.blue : PALETTE.border,
-          })}
-        >
-          📜 Historical Audits & Verified Fixes ({verifiedFixedHistory.length} Fixed)
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubView("logs")}
-          style={solidBtnStyle({
-            bg: subView === "logs" ? PALETTE.blueBg : PALETTE.card,
-            fg: PALETTE.text,
-            border: subView === "logs" ? PALETTE.blue : PALETTE.border,
-          })}
-        >
-          ⚡ Real-Time Activity & Telemetry ({logs.length})
-        </button>
-      </div>
+      {/* Sub-Navigation Tabs */}
+      <Tabs value={subView} onValueChange={setSubView} className="w-full">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-secondary/60 p-1">
+          <TabsTrigger value="dashboard" className="min-h-[38px] gap-1.5 text-xs sm:text-sm">
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Review Queue ({summary.pendingReviewCount || 0})
+          </TabsTrigger>
+          <TabsTrigger value="history" className="min-h-[38px] gap-1.5 text-xs sm:text-sm">
+            <History className="h-3.5 w-3.5" />
+            Verified Fixes ({verifiedFixedHistory.length})
+          </TabsTrigger>
+          <TabsTrigger value="logs" className="min-h-[38px] gap-1.5 text-xs sm:text-sm">
+            <Terminal className="h-3.5 w-3.5" />
+            Activity Logs ({logs.length})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {/* Feedback Banner */}
       {(feedbackBanner || sentinel?.lastError) && (
         <div
-          style={{
-            backgroundColor:
-              (feedbackBanner?.type || "error") === "success"
-                ? PALETTE.greenBg
-                : feedbackBanner?.type === "info"
-                  ? PALETTE.blueBg
-                  : PALETTE.redBg,
-            border: `2px solid ${
-              (feedbackBanner?.type || "error") === "success"
-                ? PALETTE.green
-                : feedbackBanner?.type === "info"
-                  ? PALETTE.blue
-                  : PALETTE.red
-            }`,
-            borderRadius: 10,
-            padding: "12px 16px",
-            marginBottom: 16,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            color: PALETTE.text,
-            fontSize: 13,
-            fontWeight: 700,
-          }}
+          className={`flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm font-medium ${
+            (feedbackBanner?.type || "error") === "success"
+              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              : feedbackBanner?.type === "info"
+                ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
+          }`}
         >
           <span>{feedbackBanner?.text || sentinel?.lastError}</span>
-          <button
-            type="button"
-            onClick={() => setFeedbackBanner(null)}
-            style={{
-              backgroundColor: "transparent",
-              border: `1px solid ${PALETTE.border}`,
-              color: PALETTE.text,
-              borderRadius: 6,
-              padding: "4px 10px",
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => setFeedbackBanner(null)}>
+            <X className="h-4 w-4" />
+          </Button>
         </div>
       )}
 
-      {/* ───────────────────────────── 1. DASHBOARD SUB-VIEW ───────────────────────────── */}
+      {/* 1. DASHBOARD & REVIEW QUEUE */}
       {subView === "dashboard" && (
-        <>
-          {/* Strict Human-in-the-Loop Mode Guarantee Card */}
-          <div
-            style={{
-              backgroundColor: PALETTE.highContrast,
-              border: `2px solid ${PALETTE.amber}`,
-              borderRadius: 10,
-              padding: "14px 18px",
-              marginBottom: 16,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ fontSize: 22 }}>🔒</span>
+        <div className="space-y-5">
+          {/* Review-First Guarantee Notice */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/50 px-4 py-3">
+            <div className="flex items-start gap-3">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div>
-                <div style={{ fontSize: 14, fontWeight: 900, color: PALETTE.text }}>
-                  Human Review & Approval Required Before Any Code Changes
+                <div className="text-sm font-semibold text-foreground">
+                  Human Review &amp; Approval Required Before Any Code Changes
                 </div>
-                <div style={{ fontSize: 12, color: PALETTE.muted, marginTop: 2 }}>
-                  Every security issue, dependency CVE, or Doctrine finding stays paused until you inspect the root cause, view the unified diff, and click <strong>Approve</strong>.
+                <div className="mt-0.5 text-xs text-muted-foreground">
+                  Every security issue, dependency CVE, or Doctrine finding stays paused until you inspect the root cause, review the diff, and approve.
                 </div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span
-                style={{
-                  backgroundColor: PALETTE.amberBg,
-                  color: PALETTE.amber,
-                  padding: "4px 10px",
-                  borderRadius: 6,
-                  fontSize: 11,
-                  fontWeight: 800,
-                  border: `1px solid ${PALETTE.amber}`,
-                }}
-              >
-                MODE: REVIEW-FIRST (ENFORCED)
-              </span>
-            </div>
+            <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              Mode: Review-First
+            </span>
           </div>
 
           {/* Severity KPI Row */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: sm ? "repeat(2, 1fr)" : "repeat(5, 1fr)",
-              gap: 12,
-              marginBottom: 16,
-            }}
-          >
-            {[
-              { label: "Critical", val: summary.bySeverity?.CRITICAL || 0, color: PALETTE.red, bg: PALETTE.redBg },
-              { label: "High", val: summary.bySeverity?.HIGH || 0, color: "#fb923c", bg: "#3a1608" },
-              { label: "Medium", val: summary.bySeverity?.MEDIUM || 0, color: PALETTE.amber, bg: PALETTE.amberBg },
-              { label: "Low", val: summary.bySeverity?.LOW || 0, color: PALETTE.blue, bg: PALETTE.blueBg },
-              { label: "Verified Fixed", val: summary.fixedCount || 0, color: PALETTE.green, bg: PALETTE.greenBg },
-            ].map((k) => (
-              <div
-                key={k.label}
-                style={{
-                  backgroundColor: k.bg,
-                  border: `2px solid ${k.color}`,
-                  borderRadius: 10,
-                  padding: "14px 16px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.soft, textTransform: "uppercase" }}>
-                  {k.label}
-                </div>
-                <div style={{ fontSize: 28, fontWeight: 900, color: PALETTE.text, marginTop: 4 }}>{k.val}</div>
-              </div>
-            ))}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <KpiCard title="Critical" value={String(summary.bySeverity?.CRITICAL || 0)} tone="negative" />
+            <KpiCard title="High" value={String(summary.bySeverity?.HIGH || 0)} tone="warning" />
+            <KpiCard title="Medium" value={String(summary.bySeverity?.MEDIUM || 0)} tone="warning" />
+            <KpiCard title="Low" value={String(summary.bySeverity?.LOW || 0)} tone="neutral" />
+            <KpiCard title="Verified Fixed" value={String(summary.fixedCount || 0)} tone="positive" />
           </div>
 
           {/* Findings Review Queue */}
-          <div
-            style={{
-              backgroundColor: PALETTE.card,
-              border: `1px solid ${PALETTE.border}`,
-              borderRadius: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginBottom: 14 }}>
-              <input
-                type="text"
-                placeholder="Search file path, rule ID, or vulnerability title..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                style={{
-                  flex: "1 1 240px",
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 12px",
-                  fontSize: 13,
-                }}
-              />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  fontSize: 13,
-                }}
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="PENDING_REVIEW">Awaiting Approval ({summary.pendingReviewCount || 0})</option>
-                <option value="APPROVED_QUEUED">Approved & Queued ({sentinel.approvedCount || 0})</option>
-                <option value="FIXED_VERIFIED">Verified & Fixed ({summary.fixedCount || 0})</option>
-                <option value="ROLLED_BACK">Rolled Back</option>
-                <option value="IGNORED">Ignored</option>
-              </select>
-              <select
-                value={sevFilter}
-                onChange={(e) => setSevFilter(e.target.value)}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  fontSize: 13,
-                }}
-              >
-                <option value="ALL">All Severities</option>
-                <option value="CRITICAL">Critical</option>
-                <option value="HIGH">High</option>
-                <option value="MEDIUM">Medium</option>
-                <option value="LOW">Low</option>
-              </select>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  fontSize: 13,
-                }}
-              >
-                <option value="ALL">All Engines</option>
-                <option value="SAST">SAST (Code)</option>
-                <option value="SCA">SCA (Dependencies)</option>
-                <option value="SECRETS">Secrets</option>
-                <option value="DOCTRINE">Doctrine & UX</option>
-              </select>
-            </div>
-
-            {filteredFindings.length === 0 ? (
-              <div style={{ padding: 28, textAlign: "center", color: PALETTE.muted, fontSize: 14 }}>
-                ✅ No findings match the current filter.
+          <Card>
+            <CardHeader className="border-b border-border pb-4">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 min-w-[210px]">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    placeholder="Search file path, rule ID, or vulnerability title..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="h-10 pl-9 text-base sm:text-sm"
+                  />
+                </div>
+                <NativeSelect
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="h-10 w-auto min-w-[160px] text-base sm:text-sm"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="PENDING_REVIEW">Awaiting Approval ({summary.pendingReviewCount || 0})</option>
+                  <option value="APPROVED_QUEUED">Approved &amp; Queued ({sentinel.approvedCount || 0})</option>
+                  <option value="FIXED_VERIFIED">Verified &amp; Fixed ({summary.fixedCount || 0})</option>
+                  <option value="ROLLED_BACK">Rolled Back</option>
+                  <option value="IGNORED">Ignored</option>
+                </NativeSelect>
+                <NativeSelect
+                  value={sevFilter}
+                  onChange={(e) => setSevFilter(e.target.value)}
+                  className="h-10 w-auto min-w-[130px] text-base sm:text-sm"
+                >
+                  <option value="ALL">All Severities</option>
+                  <option value="CRITICAL">Critical</option>
+                  <option value="HIGH">High</option>
+                  <option value="MEDIUM">Medium</option>
+                  <option value="LOW">Low</option>
+                </NativeSelect>
+                <NativeSelect
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="h-10 w-auto min-w-[135px] text-base sm:text-sm"
+                >
+                  <option value="ALL">All Engines</option>
+                  <option value="SAST">SAST (Code)</option>
+                  <option value="SCA">SCA (Dependencies)</option>
+                  <option value="SECRETS">Secrets</option>
+                  <option value="DOCTRINE">Doctrine &amp; UX</option>
+                </NativeSelect>
+                <PageSizeSelect
+                  value={findingsPagination.pageSize}
+                  onChange={findingsPagination.setPageSize}
+                  options={findingsPagination.pageSizeOptions}
+                />
               </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {filteredFindings.map((f) => {
-                  const sev = SEV_STYLE[f.severity] || SEV_STYLE.MEDIUM;
-                  const st = STATUS_STYLE[f.status] || STATUS_STYLE.PENDING_REVIEW;
-                  return (
+            </CardHeader>
+
+            <CardContent className="p-4">
+              {filteredFindings.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
+                  <ShieldCheck className="mb-2 h-8 w-8 text-emerald-600 dark:text-emerald-400" />
+                  <p className="text-sm font-medium text-foreground">No findings match the current filter.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {findingsPagination.visibleItems.map((f) => {
+                    const sev = SEV_META[f.severity] || SEV_META.MEDIUM;
+                    const st = STATUS_META[f.status] || STATUS_META.PENDING_REVIEW;
+                    return (
+                      <div
+                        key={f.id}
+                        className="relative overflow-hidden rounded-lg border border-border bg-secondary/30 p-4 pl-5"
+                      >
+                        <div className={`absolute inset-y-0 left-0 w-1 ${sev.bar}`} />
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${sev.badge}`}>
+                                {sev.label}
+                              </span>
+                              <span className={`rounded border px-2 py-0.5 text-[11px] font-medium ${st.badge}`}>
+                                {st.label}
+                              </span>
+                              <span className="font-mono text-xs text-muted-foreground">
+                                {f.ruleId} · {f.category}
+                              </span>
+                              {f.autoFixable && (
+                                <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                                  Auto-Fix Ready
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-sm font-semibold text-foreground">{f.title}</div>
+                            <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                              <FileCode2 className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">
+                                {f.filePath}:{f.lineStart}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button type="button" variant="outline" size="sm" onClick={() => setSelectedFinding(f)}>
+                              <ScanSearch className="h-3.5 w-3.5" />
+                              Review &amp; Fix Guide
+                            </Button>
+                            {f.status === "PENDING_REVIEW" && f.autoFixable && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={sentinel?.actionBusy || !canUpdate}
+                                onClick={() => setSelectedFinding(f)}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Review &amp; Approve
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  <DataPagination pagination={findingsPagination} itemLabel="findings" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* 2. HISTORICAL AUDITS & VERIFIED FIXES */}
+      {subView === "history" && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <KpiCard title="Verified Fixes" value={String(verifiedFixedHistory.length)} tone="positive" />
+            <KpiCard title="Historical Scans" value={String((summary.history || []).length)} tone="neutral" />
+            <KpiCard
+              title="Active Posture Score"
+              value={`${summary.score}/100`}
+              tone={summary.score >= 85 ? "positive" : summary.score >= 65 ? "warning" : "negative"}
+            />
+            <KpiCard title="Ignored Exceptions" value={String(ignoredHistory.length)} tone="neutral" />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            <Card className="lg:col-span-7">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">Historical Posture Score &amp; Open Issues Trend</CardTitle>
+                <CardDescription>Last 12 recorded scan checkpoints</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-52 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={
+                        historyChartData.length
+                          ? historyChartData
+                          : [{ time: "Now", score: summary.score, open: 0 }]
+                      }
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="time" stroke="var(--muted-foreground)" fontSize={11} />
+                      <YAxis domain={[0, 100]} stroke="var(--muted-foreground)" fontSize={11} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "var(--popover)",
+                          border: "1px solid var(--border)",
+                          borderRadius: 8,
+                          color: "var(--popover-foreground)",
+                          fontSize: 12,
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="score"
+                        stroke="var(--chart-2)"
+                        fill="var(--chart-2)"
+                        fillOpacity={0.14}
+                        strokeWidth={2}
+                        name="Score"
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="open"
+                        stroke="var(--chart-4)"
+                        fill="var(--chart-4)"
+                        fillOpacity={0.14}
+                        strokeWidth={1.5}
+                        name="Open Issues"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-5">
+              <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
+                <div>
+                  <CardTitle className="text-sm">Recent Scan Sessions</CardTitle>
+                  <CardDescription>Export full audit snapshot</CardDescription>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleExportHistory("csv")}>
+                    <Download className="h-3.5 w-3.5" />
+                    CSV
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => handleExportHistory("json")}>
+                    <Download className="h-3.5 w-3.5" />
+                    JSON
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="max-h-56 overflow-y-auto">
+                  {(summary.history || []).length === 0 ? (
+                    <div className="px-4 py-8 text-center text-xs text-muted-foreground">
+                      No scan sessions recorded yet.
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-secondary/40 hover:bg-secondary/40">
+                          <TableHead className="text-xs">Time</TableHead>
+                          <TableHead className="text-xs">Score</TableHead>
+                          <TableHead className="text-xs">Crit/High</TableHead>
+                          <TableHead className="text-xs">Fixed</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(summary.history || []).slice(-8).reverse().map((h, i) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-mono text-xs text-muted-foreground">
+                              {new Date(h.timestamp).toLocaleTimeString()}
+                            </TableCell>
+                            <TableCell
+                              className={`font-mono text-xs font-semibold ${
+                                h.score >= 85
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-amber-600 dark:text-amber-400"
+                              }`}
+                            >
+                              {h.score}
+                            </TableCell>
+                            <TableCell className="font-mono text-xs text-rose-600 dark:text-rose-400">
+                              {(h.critical || 0) + (h.high || 0)}
+                            </TableCell>
+                            <TableCell className="font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                              {h.fixed || 0}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Verified Fixes Log */}
+          <Card>
+            <CardHeader className="border-b border-border pb-4">
+              <CardTitle className="text-base">
+                Approved &amp; Verified Fixes Log ({verifiedFixedHistory.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-4">
+              {verifiedFixedHistory.length === 0 ? (
+                <div className="py-8 text-center text-sm text-muted-foreground">
+                  No verified fixes recorded yet. When you approve an issue, Code Sentinel applies the patch, passes Quality Gate verification, and logs the record here.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {verifiedFixedHistory.map((f) => (
                     <div
                       key={f.id}
-                      style={{
-                        backgroundColor: PALETTE.cardElevated,
-                        border: `1px solid ${PALETTE.border}`,
-                        borderLeft: `5px solid ${sev.border}`,
-                        borderRadius: 8,
-                        padding: 14,
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 12,
-                      }}
+                      className="flex flex-col gap-3 rounded-lg border border-emerald-500/30 bg-secondary/30 p-4 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div style={{ flex: "1 1 380px" }}>
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 6 }}>
-                          <span
-                            style={{
-                              backgroundColor: sev.bg,
-                              color: sev.fg,
-                              border: `1px solid ${sev.border}`,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 800,
-                            }}
-                          >
-                            {sev.label}
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            Verified &amp; Fixed
                           </span>
-                          <span
-                            style={{
-                              backgroundColor: st.bg,
-                              color: st.fg,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 700,
-                            }}
-                          >
-                            {st.label}
+                          <span className="font-mono text-xs text-muted-foreground">
+                            {f.ruleId} · {f.filePath}:{f.lineStart}
                           </span>
-                          <span style={{ fontSize: 12, fontFamily: "monospace", color: PALETTE.teal }}>
-                            {f.ruleId} · {f.category}
+                          <span className="text-xs text-muted-foreground">
+                            Approved by <strong className="text-foreground">{f.approvedBy || f.fixedBy || "Admin"}</strong>
                           </span>
-                          {f.autoFixable && (
-                            <span
-                              style={{
-                                backgroundColor: PALETTE.greenBg,
-                                color: PALETTE.green,
-                                padding: "2px 8px",
-                                borderRadius: 6,
-                                fontSize: 11,
-                                fontWeight: 700,
-                              }}
-                            >
-                              ⚡ Auto-Fix Available
-                            </span>
-                          )}
                         </div>
-                        <div style={{ fontSize: 15, fontWeight: 800, color: PALETTE.text, marginBottom: 4 }}>
-                          {f.title}
-                        </div>
-                        <div style={{ fontSize: 12, fontFamily: "monospace", color: PALETTE.muted }}>
-                          📄 {f.filePath}:{f.lineStart}
+                        <div className="text-sm font-semibold text-foreground">{f.title}</div>
+                        <div className="text-xs text-muted-foreground">
+                          Fixed At: {f.fixedAt ? new Date(f.fixedAt).toLocaleString() : "Recently"} · Quality Gate: <strong>Passed</strong> · Backup:{" "}
+                          <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                            {f.backupId || "bak_snapshot"}
+                          </code>
                         </div>
                       </div>
 
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedFinding(f)}
-                          style={solidBtnStyle({ bg: PALETTE.blueBg, fg: PALETTE.text, border: PALETTE.blue })}
-                        >
-                          🔍 Review & "How to Fix"
-                        </button>
-                        {f.status === "PENDING_REVIEW" && f.autoFixable && (
-                          <button
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button type="button" variant="outline" size="sm" onClick={() => setSelectedFinding(f)}>
+                          View Diff Snapshot
+                        </Button>
+                        {f.backupId && (
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             disabled={sentinel?.actionBusy || !canUpdate}
-                            onClick={() => setSelectedFinding(f)}
-                            style={solidBtnStyle({
-                              bg: PALETTE.greenBg,
-                              fg: PALETTE.text,
-                              border: PALETTE.green,
-                              disabled: sentinel?.actionBusy || !canUpdate,
-                            })}
+                            onClick={() => handleRollback(f)}
                           >
-                            ✓ Review & Approve Fix
-                          </button>
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Rollback Patch
+                          </Button>
                         )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* ───────────────────────────── 2. HISTORICAL AUDITS SUB-VIEW ───────────────────────────── */}
-      {subView === "history" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {/* Top Historical KPI Cards */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: sm ? "repeat(2, 1fr)" : "repeat(4, 1fr)",
-              gap: 12,
-            }}
-          >
-            {[
-              { label: "Verified Fixes", val: verifiedFixedHistory.length, color: PALETTE.green, bg: PALETTE.greenBg },
-              { label: "Historical Scans", val: (summary.history || []).length, color: PALETTE.blue, bg: PALETTE.blueBg },
-              { label: "Active Posture Score", val: `${summary.score}/100`, color: scoreColor, bg: PALETTE.cardElevated },
-              { label: "Ignored Exceptions", val: ignoredHistory.length, color: PALETTE.muted, bg: PALETTE.card },
-            ].map((k) => (
-              <div
-                key={k.label}
-                style={{
-                  backgroundColor: k.bg,
-                  border: `2px solid ${k.color}`,
-                  borderRadius: 10,
-                  padding: "14px 16px",
-                }}
-              >
-                <div style={{ fontSize: 12, fontWeight: 700, color: PALETTE.soft, textTransform: "uppercase" }}>
-                  {k.label}
+                  ))}
                 </div>
-                <div style={{ fontSize: 26, fontWeight: 900, color: PALETTE.text, marginTop: 4 }}>{k.val}</div>
-              </div>
-            ))}
-          </div>
+              )}
+            </CardContent>
+          </Card>
 
-          {/* Posture Score History Chart + Scan Sessions */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: sm ? "1fr" : "1.2fr 1fr",
-              gap: 14,
-            }}
-          >
-            <div
-              style={{
-                backgroundColor: PALETTE.card,
-                border: `1px solid ${PALETTE.border}`,
-                borderRadius: 10,
-                padding: 16,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: PALETTE.text }}>
-                  📈 Historical Posture Score & Open Issues Trend
-                </div>
-                <div style={{ fontSize: 11, color: PALETTE.muted }}>Last 12 Data Points</div>
-              </div>
-              <div style={{ height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={historyChartData.length ? historyChartData : [{ time: "Now", score: summary.score, open: 0 }]}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={PALETTE.border} />
-                    <XAxis dataKey="time" stroke={PALETTE.muted} fontSize={11} />
-                    <YAxis domain={[0, 100]} stroke={PALETTE.muted} fontSize={11} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: PALETTE.highContrast,
-                        border: `1px solid ${PALETTE.border}`,
-                        color: PALETTE.text,
-                      }}
-                    />
-                    <Area type="monotone" dataKey="score" stroke={PALETTE.green} fill={PALETTE.greenBg} strokeWidth={2} name="Score" />
-                    <Area type="monotone" dataKey="open" stroke={PALETTE.amber} fill={PALETTE.amberBg} strokeWidth={1.5} name="Open Issues" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: PALETTE.card,
-                border: `1px solid ${PALETTE.border}`,
-                borderRadius: 10,
-                padding: 16,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 800, color: PALETTE.text }}>
-                  ⏱️ Recent Scan Sessions
-                </div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    type="button"
-                    onClick={() => handleExportHistory("csv")}
-                    style={solidBtnStyle({ bg: PALETTE.cardElevated, fg: PALETTE.text, border: PALETTE.border })}
-                  >
-                    ⬇ CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleExportHistory("json")}
-                    style={solidBtnStyle({ bg: PALETTE.cardElevated, fg: PALETTE.text, border: PALETTE.border })}
-                  >
-                    ⬇ JSON
-                  </button>
-                </div>
-              </div>
-              <div style={{ maxHeight: 180, overflowY: "auto" }}>
-                {(summary.history || []).length === 0 ? (
-                  <div style={{ color: PALETTE.muted, fontSize: 12, padding: 10 }}>No scan sessions recorded yet.</div>
-                ) : (
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                    <thead>
-                      <tr style={{ textAlign: "left", color: PALETTE.muted }}>
-                        <th style={{ padding: "6px 8px" }}>Time</th>
-                        <th style={{ padding: "6px 8px" }}>Score</th>
-                        <th style={{ padding: "6px 8px" }}>Crit/High</th>
-                        <th style={{ padding: "6px 8px" }}>Fixed</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(summary.history || []).slice(-8).reverse().map((h, i) => (
-                        <tr key={i} style={{ borderTop: `1px solid ${PALETTE.border}` }}>
-                          <td style={{ padding: "6px 8px", color: PALETTE.soft }}>{new Date(h.timestamp).toLocaleTimeString()}</td>
-                          <td style={{ padding: "6px 8px", fontWeight: 800, color: h.score >= 85 ? PALETTE.green : PALETTE.amber }}>{h.score}</td>
-                          <td style={{ padding: "6px 8px", color: PALETTE.red }}>{(h.critical || 0) + (h.high || 0)}</td>
-                          <td style={{ padding: "6px 8px", color: PALETTE.green }}>{h.fixed || 0}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Historical Verified Fixes Table */}
-          <div
-            style={{
-              backgroundColor: PALETTE.card,
-              border: `1px solid ${PALETTE.border}`,
-              borderRadius: 10,
-              padding: 16,
-            }}
-          >
-            <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.text, marginBottom: 12 }}>
-              ✅ Approved & Verified Fixes Log ({verifiedFixedHistory.length})
-            </div>
-            {verifiedFixedHistory.length === 0 ? (
-              <div style={{ padding: 24, textAlign: "center", color: PALETTE.muted, fontSize: 13 }}>
-                No verified fixes recorded yet. When you approve an issue, Code Sentinel applies the patch, passes Quality Gate verification, and records the audit record here.
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {verifiedFixedHistory.map((f) => (
-                  <div
-                    key={f.id}
-                    style={{
-                      backgroundColor: PALETTE.cardElevated,
-                      border: `1px solid ${PALETTE.green}`,
-                      borderRadius: 8,
-                      padding: 14,
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 12,
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 4 }}>
-                        <span
-                          style={{
-                            backgroundColor: PALETTE.greenBg,
-                            color: PALETTE.green,
-                            padding: "2px 8px",
-                            borderRadius: 6,
-                            fontSize: 11,
-                            fontWeight: 800,
-                          }}
-                        >
-                          VERIFIED & FIXED
-                        </span>
-                        <span style={{ fontSize: 12, fontFamily: "monospace", color: PALETTE.teal }}>
-                          {f.ruleId} · {f.filePath}:{f.lineStart}
-                        </span>
-                        <span style={{ fontSize: 11, color: PALETTE.muted }}>
-                          Approved by: <strong style={{ color: PALETTE.text }}>{f.approvedBy || f.fixedBy || "Admin"}</strong>
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 14, fontWeight: 800, color: PALETTE.text }}>{f.title}</div>
-                      <div style={{ fontSize: 12, color: PALETTE.muted, marginTop: 2 }}>
-                        Fixed At: {f.fixedAt ? new Date(f.fixedAt).toLocaleString() : "Recently"} · Quality Gate: <strong>Passed</strong> · Backup: <code style={{ color: PALETTE.teal }}>{f.backupId || "bak_snapshot"}</code>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedFinding(f)}
-                        style={solidBtnStyle({ bg: PALETTE.card, fg: PALETTE.text, border: PALETTE.border })}
-                      >
-                        🔍 View Diff Snapshot
-                      </button>
-                      {f.backupId && (
-                        <button
-                          type="button"
-                          disabled={sentinel?.actionBusy || !canUpdate}
-                          onClick={() => handleRollback(f)}
-                          style={solidBtnStyle({
-                            bg: PALETTE.amberBg,
-                            fg: PALETTE.text,
-                            border: PALETTE.amber,
-                            disabled: sentinel?.actionBusy || !canUpdate,
-                          })}
-                        >
-                          ↩ Rollback Patch
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Historical Exceptions (Ignored) */}
+          {/* Ignored Exceptions */}
           {ignoredHistory.length > 0 && (
-            <div
-              style={{
-                backgroundColor: PALETTE.card,
-                border: `1px solid ${PALETTE.border}`,
-                borderRadius: 10,
-                padding: 16,
-              }}
-            >
-              <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.text, marginBottom: 12 }}>
-                ⚠️ Historical Exceptions (Ignored Issues: {ignoredHistory.length})
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <Card>
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  Historical Exceptions ({ignoredHistory.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5 p-4">
                 {ignoredHistory.map((f) => (
                   <div
                     key={f.id}
-                    style={{
-                      backgroundColor: PALETTE.highContrast,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: 12,
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      flexWrap: "wrap",
-                    }}
+                    className="flex flex-col gap-3 rounded-lg border border-border bg-secondary/30 p-3.5 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: PALETTE.text }}>
+                      <div className="text-sm font-semibold text-foreground">
                         {f.ruleId} — {f.title} ({f.filePath}:{f.lineStart})
                       </div>
-                      <div style={{ fontSize: 12, color: PALETTE.amber, marginTop: 2 }}>
-                        Reason: "{f.ignoredReason || "Accepted by admin"}" · Ignored by: {f.ignoredBy || "Admin"}
+                      <div className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+                        Reason: &ldquo;{f.ignoredReason || "Accepted by admin"}&rdquo; · Ignored by {f.ignoredBy || "Admin"}
                       </div>
                     </div>
-                    <button
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="sm"
                       disabled={sentinel?.actionBusy || !canUpdate}
                       onClick={() => sentinel.reopenFinding(f.id)}
-                      style={solidBtnStyle({
-                        bg: PALETTE.cardElevated,
-                        fg: PALETTE.text,
-                        border: PALETTE.border,
-                        disabled: sentinel?.actionBusy || !canUpdate,
-                      })}
                     >
                       Re-Open for Review
-                    </button>
+                    </Button>
                   </div>
                 ))}
-              </div>
-            </div>
+              </CardContent>
+            </Card>
           )}
         </div>
       )}
 
-      {/* ───────────────────────────── 3. REAL-TIME ACTIVITY LOGS SUB-VIEW ───────────────────────────── */}
+      {/* 3. REAL-TIME ACTIVITY LOGS */}
       {subView === "logs" && (
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `1px solid ${PALETTE.border}`,
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 10,
-              marginBottom: 14,
-            }}
-          >
-            <div style={{ display: "flex", gap: 10, flex: "1 1 340px", flexWrap: "wrap" }}>
-              <input
-                type="text"
-                placeholder="Filter logs by event type, file, or message..."
-                value={logSearch}
-                onChange={(e) => setLogSearch(e.target.value)}
-                style={{
-                  flex: "1 1 220px",
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 12px",
-                  fontSize: 13,
-                }}
-              />
-              <select
-                value={logSevFilter}
-                onChange={(e) => setLogSevFilter(e.target.value)}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 10px",
-                  fontSize: 13,
-                }}
-              >
-                <option value="ALL">All Severities</option>
-                <option value="CRITICAL">CRITICAL</option>
-                <option value="HIGH">HIGH</option>
-                <option value="MEDIUM">MEDIUM</option>
-                <option value="LOW">LOW</option>
-                <option value="INFO">INFO</option>
-              </select>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => handleExportHistory("csv")}
-                style={solidBtnStyle({ bg: PALETTE.cardElevated, fg: PALETTE.text, border: PALETTE.border })}
-              >
-                ⬇ Export CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExportHistory("json")}
-                style={solidBtnStyle({ bg: PALETTE.cardElevated, fg: PALETTE.text, border: PALETTE.border })}
-              >
-                ⬇ Export JSON
-              </button>
-            </div>
-          </div>
-
-          {filteredLogs.length === 0 ? (
-            <div style={{ padding: 28, textAlign: "center", color: PALETTE.muted }}>
-              No audit logs recorded yet. Start `npm run sentinel:watch` or click "Run Full Scan".
-            </div>
-          ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead>
-                  <tr style={{ backgroundColor: PALETTE.highContrast, textAlign: "left" }}>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Timestamp</th>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Event</th>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Severity</th>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Target</th>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Actor</th>
-                    <th style={{ padding: "10px 12px", borderBottom: `2px solid ${PALETTE.border}` }}>Message</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredLogs.slice(0, 150).map((log) => {
-                    const sev = SEV_STYLE[log.severity] || SEV_STYLE.INFO;
-                    return (
-                      <tr
-                        key={log.id}
-                        onClick={() => setSelectedLog(log)}
-                        style={{
-                          cursor: "pointer",
-                          borderBottom: `1px solid ${PALETTE.border}`,
-                          backgroundColor: PALETTE.card,
-                        }}
-                      >
-                        <td style={{ padding: "10px 12px", whiteSpace: "nowrap", color: PALETTE.muted }}>
-                          {new Date(log.timestamp).toLocaleString()}
-                        </td>
-                        <td style={{ padding: "10px 12px", fontFamily: "monospace", color: PALETTE.teal }}>
-                          {log.eventType}
-                        </td>
-                        <td style={{ padding: "10px 12px" }}>
-                          <span
-                            style={{
-                              backgroundColor: sev.bg,
-                              color: sev.fg,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              fontSize: 11,
-                              fontWeight: 800,
-                            }}
-                          >
-                            {sev.label}
-                          </span>
-                        </td>
-                        <td style={{ padding: "10px 12px", fontFamily: "monospace", color: PALETTE.soft }}>
-                          {log.target}
-                        </td>
-                        <td style={{ padding: "10px 12px", color: PALETTE.muted }}>{log.actor}</td>
-                        <td style={{ padding: "10px 12px", color: PALETTE.text }}>{log.message}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ─────────────────────── REVIEW & "HOW TO FIX" MODAL ─────────────────────── */}
-      {selectedFinding && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99995,
-            backgroundColor: "rgba(2, 8, 20, 0.88)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 800,
-              maxHeight: "92vh",
-              overflowY: "auto",
-              backgroundColor: PALETTE.panel,
-              border: `2px solid ${(SEV_STYLE[selectedFinding.severity] || SEV_STYLE.MEDIUM).border}`,
-              borderRadius: 14,
-              padding: 22,
-              color: PALETTE.text,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
-              <div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
-                  <span
-                    style={{
-                      backgroundColor: (STATUS_STYLE[selectedFinding.status] || STATUS_STYLE.PENDING_REVIEW).bg,
-                      color: (STATUS_STYLE[selectedFinding.status] || STATUS_STYLE.PENDING_REVIEW).fg,
-                      padding: "3px 10px",
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 800,
-                    }}
-                  >
-                    STATUS: {(STATUS_STYLE[selectedFinding.status] || STATUS_STYLE.PENDING_REVIEW).label.toUpperCase()}
-                  </span>
-                  <span style={{ fontSize: 12, fontFamily: "monospace", color: PALETTE.teal }}>
-                    {selectedFinding.ruleId} · {selectedFinding.cwe}
-                  </span>
-                </div>
-                <h3 style={{ margin: 0, fontSize: 20, fontWeight: 900 }}>{selectedFinding.title}</h3>
-                <div style={{ fontSize: 12, fontFamily: "monospace", color: PALETTE.muted, marginTop: 4 }}>
-                  📄 {selectedFinding.filePath}:{selectedFinding.lineStart}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedFinding(null)}
-                style={solidBtnStyle({ bg: PALETTE.card, fg: PALETTE.text, border: PALETTE.border })}
-              >
-                ✕ Close
-              </button>
-            </div>
-
-            {/* Approval Notice */}
-            <div
-              style={{
-                backgroundColor: PALETTE.highContrast,
-                border: `1.5px solid ${PALETTE.amber}`,
-                borderRadius: 8,
-                padding: "10px 14px",
-                marginBottom: 14,
-                fontSize: 12,
-                color: PALETTE.soft,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <span>🔒</span>
-              <span>
-                <strong>Approval Checkpoint:</strong> Code Sentinel will never alter your code without your approval. Review the root cause, remediation steps, and diff below before clicking <strong>Approve & Execute Verified Fix</strong>.
-              </span>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: PALETTE.card,
-                border: `1px solid ${PALETTE.border}`,
-                borderRadius: 10,
-                padding: 14,
-                marginBottom: 14,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.amber, marginBottom: 6 }}>
-                1. WHAT IS WRONG (ROOT CAUSE)
-              </div>
-              <div style={{ fontSize: 14, color: PALETTE.soft, lineHeight: 1.5 }}>{selectedFinding.description}</div>
-            </div>
-
-            <div
-              style={{
-                backgroundColor: PALETTE.blueBg,
-                border: `1px solid ${PALETTE.blue}`,
-                borderRadius: 10,
-                padding: 14,
-                marginBottom: 14,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.text, marginBottom: 8 }}>
-                2. HOW TO FIX (STEP-BY-STEP REMEDIATION)
-              </div>
-              <ol style={{ margin: 0, paddingLeft: 20, fontSize: 14, lineHeight: 1.6, color: PALETTE.soft }}>
-                {(selectedFinding.howToFix || []).map((step, idx) => (
-                  <li key={idx}>{step}</li>
-                ))}
-              </ol>
-            </div>
-
-            {selectedFinding.snippet && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.muted, marginBottom: 6 }}>
-                  3. CURRENT CODE SNIPPET
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 12,
-                    borderRadius: 8,
-                    backgroundColor: PALETTE.highContrast,
-                    border: `1px solid ${PALETTE.border}`,
-                    overflowX: "auto",
-                    fontSize: 12,
-                    color: PALETTE.soft,
-                  }}
-                >
-                  {selectedFinding.snippet}
-                </pre>
-              </div>
-            )}
-
-            {selectedFinding.diff && (
-              <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.green, marginBottom: 6 }}>
-                  4. PROPOSED AUTO-FIX UNIFIED DIFF PREVIEW
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 12,
-                    borderRadius: 8,
-                    backgroundColor: PALETTE.highContrast,
-                    border: `1px solid ${PALETTE.green}`,
-                    overflowX: "auto",
-                    fontSize: 12,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {selectedFinding.diff.split("\n").map((line, i) => (
-                    <div
-                      key={i}
-                      style={{
-                        backgroundColor: line.startsWith("+") && !line.startsWith("+++")
-                          ? PALETTE.greenBg
-                          : line.startsWith("-") && !line.startsWith("---")
-                            ? PALETTE.redBg
-                            : "transparent",
-                        color: line.startsWith("+") ? "#86efac" : line.startsWith("-") ? "#fca5a5" : PALETTE.soft,
-                        padding: "0 4px",
-                      }}
-                    >
-                      {line}
-                    </div>
-                  ))}
-                </pre>
-              </div>
-            )}
-
-            {selectedFinding.status === "APPROVED_QUEUED" && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.blueBg,
-                  border: `1.5px solid ${PALETTE.blue}`,
-                  borderRadius: 8,
-                  padding: 12,
-                  marginBottom: 14,
-                  fontSize: 13,
-                  color: "#e0f2fe",
-                }}
-              >
-                ⏳ <strong>Fix Approved!</strong> Approved by {selectedFinding.approvedBy || "Admin"}. The Direct Daemon on your developer PC will pick up this fix, apply the patch, and verify it via `scripts/pre-deploy-check.js`.
-              </div>
-            )}
-
-            {selectedFinding.status === "FIXED_VERIFIED" && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.greenBg,
-                  border: `1.5px solid ${PALETTE.green}`,
-                  borderRadius: 8,
-                  padding: 12,
-                  marginBottom: 14,
-                  fontSize: 13,
-                  color: "#dcfce7",
-                }}
-              >
-                ✅ <strong>Verified & Fixed!</strong> Verified on disk. Backup snapshot: <code style={{ color: PALETTE.teal }}>{selectedFinding.backupId || "snapshot"}</code>.
-              </div>
-            )}
-
-            {selectedFinding.lastFixError && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.redBg,
-                  border: `1px solid ${PALETTE.red}`,
-                  borderRadius: 8,
-                  padding: 12,
-                  marginBottom: 14,
-                  fontSize: 13,
-                  color: PALETTE.text,
-                }}
-              >
-                ⚠️ Last fix attempt failed Quality Gate and was rolled back: {selectedFinding.lastFixError}
-              </div>
-            )}
-
-            {/* Modal Actions */}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                {selectedFinding.autoFixable && selectedFinding.status === "PENDING_REVIEW" && (
-                  <button
-                    type="button"
-                    disabled={sentinel?.actionBusy || !canUpdate}
-                    onClick={() => handleApproveFix(selectedFinding)}
-                    style={solidBtnStyle({
-                      bg: PALETTE.greenBg,
-                      fg: PALETTE.text,
-                      border: PALETTE.green,
-                      disabled: sentinel?.actionBusy || !canUpdate,
-                    })}
-                  >
-                    {sentinel?.actionBusy ? "⏳ Processing Approval…" : "✓ Approve & Execute Verified Fix"}
-                  </button>
-                )}
-                {selectedFinding.backupId && selectedFinding.status === "FIXED_VERIFIED" && (
-                  <button
-                    type="button"
-                    disabled={sentinel?.actionBusy || !canUpdate}
-                    onClick={() => handleRollback(selectedFinding)}
-                    style={solidBtnStyle({
-                      bg: PALETTE.amberBg,
-                      fg: PALETTE.text,
-                      border: PALETTE.amber,
-                      disabled: sentinel?.actionBusy || !canUpdate,
-                    })}
-                  >
-                    ↩ Rollback Patch
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleEscalateToPullboard(selectedFinding)}
-                  style={solidBtnStyle({ bg: PALETTE.cardElevated, fg: PALETTE.text, border: PALETTE.purple })}
-                >
-                  📋 Escalate to Pullboard
-                </button>
-              </div>
-
-              {selectedFinding.status === "PENDING_REVIEW" ? (
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <input
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b border-border pb-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap items-center gap-2 flex-1">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
                     type="text"
-                    placeholder="Reason to ignore..."
-                    value={ignoreReason}
-                    onChange={(e) => setIgnoreReason(e.target.value)}
-                    style={{
-                      minHeight: 44,
-                      backgroundColor: PALETTE.highContrast,
-                      color: PALETTE.text,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: "8px 10px",
-                      fontSize: 13,
-                    }}
+                    placeholder="Filter logs by event type, file, or message..."
+                    value={logSearch}
+                    onChange={(e) => setLogSearch(e.target.value)}
+                    className="h-10 pl-9 text-base sm:text-sm"
                   />
-                  <button
-                    type="button"
-                    disabled={sentinel?.actionBusy || !canUpdate}
-                    onClick={() => handleIgnore(selectedFinding)}
-                    style={solidBtnStyle({
-                      bg: PALETTE.card,
-                      fg: PALETTE.muted,
-                      border: PALETTE.border,
-                      disabled: sentinel?.actionBusy || !canUpdate,
-                    })}
-                  >
-                    Ignore
-                  </button>
                 </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={sentinel?.actionBusy || !canUpdate}
-                  onClick={() => sentinel.reopenFinding(selectedFinding.id).then(() => setSelectedFinding(null))}
-                  style={solidBtnStyle({
-                    bg: PALETTE.card,
-                    fg: PALETTE.text,
-                    border: PALETTE.border,
-                    disabled: sentinel?.actionBusy || !canUpdate,
-                  })}
+                <NativeSelect
+                  value={logSevFilter}
+                  onChange={(e) => setLogSevFilter(e.target.value)}
+                  className="h-10 w-auto min-w-[135px] text-base sm:text-sm"
                 >
-                  Re-Open Finding
-                </button>
-              )}
+                  <option value="ALL">All Severities</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="LOW">LOW</option>
+                  <option value="INFO">INFO</option>
+                </NativeSelect>
+                <PageSizeSelect
+                  value={logsPagination.pageSize}
+                  onChange={logsPagination.setPageSize}
+                  options={logsPagination.pageSizeOptions}
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => handleExportHistory("csv")}>
+                  <Download className="h-3.5 w-3.5" />
+                  Export CSV
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => handleExportHistory("json")}>
+                  <Download className="h-3.5 w-3.5" />
+                  Export JSON
+                </Button>
+              </div>
             </div>
-          </div>
-        </div>
+          </CardHeader>
+
+          <CardContent className="p-0">
+            {filteredLogs.length === 0 ? (
+              <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+                No audit logs recorded yet. Start <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">npm run sentinel:watch</code> or click &ldquo;Run Full Scan&rdquo;.
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-secondary/40 hover:bg-secondary/40">
+                        <TableHead>Timestamp</TableHead>
+                        <TableHead>Event</TableHead>
+                        <TableHead>Severity</TableHead>
+                        <TableHead>Target</TableHead>
+                        <TableHead>Actor</TableHead>
+                        <TableHead>Message</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {logsPagination.visibleItems.map((log) => {
+                        const sev = SEV_META[log.severity] || SEV_META.INFO;
+                        return (
+                          <TableRow
+                            key={log.id}
+                            onClick={() => setSelectedLog(log)}
+                            className="cursor-pointer"
+                          >
+                            <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                              {new Date(log.timestamp).toLocaleString()}
+                            </TableCell>
+                            <TableCell className="font-mono text-xs font-medium text-primary">
+                              {log.eventType}
+                            </TableCell>
+                            <TableCell>
+                              <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${sev.badge}`}>
+                                {sev.label}
+                              </span>
+                            </TableCell>
+                            <TableCell className="font-mono text-xs text-foreground">{log.target}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">{log.actor}</TableCell>
+                            <TableCell className="text-xs text-foreground">{log.message}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+                <div className="border-t border-border px-4 py-3">
+                  <DataPagination pagination={logsPagination} itemLabel="audit logs" />
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
       )}
 
-      {/* ───────────────────────── LOG DETAIL MODAL ───────────────────────── */}
-      {selectedLog && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99995,
-            backgroundColor: "rgba(2, 8, 20, 0.88)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 680,
-              maxHeight: "85vh",
-              overflowY: "auto",
-              backgroundColor: PALETTE.panel,
-              border: `2px solid ${PALETTE.blue}`,
-              borderRadius: 14,
-              padding: 20,
-              color: PALETTE.text,
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>📜 Telemetry / Audit Log Payload</h3>
-              <button
-                type="button"
-                onClick={() => setSelectedLog(null)}
-                style={solidBtnStyle({ bg: PALETTE.card, fg: PALETTE.text, border: PALETTE.border })}
-              >
-                ✕ Close
-              </button>
+      {/* REVIEW & "HOW TO FIX" DIALOG */}
+      <Dialog open={Boolean(selectedFinding)} onOpenChange={(open) => !open && setSelectedFinding(null)}>
+        {selectedFinding && (
+          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+            <DialogHeader>
+              <div className="mb-1 flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                    (STATUS_META[selectedFinding.status] || STATUS_META.PENDING_REVIEW).badge
+                  }`}
+                >
+                  {(STATUS_META[selectedFinding.status] || STATUS_META.PENDING_REVIEW).label}
+                </span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {selectedFinding.ruleId} · {selectedFinding.cwe}
+                </span>
+              </div>
+              <DialogTitle className="text-lg">{selectedFinding.title}</DialogTitle>
+              <DialogDescription className="font-mono text-xs">
+                {selectedFinding.filePath}:{selectedFinding.lineStart}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  <strong>Approval Checkpoint:</strong> Code Sentinel never alters code without your approval. Review the root cause, remediation steps, and diff below before executing.
+                </span>
+              </div>
+
+              <div className="rounded-lg border border-border bg-secondary/40 p-3.5">
+                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  1. Root Cause
+                </div>
+                <p className="text-sm leading-relaxed text-foreground">{selectedFinding.description}</p>
+              </div>
+
+              <div className="rounded-lg border border-border bg-secondary/40 p-3.5">
+                <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  2. Step-by-Step Remediation
+                </div>
+                <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-foreground">
+                  {(selectedFinding.howToFix || []).map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
+                </ol>
+              </div>
+
+              {selectedFinding.snippet && (
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    3. Current Code Snippet
+                  </div>
+                  <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-xs text-foreground">
+                    {selectedFinding.snippet}
+                  </pre>
+                </div>
+              )}
+
+              {selectedFinding.diff && (
+                <div>
+                  <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                    4. Proposed Auto-Fix Unified Diff
+                  </div>
+                  <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted/60 p-3 font-mono text-xs leading-relaxed">
+                    {selectedFinding.diff.split("\n").map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.startsWith("+") && !line.startsWith("+++")
+                            ? "bg-emerald-500/15 px-1 text-emerald-700 dark:text-emerald-300"
+                            : line.startsWith("-") && !line.startsWith("---")
+                              ? "bg-rose-500/15 px-1 text-rose-700 dark:text-rose-300"
+                              : "px-1 text-foreground"
+                        }
+                      >
+                        {line}
+                      </div>
+                    ))}
+                  </pre>
+                </div>
+              )}
+
+              {selectedFinding.status === "APPROVED_QUEUED" && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
+                  <strong>Fix Approved:</strong> Approved by {selectedFinding.approvedBy || "Admin"}. The Direct Daemon on your developer PC will apply and verify the patch via <code className="font-mono">scripts/pre-deploy-check.js</code>.
+                </div>
+              )}
+
+              {selectedFinding.status === "FIXED_VERIFIED" && (
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+                  <strong>Verified &amp; Fixed:</strong> Verified on disk. Backup snapshot:{" "}
+                  <code className="font-mono">{selectedFinding.backupId || "snapshot"}</code>.
+                </div>
+              )}
+
+              {selectedFinding.lastFixError && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
+                  Last fix attempt failed Quality Gate and was rolled back: {selectedFinding.lastFixError}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap gap-2">
+                  {selectedFinding.autoFixable && selectedFinding.status === "PENDING_REVIEW" && (
+                    <Button
+                      type="button"
+                      disabled={sentinel?.actionBusy || !canUpdate}
+                      onClick={() => handleApproveFix(selectedFinding)}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {sentinel?.actionBusy ? "Processing Approval..." : "Approve & Execute Fix"}
+                    </Button>
+                  )}
+                  {selectedFinding.backupId && selectedFinding.status === "FIXED_VERIFIED" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={sentinel?.actionBusy || !canUpdate}
+                      onClick={() => handleRollback(selectedFinding)}
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      Rollback Patch
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleEscalateToPullboard(selectedFinding)}
+                  >
+                    <ClipboardList className="h-4 w-4" />
+                    Escalate to Pullboard
+                  </Button>
+                </div>
+
+                {selectedFinding.status === "PENDING_REVIEW" ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      type="text"
+                      placeholder="Reason to ignore..."
+                      value={ignoreReason}
+                      onChange={(e) => setIgnoreReason(e.target.value)}
+                      className="h-9 w-44 text-base sm:text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={sentinel?.actionBusy || !canUpdate}
+                      onClick={() => handleIgnore(selectedFinding)}
+                    >
+                      Ignore
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={sentinel?.actionBusy || !canUpdate}
+                    onClick={() =>
+                      sentinel.reopenFinding(selectedFinding.id).then(() => setSelectedFinding(null))
+                    }
+                  >
+                    Re-Open Finding
+                  </Button>
+                )}
+              </div>
             </div>
-            <pre
-              style={{
-                margin: 0,
-                padding: 14,
-                borderRadius: 8,
-                backgroundColor: PALETTE.highContrast,
-                border: `1px solid ${PALETTE.border}`,
-                overflowX: "auto",
-                fontSize: 12,
-                color: PALETTE.soft,
-              }}
-            >
+          </DialogContent>
+        )}
+      </Dialog>
+
+      {/* LOG DETAIL DIALOG */}
+      <Dialog open={Boolean(selectedLog)} onOpenChange={(open) => !open && setSelectedLog(null)}>
+        {selectedLog && (
+          <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Audit Log Payload</DialogTitle>
+              <DialogDescription className="font-mono text-xs">
+                {selectedLog.eventType} · {new Date(selectedLog.timestamp).toLocaleString()}
+              </DialogDescription>
+            </DialogHeader>
+            <pre className="m-0 overflow-x-auto rounded-lg border border-border bg-muted/60 p-4 font-mono text-xs text-foreground">
               {JSON.stringify(selectedLog, null, 2)}
             </pre>
-          </div>
-        </div>
-      )}
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

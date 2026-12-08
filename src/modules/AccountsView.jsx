@@ -24,6 +24,8 @@ import {
   EmptyState,
 } from '@/components/ui/primitives';
 import { formatPeso } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 const ACCOUNT_TYPES = ['Savings', 'Checking', 'Digital', 'Investment'];
 const TYPE_COLORS = {
@@ -77,6 +79,11 @@ export default function AccountsView({
       .filter((a) => !q || `${a.name} ${a.type}`.toLowerCase().includes(q))
       .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
   }, [accounts, filterType, search]);
+
+  const accountsPagination = usePaginatedList(filtered, {
+    defaultPageSize: 10,
+    resetKey: `${filterType}|${search}`,
+  });
 
   const openCreate = () => {
     setEditingId(null);
@@ -194,13 +201,21 @@ export default function AccountsView({
                 </TabsList>
               </Tabs>
             </div>
-            <div className="relative w-full md:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search accounts..."
-                className="pl-9"
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 md:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search accounts..."
+                  className="pl-9"
+                />
+              </div>
+              <PageSizeSelect
+                value={accountsPagination.pageSize}
+                onChange={accountsPagination.setPageSize}
+                options={accountsPagination.pageSizeOptions}
+                className="shrink-0"
               />
             </div>
           </div>
@@ -253,7 +268,7 @@ export default function AccountsView({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filtered.map((acc) => {
+                    {accountsPagination.visibleItems.map((acc) => {
                       const share = totals.total > 0 ? (((Number(acc.balance) || 0) / totals.total) * 100).toFixed(1) : '0.0';
                       const isConfirming = confirmDeleteId === acc.id;
                       return (
@@ -315,7 +330,7 @@ export default function AccountsView({
 
               {/* Mobile iPhone 15 / 15 Pro Max Tap Rows */}
               <div className="md:hidden divide-y divide-border">
-                {filtered.map((acc) => {
+                {accountsPagination.visibleItems.map((acc) => {
                   const share = totals.total > 0 ? (((Number(acc.balance) || 0) / totals.total) * 100).toFixed(1) : '0.0';
                   const isConfirming = confirmDeleteId === acc.id;
                   return (
@@ -380,6 +395,7 @@ export default function AccountsView({
                   );
                 })}
               </div>
+              <DataPagination pagination={accountsPagination} itemLabel="accounts" />
             </>
           )}
         </CardContent>

@@ -1,19 +1,32 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-
-const C = {
-  bg: "#08111f",
-  card: "#111b2e",
-  surface: "#162238",
-  border: "#22324d",
-  borderSubtle: "rgba(34, 50, 77, 0.55)",
-  text: "#e6edf3",
-  muted: "#8b9ab2",
-  green: "#3fb950",
-  amber: "#d29922",
-  red: "#f85149",
-  blue: "#388bfd",
-  teal: "#2dd4bf",
-};
+import {
+  Activity,
+  AlertCircle,
+  Check,
+  Copy,
+  Database,
+  ExternalLink,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { usePaginatedList } from "@/hooks/usePaginatedList";
+import { DataPagination, PageSizeSelect } from "@/components/ui/data-pagination";
+import { KpiCard } from "@/components/tremor/AnalyticsKit";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input, Label, NativeSelect } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/primitives";
 
 const CATEGORIES = ["All", "Supabase", "Vercel", "SMTP Email", "MCP & OAuth", "Admin & Access"];
 const PROVIDERS = ["Supabase", "Vercel", "SMTP Email", "MCP & OAuth", "Other"];
@@ -68,23 +81,23 @@ function looksLikeRawSecret(text) {
 }
 
 function getRotationMeta(dateStr) {
-  if (!dateStr) return { label: "No reminder", color: C.muted };
+  if (!dateStr) return { label: "No reminder", tone: "text-muted-foreground" };
   const target = new Date(`${dateStr}T00:00:00`);
-  if (Number.isNaN(target.getTime())) return { label: dateStr, color: C.muted };
+  if (Number.isNaN(target.getTime())) return { label: dateStr, tone: "text-muted-foreground" };
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const diffDays = Math.round((target.getTime() - today.getTime()) / 86_400_000);
 
   if (diffDays < 0) {
-    return { label: `Overdue by ${Math.abs(diffDays)}d (${dateStr})`, color: C.red };
+    return { label: `Overdue by ${Math.abs(diffDays)}d (${dateStr})`, tone: "text-rose-600 dark:text-rose-400" };
   }
   if (diffDays === 0) {
-    return { label: `Due today (${dateStr})`, color: C.amber };
+    return { label: `Due today (${dateStr})`, tone: "text-amber-600 dark:text-amber-400" };
   }
   if (diffDays <= 14) {
-    return { label: `Due in ${diffDays}d (${dateStr})`, color: C.amber };
+    return { label: `Due in ${diffDays}d (${dateStr})`, tone: "text-amber-600 dark:text-amber-400" };
   }
-  return { label: `Scheduled ${dateStr}`, color: C.green };
+  return { label: `Scheduled ${dateStr}`, tone: "text-emerald-600 dark:text-emerald-400" };
 }
 
 function formatTimestamp(iso) {
@@ -114,7 +127,6 @@ export default function EnvironmentHubTab({
   session,
   budgetData,
   setBudgetData,
-  sm,
   canUpdate = true,
 }) {
   const [audit, setAudit] = useState(null);
@@ -217,6 +229,16 @@ export default function EnvironmentHubTab({
       return true;
     });
   }, [audit?.variables, categoryFilter, statusFilter, searchQuery]);
+
+  const varsPagination = usePaginatedList(filteredVariables, {
+    defaultPageSize: 10,
+    resetKey: `${categoryFilter}|${statusFilter}|${searchQuery}`,
+  });
+
+  const notesPagination = usePaginatedList(notesList, {
+    defaultPageSize: 10,
+    resetKey: "env-notes",
+  });
 
   const persistNotes = (nextNotes) => {
     if (typeof setBudgetData !== "function") return;
@@ -334,50 +356,32 @@ export default function EnvironmentHubTab({
           ? "Anon Only"
           : "Missing";
 
-  const serviceRoleColor = !supa
-    ? C.muted
+  const serviceRoleTone = !supa
+    ? "neutral"
     : supa.serviceRoleReady && supa.adminAuthReady
-      ? C.green
+      ? "positive"
       : supa.serviceRoleReady || supa.keySource === "anon"
-        ? C.amber
-        : C.red;
+        ? "warning"
+        : "negative";
 
-  const monoStyle = {
-    fontFamily: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, monospace",
-    fontVariantNumeric: "tabular-nums",
-  };
-
-  const inputStyle = {
-    width: "100%",
-    padding: "9px 11px",
-    borderRadius: 6,
-    border: `1px solid ${C.border}`,
-    background: C.bg,
-    color: C.text,
-    fontSize: 13,
-    outline: "none",
-  };
+  const serviceRoleTextClass = !supa
+    ? "text-muted-foreground"
+    : supa.serviceRoleReady && supa.adminAuthReady
+      ? "text-emerald-600 dark:text-emerald-400"
+      : supa.serviceRoleReady || supa.keySource === "anon"
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-rose-600 dark:text-rose-400";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      {/* Top Action Header */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: sm ? "column" : "row",
-          justifyContent: "space-between",
-          alignItems: sm ? "flex-start" : "center",
-          gap: 14,
-          paddingBottom: 14,
-          borderBottom: `1px solid ${C.border}`,
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: sm ? 20 : 22, fontWeight: 700, color: C.text, margin: 0, letterSpacing: "-0.01em" }}>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             Environment &amp; Integrations Hub
           </h2>
-          <div style={{ fontSize: 12, color: C.muted, marginTop: 5, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-            <span style={monoStyle}>Last checked: {formatTimestamp(audit?.checkedAt)}</span>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+            <span className="font-mono tabular-nums">Last checked: {formatTimestamp(audit?.checkedAt)}</span>
             <span aria-hidden="true">·</span>
             <span>
               Runtime: {audit?.runtime?.isVercel ? "Vercel" : "Local / AI Studio"} ({audit?.runtime?.env || "development"})
@@ -387,299 +391,178 @@ export default function EnvironmentHubTab({
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-          <button
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
             type="button"
+            variant="outline"
             onClick={() => fetchAudit({ isProbe: false })}
             disabled={loading || probing}
-            style={{
-              padding: "8px 14px",
-              minHeight: 38,
-              borderRadius: 6,
-              border: `1px solid ${C.border}`,
-              background: C.card,
-              color: C.text,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: loading || probing ? "wait" : "pointer",
-              whiteSpace: "nowrap",
-              opacity: loading || probing ? 0.65 : 1,
-            }}
+            className="min-h-[40px]"
           >
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             {loading ? "Refreshing..." : "Refresh Audit"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={() => fetchAudit({ isProbe: true })}
             disabled={loading || probing}
-            style={{
-              padding: "8px 16px",
-              minHeight: 38,
-              borderRadius: 6,
-              border: `1px solid ${C.blue}`,
-              background: "rgba(56, 139, 253, 0.16)",
-              color: "#79c0ff",
-              fontSize: 13,
-              fontWeight: 700,
-              cursor: loading || probing ? "wait" : "pointer",
-              whiteSpace: "nowrap",
-              opacity: loading || probing ? 0.65 : 1,
-            }}
+            className="min-h-[40px]"
           >
+            <Activity className="h-4 w-4" />
             {probing ? "Checking Supabase..." : "Run Supabase Check"}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {/* Error State */}
+      {/* Error Alert */}
       {error && (
-        <div
-          style={{
-            padding: "14px 16px",
-            borderRadius: 8,
-            border: `1px solid ${C.red}`,
-            background: "rgba(248, 81, 73, 0.1)",
-            color: "#ffa198",
-            fontSize: 13,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
-          }}
-        >
-          <span>
-            <strong>Audit Error:</strong> {error}
-          </span>
-          <button
-            type="button"
-            onClick={() => fetchAudit()}
-            style={{
-              padding: "6px 12px",
-              borderRadius: 6,
-              border: `1px solid ${C.red}`,
-              background: "transparent",
-              color: "#ffa198",
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>
+              <strong className="font-semibold">Audit Error:</strong> {error}
+            </span>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => fetchAudit()}>
             Retry
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* 4-Column Summary Strip (Single Elevation) */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: sm ? "1fr 1fr" : "repeat(4, 1fr)",
-          background: C.card,
-          border: `1px solid ${C.border}`,
-          borderRadius: 8,
-          overflow: "hidden",
-        }}
-      >
-        {[
-          {
-            label: "Tracked Variables",
-            value: loading ? "—" : String(summary.total),
-            sub: "Across 5 integrations",
-            color: C.text,
-          },
-          {
-            label: "Configured",
-            value: loading ? "—" : String(summary.configured),
-            sub: loading ? "Auditing..." : `${configuredPct}% of inventory`,
-            color: C.green,
-          },
-          {
-            label: "Needs Setup",
-            value: loading ? "—" : String(summary.needsSetup),
-            sub: loading
+      {/* 4-Column KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <KpiCard
+          title="Tracked Variables"
+          value={loading ? "—" : String(summary.total)}
+          subtitle="Across 5 integrations"
+          tone="neutral"
+        />
+        <KpiCard
+          title="Configured"
+          value={loading ? "—" : String(summary.configured)}
+          subtitle={loading ? "Auditing..." : `${configuredPct}% of inventory`}
+          tone="positive"
+        />
+        <KpiCard
+          title="Needs Setup"
+          value={loading ? "—" : String(summary.needsSetup)}
+          subtitle={
+            loading
               ? "Auditing..."
-              : `${summary.placeholder} placeholder · ${summary.missing} missing`,
-            color: summary.needsSetup > 0 ? C.amber : C.green,
-          },
-          {
-            label: "Supabase Service Role",
-            value: loading ? "—" : serviceRoleLabel,
-            sub: supa?.latencyMs != null ? `${supa.latencyMs} ms round-trip` : "Live server probe",
-            color: serviceRoleColor,
-          },
-        ].map((metric, idx) => (
-          <div
-            key={metric.label}
-            style={{
-              padding: "16px 18px",
-              borderRight: !sm && idx < 3 ? `1px solid ${C.borderSubtle}` : sm && idx % 2 === 0 ? `1px solid ${C.borderSubtle}` : "none",
-              borderBottom: sm && idx < 2 ? `1px solid ${C.borderSubtle}` : "none",
-            }}
-          >
-            <div style={{ fontSize: 12, color: C.muted, fontWeight: 500 }}>{metric.label}</div>
-            <div
-              style={{
-                ...monoStyle,
-                fontSize: 22,
-                fontWeight: 700,
-                color: metric.color,
-                marginTop: 6,
-                lineHeight: 1.2,
-              }}
-            >
-              {metric.value}
-            </div>
-            <div style={{ ...monoStyle, fontSize: 11, color: C.muted, marginTop: 4 }}>{metric.sub}</div>
-          </div>
-        ))}
+              : `${summary.placeholder} placeholder · ${summary.missing} missing`
+          }
+          tone={summary.needsSetup > 0 ? "warning" : "positive"}
+        />
+        <KpiCard
+          title="Supabase Service Role"
+          value={loading ? "—" : serviceRoleLabel}
+          subtitle={supa?.latencyMs != null ? `${supa.latencyMs} ms round-trip` : "Live server probe"}
+          tone={serviceRoleTone}
+        />
       </div>
 
-      {/* Live Supabase Connection & Service-Role Check Panel */}
-      <section
-        style={{
-          background: C.card,
-          border: `1px solid ${C.border}`,
-          borderRadius: 8,
-          padding: 18,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
-            marginBottom: 14,
-          }}
-        >
+      {/* Live Supabase Connection & Service-Role Diagnostic */}
+      <Card>
+        <CardHeader className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: C.text, margin: 0 }}>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Database className="h-4 w-4 text-muted-foreground" />
               Supabase Connection &amp; Service-Role Diagnostic
-            </h3>
-            <div style={{ fontSize: 12, color: C.muted, marginTop: 3 }}>
+            </CardTitle>
+            <CardDescription>
               Verifies live database reachability, resolved project host, and admin directory privileges.
-            </div>
+            </CardDescription>
           </div>
           {supa && (
             <span
-              style={{
-                ...monoStyle,
-                fontSize: 12,
-                fontWeight: 700,
-                color: supa.reachable ? C.green : C.red,
-              }}
+              className={`font-mono text-xs font-semibold tabular-nums ${
+                supa.reachable ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+              }`}
             >
               {supa.reachable ? "Connected" : "Unreachable"}
               {supa.latencyMs != null ? ` · ${supa.latencyMs} ms` : ""}
             </span>
           )}
-        </div>
-
-        {loading && !supa ? (
-          <div style={{ display: "grid", gridTemplateColumns: sm ? "1fr" : "repeat(4, 1fr)", gap: 12 }}>
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} style={{ height: 48, borderRadius: 6, background: C.surface, opacity: 0.6 }} />
-            ))}
-          </div>
-        ) : (
-          <>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: sm ? "1fr" : "repeat(4, 1fr)",
-                gap: 14,
-                paddingTop: 12,
-                borderTop: `1px solid ${C.borderSubtle}`,
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 11, color: C.muted }}>Resolved Project Host</div>
-                <div style={{ ...monoStyle, fontSize: 12, color: C.text, fontWeight: 600, marginTop: 4, wordBreak: "break-all" }}>
-                  {supa?.resolvedHost || "Not configured"}
-                </div>
-                {supa?.urlDerivedFromJwt && (
-                  <div style={{ fontSize: 11, color: C.amber, marginTop: 3 }}>
-                    Derived from JWT (update VITE_SUPABASE_URL in Secrets)
+        </CardHeader>
+        <CardContent className="pt-4">
+          {loading && !supa ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-12 animate-pulse rounded-md bg-muted" />
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border border-border bg-secondary/40 p-3">
+                  <div className="text-xs font-medium text-muted-foreground">Resolved Project Host</div>
+                  <div className="mt-1 break-all font-mono text-xs font-semibold text-foreground">
+                    {supa?.resolvedHost || "Not configured"}
                   </div>
-                )}
-              </div>
+                  {supa?.urlDerivedFromJwt && (
+                    <div className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                      Derived from JWT (update VITE_SUPABASE_URL in Secrets)
+                    </div>
+                  )}
+                </div>
 
-              <div>
-                <div style={{ fontSize: 11, color: C.muted }}>Database Reachability</div>
-                <div
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: supa?.reachable ? C.green : C.red,
-                    marginTop: 4,
-                  }}
-                >
-                  {supa?.reachable ? "Reachable" : "Offline / Blocked"}
+                <div className="rounded-lg border border-border bg-secondary/40 p-3">
+                  <div className="text-xs font-medium text-muted-foreground">Database Reachability</div>
+                  <div
+                    className={`mt-1 text-sm font-semibold ${
+                      supa?.reachable ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                    }`}
+                  >
+                    {supa?.reachable ? "Reachable" : "Offline / Blocked"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-secondary/40 p-3">
+                  <div className="text-xs font-medium text-muted-foreground">Active Key Scope</div>
+                  <div className={`mt-1 font-mono text-sm font-semibold ${serviceRoleTextClass}`}>
+                    {supa?.keySource === "service" || supa?.keySource === "mcp_service"
+                      ? "Service Role Key"
+                      : supa?.keySource === "anon"
+                        ? "Anon Public Key"
+                        : "Missing"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-border bg-secondary/40 p-3">
+                  <div className="text-xs font-medium text-muted-foreground">Admin User Management</div>
+                  <div
+                    className={`mt-1 text-sm font-semibold ${
+                      supa?.adminAuthReady ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
+                    }`}
+                  >
+                    {supa?.adminAuthReady ? "Ready" : "Needs SUPABASE_SERVICE_ROLE_KEY"}
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <div style={{ fontSize: 11, color: C.muted }}>Active Key Scope</div>
-                <div style={{ ...monoStyle, fontSize: 13, fontWeight: 700, color: serviceRoleColor, marginTop: 4 }}>
-                  {supa?.keySource === "service" || supa?.keySource === "mcp_service"
-                    ? "Service Role Key"
-                    : supa?.keySource === "anon"
-                      ? "Anon Public Key"
-                      : "Missing"}
+              {supa?.error && (
+                <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                  Diagnostic detail: {supa.error}
                 </div>
-              </div>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
 
-              <div>
-                <div style={{ fontSize: 11, color: C.muted }}>Admin User Management</div>
-                <div
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: supa?.adminAuthReady ? C.green : C.amber,
-                    marginTop: 4,
-                  }}
-                >
-                  {supa?.adminAuthReady ? "Ready" : "Needs SUPABASE_SERVICE_ROLE_KEY"}
-                </div>
-              </div>
-            </div>
-
-            {supa?.error && (
-              <div style={{ fontSize: 12, color: C.amber, marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.borderSubtle}` }}>
-                Diagnostic detail: {supa.error}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* Live Environment Variable Audit Grid */}
-      <section
-        style={{
-          background: C.card,
-          border: `1px solid ${C.border}`,
-          borderRadius: 8,
-          overflow: "hidden",
-        }}
-      >
-        <div style={{ padding: "16px 18px", borderBottom: `1px solid ${C.borderSubtle}`, display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            <div>
-              <h3 style={{ fontSize: 15, fontWeight: 700, color: C.text, margin: 0 }}>
-                Live Environment Variable Inventory
-              </h3>
-              <div style={{ fontSize: 12, color: C.muted, marginTop: 2 }}>
-                Populated automatically from the running server environment. Update secret values in AI Studio Settings → Secrets or Vercel Env Vars.
-              </div>
-            </div>
+      {/* Live Environment Variable Inventory */}
+      <Card className="overflow-hidden">
+        <CardHeader className="space-y-4 border-b border-border pb-4">
+          <div>
+            <CardTitle className="text-base">Live Environment Variable Inventory</CardTitle>
+            <CardDescription>
+              Populated automatically from the running server environment. Update secret values in AI Studio Settings → Secrets or Vercel Env Vars.
+            </CardDescription>
           </div>
 
           {/* Filter Bar */}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, background: C.bg, padding: 4, borderRadius: 7, border: `1px solid ${C.borderSubtle}` }}>
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-secondary/50 p-1">
               {CATEGORIES.map((cat) => {
                 const active = categoryFilter === cat;
                 return (
@@ -687,17 +570,11 @@ export default function EnvironmentHubTab({
                     key={cat}
                     type="button"
                     onClick={() => setCategoryFilter(cat)}
-                    style={{
-                      padding: "6px 11px",
-                      borderRadius: 5,
-                      border: "none",
-                      background: active ? C.surface : "transparent",
-                      color: active ? C.text : C.muted,
-                      fontSize: 12,
-                      fontWeight: active ? 700 : 500,
-                      cursor: "pointer",
-                      whiteSpace: "nowrap",
-                    }}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? "bg-card text-foreground shadow-xs font-semibold"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                   >
                     {cat}
                     {typeof categoryCounts[cat] === "number" ? ` (${categoryCounts[cat]})` : ""}
@@ -706,8 +583,8 @@ export default function EnvironmentHubTab({
               })}
             </div>
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", flex: sm ? "1 1 100%" : "0 0 auto" }}>
-              <div style={{ display: "flex", gap: 4, background: C.bg, padding: 3, borderRadius: 6, border: `1px solid ${C.borderSubtle}` }}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex gap-1 rounded-lg border border-border bg-secondary/50 p-1">
                 {["All", "Configured", "Needs Setup"].map((st) => {
                   const active = statusFilter === st;
                   return (
@@ -715,17 +592,11 @@ export default function EnvironmentHubTab({
                       key={st}
                       type="button"
                       onClick={() => setStatusFilter(st)}
-                      style={{
-                        padding: "5px 9px",
-                        borderRadius: 4,
-                        border: "none",
-                        background: active ? C.surface : "transparent",
-                        color: active ? C.text : C.muted,
-                        fontSize: 12,
-                        fontWeight: active ? 700 : 500,
-                        cursor: "pointer",
-                        whiteSpace: "nowrap",
-                      }}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? "bg-card text-foreground shadow-xs font-semibold"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
                     >
                       {st}
                     </button>
@@ -733,514 +604,387 @@ export default function EnvironmentHubTab({
                 })}
               </div>
 
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter variable key..."
-                aria-label="Filter environment variables"
-                style={{
-                  ...inputStyle,
-                  width: sm ? "100%" : 210,
-                  padding: "7px 10px",
-                  fontSize: 12,
-                }}
+              <div className="relative flex-1 min-w-[180px] sm:flex-none sm:w-52">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter variable key..."
+                  aria-label="Filter environment variables"
+                  className="h-9 pl-8 text-base sm:text-xs"
+                />
+              </div>
+
+              <PageSizeSelect
+                value={varsPagination.pageSize}
+                onChange={varsPagination.setPageSize}
+                options={varsPagination.pageSizeOptions}
               />
             </div>
           </div>
-        </div>
+        </CardHeader>
 
-        {/* Table Body */}
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ background: C.bg, borderBottom: `1px solid ${C.border}` }}>
-                <th style={{ padding: "10px 16px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 12 }}>Variable</th>
-                <th style={{ padding: "10px 14px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 12 }}>Integration &amp; Scope</th>
-                <th style={{ padding: "10px 14px", textAlign: "left", color: C.muted, fontWeight: 600, fontSize: 12 }}>Active Value / Protection</th>
-                <th style={{ padding: "10px 16px", textAlign: "right", color: C.muted, fontWeight: 600, fontSize: 12 }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && !audit ? (
-                [1, 2, 3, 4, 5, 6].map((n) => (
-                  <tr key={n} style={{ borderBottom: `1px solid ${C.borderSubtle}` }}>
-                    <td colSpan={4} style={{ padding: "12px 16px" }}>
-                      <div style={{ height: 18, borderRadius: 4, background: C.surface, opacity: 0.55 }} />
-                    </td>
-                  </tr>
-                ))
-              ) : filteredVariables.length === 0 ? (
-                <tr>
-                  <td colSpan={4} style={{ padding: "32px 16px", textAlign: "center", color: C.muted }}>
-                    <div style={{ fontSize: 13, marginBottom: 10 }}>
-                      No environment variables match the current filter.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCategoryFilter("All");
-                        setStatusFilter("All");
-                        setSearchQuery("");
-                      }}
-                      style={{
-                        padding: "6px 14px",
-                        borderRadius: 6,
-                        border: `1px solid ${C.border}`,
-                        background: C.surface,
-                        color: C.text,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                    >
-                      Reset Filters
-                    </button>
-                  </td>
-                </tr>
-              ) : (
-                filteredVariables.map((item) => {
-                  const statusColor =
-                    item.status === "configured"
-                      ? C.green
-                      : item.status === "placeholder"
-                        ? C.amber
-                        : C.red;
-                  const statusText =
-                    item.status === "configured"
-                      ? "Configured"
-                      : item.status === "placeholder"
-                        ? "Placeholder"
-                        : "Missing";
-
-                  const previewText =
-                    item.status === "missing"
-                      ? "Not configured"
-                      : item.status === "placeholder"
-                        ? "Default placeholder detected"
-                        : item.sensitive
-                          ? "Protected (Server-side secret)"
-                          : item.safePreview || "Configured";
-
-                  return (
-                    <tr
-                      key={item.key}
-                      style={{ borderBottom: `1px solid ${C.borderSubtle}` }}
-                    >
-                      <td style={{ padding: "11px 16px", verticalAlign: "top" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span style={{ ...monoStyle, fontSize: 12, fontWeight: 700, color: C.text }}>
-                            {item.key}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyKey(item.key)}
-                            style={{
-                              padding: "2px 7px",
-                              borderRadius: 4,
-                              border: `1px solid ${C.border}`,
-                              background: "transparent",
-                              color: copiedKey === item.key ? C.green : C.muted,
-                              fontSize: 11,
-                              cursor: "pointer",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {copiedKey === item.key ? "Copied" : "Copy key"}
-                          </button>
-                        </div>
-                        <div style={{ fontSize: 12, color: C.muted, marginTop: 3, lineHeight: 1.4 }}>
-                          {item.description}
-                        </div>
-                      </td>
-
-                      <td style={{ padding: "11px 14px", verticalAlign: "top", whiteSpace: "nowrap" }}>
-                        <div style={{ fontSize: 12, color: C.text, fontWeight: 500 }}>
-                          {item.category} · {item.scope === "client" ? "Client Public" : "Server Only"}
-                        </div>
-                        <div style={{ fontSize: 11, color: C.muted, marginTop: 3 }}>
-                          {item.whereToSet}
-                        </div>
-                      </td>
-
-                      <td style={{ padding: "11px 14px", verticalAlign: "top" }}>
-                        <span
-                          style={{
-                            ...monoStyle,
-                            fontSize: 12,
-                            color:
-                              item.status === "configured"
-                                ? item.sensitive
-                                  ? C.muted
-                                  : C.text
-                                : statusColor,
-                          }}
-                        >
-                          {previewText}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: "11px 16px", verticalAlign: "top", textAlign: "right", whiteSpace: "nowrap" }}>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: statusColor }}>
-                          {statusText}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Non-Secret Integration Notes & Rotation Reminders */}
-      <section
-        style={{
-          background: C.card,
-          border: `1px solid ${C.border}`,
-          borderRadius: 8,
-          padding: 18,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: sm ? "flex-start" : "center",
-            flexDirection: sm ? "column" : "row",
-            gap: 12,
-            marginBottom: 14,
-          }}
-        >
-          <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700, color: C.text, margin: 0 }}>
-              Project Reference Notes &amp; Key-Rotation Reminders
-            </h3>
-            <div style={{ fontSize: 12, color: C.muted, marginTop: 3 }}>
-              Track Vercel, Supabase, and third-party dashboard links, environment owners, and rotation schedules. Never paste passwords or raw keys here.
-            </div>
-          </div>
-
-          {canUpdate && (
-            <button
-              type="button"
-              onClick={showNoteForm ? () => setShowNoteForm(false) : openAddForm}
-              style={{
-                padding: "8px 14px",
-                minHeight: 36,
-                borderRadius: 6,
-                border: `1px solid ${showNoteForm ? C.border : C.green}`,
-                background: showNoteForm ? C.surface : "rgba(63, 185, 80, 0.14)",
-                color: showNoteForm ? C.text : C.green,
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {showNoteForm ? "Close Form" : "Add Integration Note"}
-            </button>
-          )}
-        </div>
-
-        {noteFeedback && (
-          <div
-            style={{
-              padding: "9px 12px",
-              borderRadius: 6,
-              border: `1px solid ${C.green}`,
-              background: "rgba(63, 185, 80, 0.12)",
-              color: C.green,
-              fontSize: 12,
-              marginBottom: 14,
-            }}
-          >
-            {noteFeedback}
-          </div>
-        )}
-
-        {/* Inline Add / Edit Form */}
-        {showNoteForm && canUpdate && (
-          <form
-            onSubmit={handleSaveNote}
-            style={{
-              padding: 16,
-              marginBottom: 16,
-              borderRadius: 8,
-              border: `1px solid ${C.border}`,
-              background: C.bg,
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <div style={{ fontSize: 13, fontWeight: 700, color: C.text }}>
-              {noteForm.id ? "Edit Integration Note" : "New Integration Note"}
-            </div>
-
-            {noteError && (
-              <div style={{ fontSize: 12, color: "#ffa198", padding: "8px 10px", borderRadius: 6, border: `1px solid ${C.red}`, background: "rgba(248, 81, 73, 0.1)" }}>
-                {noteError}
-              </div>
-            )}
-
-            <div style={{ display: "grid", gridTemplateColumns: sm ? "1fr" : "1fr 1.6fr 1fr", gap: 10 }}>
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Provider</label>
-                <select
-                  value={noteForm.provider}
-                  onChange={(e) => setNoteForm((p) => ({ ...p, provider: e.target.value }))}
-                  style={inputStyle}
-                >
-                  {PROVIDERS.map((prov) => (
-                    <option key={prov} value={prov}>
-                      {prov}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Project / Service Name</label>
-                <input
-                  type="text"
-                  value={noteForm.projectName}
-                  onChange={(e) => setNoteForm((p) => ({ ...p, projectName: e.target.value }))}
-                  placeholder="e.g. Budget App Production Vercel"
-                  required
-                  style={inputStyle}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Environment</label>
-                <select
-                  value={noteForm.environment}
-                  onChange={(e) => setNoteForm((p) => ({ ...p, environment: e.target.value }))}
-                  style={inputStyle}
-                >
-                  {ENVIRONMENTS.map((env) => (
-                    <option key={env} value={env}>
-                      {env}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: sm ? "1fr" : "1.8fr 1fr", gap: 10 }}>
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Dashboard URL (optional, https://)</label>
-                <input
-                  type="url"
-                  value={noteForm.dashboardUrl}
-                  onChange={(e) => setNoteForm((p) => ({ ...p, dashboardUrl: e.target.value }))}
-                  placeholder="https://vercel.com/team/project/settings/environment-variables"
-                  style={inputStyle}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Next Key Rotation Reminder</label>
-                <input
-                  type="date"
-                  value={noteForm.rotationDueDate}
-                  onChange={(e) => setNoteForm((p) => ({ ...p, rotationDueDate: e.target.value }))}
-                  style={inputStyle}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: 12, color: C.muted, marginBottom: 4 }}>Operational Notes (non-secret)</label>
-              <textarea
-                rows={2}
-                value={noteForm.notes}
-                onChange={(e) => setNoteForm((p) => ({ ...p, notes: e.target.value }))}
-                placeholder="Where secrets are managed, team owner, or deployment notes..."
-                style={{ ...inputStyle, resize: "vertical", fontFamily: "inherit" }}
-              />
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNoteForm(false);
-                  setNoteForm(EMPTY_FORM);
-                  setNoteError("");
-                }}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 6,
-                  border: `1px solid ${C.border}`,
-                  background: "transparent",
-                  color: C.muted,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                style={{
-                  padding: "7px 16px",
-                  borderRadius: 6,
-                  border: `1px solid ${C.green}`,
-                  background: "rgba(63, 185, 80, 0.16)",
-                  color: C.green,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                {noteForm.id ? "Update Note" : "Save Note"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Saved Notes List */}
-        {notesList.length === 0 ? (
-          <div style={{ padding: "28px 16px", textAlign: "center", color: C.muted, borderTop: `1px solid ${C.borderSubtle}` }}>
-            <div style={{ fontSize: 13, marginBottom: 10 }}>No integration notes saved yet.</div>
-            {canUpdate && (
-              <button
-                type="button"
-                onClick={openAddForm}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: 6,
-                  border: `1px solid ${C.border}`,
-                  background: C.surface,
-                  color: C.text,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Add First Integration Note
-              </button>
-            )}
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {notesList.map((entry, index) => {
-              const rotation = getRotationMeta(entry.rotationDueDate);
-              const validUrl = isSafeHttpUrl(entry.dashboardUrl);
-              return (
-                <div
-                  key={entry.id}
-                  style={{
-                    padding: "14px 0",
-                    borderTop: index === 0 ? `1px solid ${C.borderSubtle}` : `1px solid ${C.borderSubtle}`,
-                    display: "flex",
-                    flexDirection: sm ? "column" : "row",
-                    justifyContent: "space-between",
-                    alignItems: sm ? "flex-start" : "center",
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                      <span style={{ fontSize: 14, fontWeight: 700, color: C.text }}>
-                        {entry.projectName}
-                      </span>
-                      <span style={{ fontSize: 12, color: C.muted }}>
-                        {entry.provider} · {entry.environment}
-                      </span>
-                    </div>
-
-                    {entry.notes && (
-                      <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.5 }}>
-                        {entry.notes}
-                      </div>
-                    )}
-
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", marginTop: 6, fontSize: 12 }}>
-                      <span style={{ ...monoStyle, color: rotation.color, fontWeight: 600 }}>
-                        {rotation.label}
-                      </span>
-                      {validUrl && (
-                        <>
-                          <span style={{ color: C.muted }} aria-hidden="true">·</span>
-                          <a
-                            href={entry.dashboardUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: "#79c0ff", textDecoration: "none", fontWeight: 600 }}
-                          >
-                            Open Dashboard ↗
-                          </a>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {canUpdate && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                      <button
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-secondary/40 hover:bg-secondary/40">
+                  <TableHead>Variable</TableHead>
+                  <TableHead>Integration &amp; Scope</TableHead>
+                  <TableHead>Active Value / Protection</TableHead>
+                  <TableHead className="text-right">Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading && !audit ? (
+                  [1, 2, 3, 4, 5, 6].map((n) => (
+                    <TableRow key={n}>
+                      <TableCell colSpan={4}>
+                        <div className="h-5 animate-pulse rounded bg-muted" />
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : filteredVariables.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="py-10 text-center text-muted-foreground">
+                      <p className="mb-3 text-sm">No environment variables match the current filter.</p>
+                      <Button
                         type="button"
-                        onClick={() => openEditForm(entry)}
-                        style={{
-                          padding: "6px 11px",
-                          borderRadius: 6,
-                          border: `1px solid ${C.border}`,
-                          background: "transparent",
-                          color: C.text,
-                          fontSize: 12,
-                          fontWeight: 600,
-                          cursor: "pointer",
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setCategoryFilter("All");
+                          setStatusFilter("All");
+                          setSearchQuery("");
                         }}
                       >
-                        Edit
-                      </button>
+                        Reset Filters
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  varsPagination.visibleItems.map((item) => {
+                    const statusClass =
+                      item.status === "configured"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : item.status === "placeholder"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-rose-600 dark:text-rose-400";
+                    const statusText =
+                      item.status === "configured"
+                        ? "Configured"
+                        : item.status === "placeholder"
+                          ? "Placeholder"
+                          : "Missing";
 
-                      {confirmDeleteId === entry.id ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteNote(entry.id)}
-                          style={{
-                            padding: "6px 11px",
-                            borderRadius: 6,
-                            border: `1px solid ${C.red}`,
-                            background: "rgba(248, 81, 73, 0.16)",
-                            color: "#ffa198",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Confirm Delete
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(entry.id)}
-                          style={{
-                            padding: "6px 11px",
-                            borderRadius: 6,
-                            border: `1px solid ${C.border}`,
-                            background: "transparent",
-                            color: C.muted,
-                            fontSize: 12,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    const previewText =
+                      item.status === "missing"
+                        ? "Not configured"
+                        : item.status === "placeholder"
+                          ? "Default placeholder detected"
+                          : item.sensitive
+                            ? "Protected (Server-side secret)"
+                            : item.safePreview || "Configured";
+
+                    return (
+                      <TableRow key={item.key}>
+                        <TableCell className="align-top">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-semibold text-foreground">{item.key}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyKey(item.key)}
+                              className="inline-flex items-center gap-1 rounded border border-border bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+                            >
+                              {copiedKey === item.key ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                  <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>Copy key</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{item.description}</p>
+                        </TableCell>
+
+                        <TableCell className="align-top whitespace-nowrap">
+                          <div className="text-xs font-medium text-foreground">
+                            {item.category} · {item.scope === "client" ? "Client Public" : "Server Only"}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">{item.whereToSet}</div>
+                        </TableCell>
+
+                        <TableCell className="align-top">
+                          <span
+                            className={`font-mono text-xs ${
+                              item.status === "configured"
+                                ? item.sensitive
+                                  ? "text-muted-foreground"
+                                  : "text-foreground"
+                                : statusClass
+                            }`}
+                          >
+                            {previewText}
+                          </span>
+                        </TableCell>
+
+                        <TableCell className="align-top text-right whitespace-nowrap">
+                          <span className={`text-xs font-semibold ${statusClass}`}>{statusText}</span>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
           </div>
-        )}
-      </section>
+
+          {!loading && filteredVariables.length > 0 && (
+            <div className="border-t border-border px-4 py-3">
+              <DataPagination pagination={varsPagination} itemLabel="variables" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Project Reference Notes & Key-Rotation Reminders */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-base">Project Reference Notes &amp; Key-Rotation Reminders</CardTitle>
+            <CardDescription>
+              Track Vercel, Supabase, and third-party dashboard links, environment owners, and rotation schedules. Never paste passwords or raw keys here.
+            </CardDescription>
+          </div>
+          {canUpdate && (
+            <Button
+              type="button"
+              variant={showNoteForm ? "outline" : "default"}
+              onClick={showNoteForm ? () => setShowNoteForm(false) : openAddForm}
+              className="min-h-[40px] shrink-0"
+            >
+              {showNoteForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {showNoteForm ? "Close Form" : "Add Integration Note"}
+            </Button>
+          )}
+        </CardHeader>
+
+        <CardContent className="pt-4 space-y-4">
+          {noteFeedback && (
+            <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+              {noteFeedback}
+            </div>
+          )}
+
+          {/* Inline Add / Edit Form */}
+          {showNoteForm && canUpdate && (
+            <form
+              onSubmit={handleSaveNote}
+              className="space-y-4 rounded-lg border border-border bg-secondary/40 p-4"
+            >
+              <div className="text-sm font-semibold text-foreground">
+                {noteForm.id ? "Edit Integration Note" : "New Integration Note"}
+              </div>
+
+              {noteError && (
+                <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {noteError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label>Provider</Label>
+                  <NativeSelect
+                    value={noteForm.provider}
+                    onChange={(e) => setNoteForm((p) => ({ ...p, provider: e.target.value }))}
+                    className="text-base sm:text-sm"
+                  >
+                    {PROVIDERS.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Project / Service Name</Label>
+                  <Input
+                    type="text"
+                    value={noteForm.projectName}
+                    onChange={(e) => setNoteForm((p) => ({ ...p, projectName: e.target.value }))}
+                    placeholder="e.g. Budget App Production Vercel"
+                    required
+                    className="text-base sm:text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Environment</Label>
+                  <NativeSelect
+                    value={noteForm.environment}
+                    onChange={(e) => setNoteForm((p) => ({ ...p, environment: e.target.value }))}
+                    className="text-base sm:text-sm"
+                  >
+                    {ENVIRONMENTS.map((env) => (
+                      <option key={env} value={env}>
+                        {env}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label>Dashboard URL (optional, https://)</Label>
+                  <Input
+                    type="url"
+                    value={noteForm.dashboardUrl}
+                    onChange={(e) => setNoteForm((p) => ({ ...p, dashboardUrl: e.target.value }))}
+                    placeholder="https://vercel.com/team/project/settings/environment-variables"
+                    className="text-base sm:text-sm"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Next Key Rotation Reminder</Label>
+                  <Input
+                    type="date"
+                    value={noteForm.rotationDueDate}
+                    onChange={(e) => setNoteForm((p) => ({ ...p, rotationDueDate: e.target.value }))}
+                    className="text-base sm:text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Operational Notes (non-secret)</Label>
+                <textarea
+                  rows={2}
+                  value={noteForm.notes}
+                  onChange={(e) => setNoteForm((p) => ({ ...p, notes: e.target.value }))}
+                  placeholder="Where secrets are managed, team owner, or deployment notes..."
+                  className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowNoteForm(false);
+                    setNoteForm(EMPTY_FORM);
+                    setNoteError("");
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit">{noteForm.id ? "Update Note" : "Save Note"}</Button>
+              </div>
+            </form>
+          )}
+
+          {/* Saved Notes List */}
+          {notesList.length === 0 ? (
+            <div className="py-8 text-center text-muted-foreground">
+              <p className="mb-3 text-sm">No integration notes saved yet.</p>
+              {canUpdate && (
+                <Button type="button" variant="outline" size="sm" onClick={openAddForm}>
+                  Add First Integration Note
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-border">
+              {notesPagination.visibleItems.map((entry) => {
+                const rotation = getRotationMeta(entry.rotationDueDate);
+                const validUrl = isSafeHttpUrl(entry.dashboardUrl);
+                return (
+                  <div
+                    key={entry.id}
+                    className="flex flex-col gap-3 py-4 first:pt-1 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground">{entry.projectName}</span>
+                        <span className="rounded border border-border bg-secondary/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          {entry.provider} · {entry.environment}
+                        </span>
+                      </div>
+
+                      {entry.notes && (
+                        <p className="text-xs leading-relaxed text-muted-foreground">{entry.notes}</p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                        <span className={`font-mono font-medium ${rotation.tone}`}>{rotation.label}</span>
+                        {validUrl && (
+                          <>
+                            <span className="text-muted-foreground" aria-hidden="true">·</span>
+                            <a
+                              href={entry.dashboardUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                            >
+                              Open Dashboard
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {canUpdate && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Button type="button" variant="outline" size="sm" onClick={() => openEditForm(entry)}>
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+
+                        {confirmDeleteId === entry.id ? (
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteNote(entry.id)}
+                          >
+                            Confirm Delete
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(entry.id)}
+                            className="text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              <div className="pt-3">
+                <DataPagination pagination={notesPagination} itemLabel="notes" />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

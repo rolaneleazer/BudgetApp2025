@@ -33,6 +33,8 @@ import {
   EmptyState,
 } from '@/components/ui/primitives';
 import { cn, formatPeso, makeDefaultMonthData, makeDefaultPeriod } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 export default function TransactionsView({
   accounts = [],
@@ -109,6 +111,11 @@ export default function TransactionsView({
       return true;
     });
   }, [allTx, filterSource, filterAccount, search]);
+
+  const txPagination = usePaginatedList(filtered, {
+    defaultPageSize: 10,
+    resetKey: `${filterSource}|${filterAccount}|${search}`,
+  });
 
   const openCreate = () => {
     setEditingTx(null);
@@ -344,6 +351,12 @@ export default function TransactionsView({
                   className="pl-9"
                 />
               </div>
+              <PageSizeSelect
+                value={txPagination.pageSize}
+                onChange={txPagination.setPageSize}
+                options={txPagination.pageSizeOptions}
+                className="shrink-0"
+              />
             </div>
           </div>
         </CardHeader>
@@ -397,7 +410,7 @@ export default function TransactionsView({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filtered.slice(0, 100).map((tx) => {
+                    {txPagination.visibleItems.map((tx) => {
                       const isConfirming = confirmDeleteId === tx.id;
                       return (
                         <TableRow key={tx.id}>
@@ -465,7 +478,7 @@ export default function TransactionsView({
 
               {/* Mobile iPhone Tap Rows */}
               <div className="md:hidden divide-y divide-border">
-                {filtered.slice(0, 80).map((tx) => {
+                {txPagination.visibleItems.map((tx) => {
                   const isConfirming = confirmDeleteId === tx.id;
                   return (
                     <div key={tx.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2">
@@ -534,6 +547,7 @@ export default function TransactionsView({
                   );
                 })}
               </div>
+              <DataPagination pagination={txPagination} itemLabel="transactions" />
             </>
           )}
         </CardContent>

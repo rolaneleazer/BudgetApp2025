@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { Progress, EmptyState } from '@/components/ui/primitives';
 import { cn, formatPeso } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 export default function MajorExpensesView({
   majorExpenses = [],
@@ -104,6 +106,10 @@ export default function MajorExpensesView({
   };
 
   const items = view === 'active' ? active : completed;
+  const goalsPagination = usePaginatedList(items, {
+    defaultPageSize: 10,
+    resetKey: view,
+  });
 
   return (
     <div className="space-y-5">
@@ -136,12 +142,19 @@ export default function MajorExpensesView({
         <KpiCard label="Completed" value={String(completed.length)} subtext="All-time history" tone="positive" />
       </div>
 
-      <Tabs value={view} onValueChange={setView}>
-        <TabsList>
-          <TabsTrigger value="active">Active ({active.length})</TabsTrigger>
-          <TabsTrigger value="completed">Completed ({completed.length})</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <Tabs value={view} onValueChange={setView}>
+          <TabsList>
+            <TabsTrigger value="active">Active ({active.length})</TabsTrigger>
+            <TabsTrigger value="completed">Completed ({completed.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <PageSizeSelect
+          value={goalsPagination.pageSize}
+          onChange={goalsPagination.setPageSize}
+          options={goalsPagination.pageSizeOptions}
+        />
+      </div>
 
       {items.length === 0 ? (
         <EmptyState
@@ -162,8 +175,9 @@ export default function MajorExpensesView({
           }
         />
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {items.map((goal) => {
+          {goalsPagination.visibleItems.map((goal) => {
             const budget = Number(goal.budget) || 0;
             const actual = Number(goal.actual) || 0;
             const pct = budget > 0 ? Math.min(100, Math.round((actual / budget) * 100)) : 0;
@@ -244,6 +258,8 @@ export default function MajorExpensesView({
             );
           })}
         </div>
+        <DataPagination pagination={goalsPagination} itemLabel="goals" />
+        </>
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

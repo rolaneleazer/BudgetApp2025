@@ -20,6 +20,9 @@ import DebtsView from "./modules/DebtsView";
 import CreditsView from "./modules/CreditsView";
 import MajorExpensesView from "./modules/MajorExpensesView";
 import ReportsView from "./modules/ReportsView";
+import AccountDashboardView from "./modules/AccountDashboardView";
+import { usePaginatedList } from "./hooks/usePaginatedList";
+import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const OT_RATES = { weekday: 750, weekend: 680 };
@@ -228,15 +231,15 @@ function useWidth() {
 
 // ─── THEME ────────────────────────────────────────────────────────────────────
 const C = {
-  bg: '#020814', panel: '#07111f', card: '#0f1a2a', card2: '#101d31', border: '#1c2b42', text: '#eef5ff',
-  muted: '#8ea0b8', green: '#24d17e', red: '#ff514f', amber: '#f2a71b',
-  blue: '#4b8dff', teal: '#30d6b0', purple: '#7257ff', orange: '#ff7a45', pink: '#f45f93'
+  bg: 'var(--background)', panel: 'var(--secondary)', card: 'var(--card)', card2: 'var(--muted)', border: 'var(--border)', text: 'var(--foreground)',
+  muted: 'var(--muted-foreground)', green: '#16a34a', red: '#dc2626', amber: '#d97706',
+  blue: '#2563eb', teal: '#0d9488', purple: '#7c3aed', orange: '#ea580c', pink: '#db2777'
 };
-const ttip = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, color: C.text, fontSize: 11 };
+const ttip = { background: 'var(--popover)', border: '1px solid var(--border)', borderRadius: 8, color: 'var(--popover-foreground)', fontSize: 11 };
 
 // ─── SHARED UI (Dual-Theme Bridge for Secondary & Admin Modules) ──────────────
 const Divider = () => <div className="border-t border-border my-3" />;
-const Tag = ({ children, color }) => <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 10, background: `${color}22`, color, fontWeight: 600 }}>{children}</span>;
+const Tag = ({ children, color }) => <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: `${color}1a`, color, fontWeight: 600 }}>{children}</span>;
 const SecTitle = ({ children, style }) => <div className="text-xs font-semibold text-foreground tracking-tight mb-3" style={style}>{children}</div>;
 const Card = ({ children, style }) => <div className="rounded-xl border border-border bg-card text-card-foreground p-4 md:p-5 mb-3.5" style={style}>{children}</div>;
 const Inp = ({ style, disabled, ...p }) => {
@@ -960,7 +963,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                     ))}
                   </div>
                   {unpaidExpenses.length > 0 && (
-                    <div style={{ fontSize: 10, color: C.muted, padding: '6px 8px', background: `${C.border}33`, borderRadius: 5 }}>
+                    <div style={{ fontSize: 10, color: C.muted, padding: '6px 8px', background: `var(--border)`, borderRadius: 5 }}>
                       ⚠ {unpaidExpenses.length} unpaid: {unpaidExpenses.slice(0, 3).map(e => e.name).join(', ')}{unpaidExpenses.length > 3 ? '...' : ''}
                     </div>
                   )}
@@ -1018,7 +1021,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
               {allRecentTx.map((tx, i) => (
-                <div key={tx.id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 4px', borderBottom: `1px solid ${C.border}18`, gap: 8 }}>
+                <div key={tx.id || i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 4px', borderBottom: `1px solid var(--border)`, gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                     <span style={{ fontSize: 14, flexShrink: 0 }}>{tx.isCredit ? '💰' : (TX_SRC_ICON[tx.source] || '💸')}</span>
                     <div style={{ minWidth: 0 }}>
@@ -1261,7 +1264,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                       const pct = row.budget > 0 ? (row.actual / row.budget) * 100 : 0;
                       const isOver = row.actual > row.budget;
                       return (
-                        <tr key={i} style={{ borderBottom: `1px solid ${C.border}11` }}>
+                        <tr key={i} style={{ borderBottom: `1px solid var(--border)` }}>
                           <td style={{ padding: '8px 4px', fontWeight: 600 }}>{row.name}</td>
                           <td style={{ padding: '8px 4px', textAlign: 'right' }}>{peso(row.budget)}</td>
                           <td style={{ padding: '8px 4px', textAlign: 'right', color: isOver ? C.red : C.text }}>{peso(row.actual)}</td>
@@ -1292,7 +1295,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {upcomingBills.map((b, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, borderBottom: `1px solid ${C.border}22`, paddingBottom: 4 }}>
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, borderBottom: `1px solid var(--border)`, paddingBottom: 4 }}>
                       <div>
                         <div style={{ fontWeight: 600 }}>{b.name}</div>
                         <div style={{ fontSize: 10, color: C.muted }}>Payroll Period: {b.period}</div>
@@ -1414,7 +1417,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
             </button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(4, 1fr)', gap: 10 }}>
-            <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}66`, border: `1px solid ${C.border}` }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
               <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Total Accounts</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: C.text, marginTop: 2 }}>{accounts.length} Accounts</div>
             </div>
@@ -1470,19 +1473,19 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
 
             return (
               <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(4, 1fr)', gap: 10 }}>
-                <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+                <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
                   <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Total Credit Limit</div>
                   <div style={{ fontSize: 18, fontWeight: 800, color: C.blue, marginTop: 2 }}>{totalLimits > 0 ? peso(totalLimits) : '₱0'}</div>
                   <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>{ccAccounts.length} Credit Card(s)</div>
                 </div>
 
-                <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+                <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
                   <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>True Available Credit</div>
                   <div style={{ fontSize: 18, fontWeight: 800, color: trueAvail > 0 ? C.green : C.red, marginTop: 2 }}>{totalLimits > 0 ? peso(trueAvail) : '₱0'}</div>
                   <div style={{ fontSize: 10, color: C.amber, marginTop: 2 }}>{totalInstRem > 0 ? `₱${(totalInstRem / 1000).toFixed(1)}k in inst` : 'No active inst'}</div>
                 </div>
 
-                <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+                <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
                   <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Credit Utilization</div>
                   <div style={{ fontSize: 18, fontWeight: 800, color: utilPct > 30 ? C.red : C.green, marginTop: 2 }}>{utilPct.toFixed(1)}%</div>
                   <div style={{ fontSize: 10, color: utilPct <= 30 ? C.green : C.red, marginTop: 2 }}>{utilPct <= 30 ? 'Target <= 30% ✅' : 'Above 30% Target ⚠️'}</div>
@@ -1680,7 +1683,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                 gridColumn: sm ? '1' : (isHalf ? 'span 1' : 'span 2'),
                 position: 'relative',
                 opacity: dragActive === id ? 0.45 : 1,
-                outline: dropTarget === id && dragActive !== id ? `2px dashed ${C.green}` : '2px solid transparent',
+                outline: dropTarget === id && dragActive !== id ? `2px dashed ${C.green}` : '1px solid transparent',
                 outlineOffset: 3,
                 borderRadius: 10,
                 transition: 'opacity 0.18s, outline 0.15s',
@@ -1707,7 +1710,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                   onClick={e => { e.stopPropagation(); toggleSize(id); }}
                   title={isHalf ? 'Expand to full width' : 'Shrink to half width'}
                   style={{
-                    background: `${C.card}ee`,
+                    background: `var(--card)`,
                     border: `1px solid ${C.border}`,
                     borderRadius: 4,
                     color: C.muted,
@@ -1724,7 +1727,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                   onClick={e => { e.stopPropagation(); toggleCollapse(id); }}
                   title={isCollapsed ? 'Expand section' : 'Collapse section'}
                   style={{
-                    background: `${C.card}ee`,
+                    background: `var(--card)`,
                     border: `1px solid ${C.border}`,
                     borderRadius: 4,
                     color: C.muted,
@@ -1740,7 +1743,7 @@ function Dashboard({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                 <span
                   title={`Drag to rearrange`}
                   style={{
-                    background: `${C.card}ee`,
+                    background: `var(--card)`,
                     border: `1px solid ${C.border}`,
                     borderRadius: 4,
                     color: C.muted,
@@ -1830,7 +1833,7 @@ function CustomizeDashboardModal({ cardOrder, setCardOrder, hiddenCards, toggleC
                 key={id}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '10px 14px', borderRadius: 8, background: `${C.panel}88`,
+                  padding: '10px 14px', borderRadius: 8, background: `var(--secondary)`,
                   border: `1px solid ${C.border}`, opacity: isHidden ? 0.5 : 1
                 }}
               >
@@ -1876,9 +1879,9 @@ function CustomizeDashboardModal({ cardOrder, setCardOrder, hiddenCards, toggleC
 // ─── HISTORY ─────────────────────────────────────────────────────────────────
 function PeriodDetail({ data, summary }) {
   return (
-    <div style={{ background: '#0d1117', borderRadius: 8, padding: '10px 12px' }}>
+    <div style={{ background: 'var(--card)', borderRadius: 8, padding: '10px 12px' }}>
       {[['Salary', peso(data.salary), C.text], ['Wkday OT', data.ot.weekday > 0 ? `${data.ot.weekday}h → ${peso(summary.otCalc.weekdayEarned)}` : '—', C.muted], ['Wknd OT', data.ot.weekend > 0 ? `${data.ot.weekend}h → ${peso(summary.otCalc.weekendEarned)}` : '—', C.muted], ['Net OT', peso(summary.otCalc.net), C.purple], ['Income', peso(summary.totalIncome), C.blue], ['Expenses', peso(summary.totalExpenses), C.red], ['Saved', peso(summary.netSavings), summary.netSavings >= 0 ? C.green : C.red]].map(([l, v, c]) => (
-        <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: `1px solid ${C.border}22`, fontSize: 12 }}>
+        <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: `1px solid var(--border)`, fontSize: 12 }}>
           <span style={{ color: C.muted }}>{l}</span><span style={{ color: c, fontWeight: ['Income', 'Saved'].includes(l) ? 700 : 400 }}>{v}</span>
         </div>))}
     </div>
@@ -1896,11 +1899,12 @@ function HistoryTab({ budgetData, sm }) {
 
   const years = ['all', ...[...new Set(allRows.map(r => r.year))].sort((a, b) => b - a)];
   const filtered = filterYear === 'all' ? allRows : allRows.filter(r => r.year === filterYear);
+  const historyPagination = usePaginatedList(filtered, { defaultPageSize: 10, resetKey: String(filterYear) });
   const totI = filtered.reduce((s, r) => s + r.income, 0);
   const totE = filtered.reduce((s, r) => s + r.expenses, 0);
   const totS = filtered.reduce((s, r) => s + r.savings, 0);
   const totOT = filtered.reduce((s, r) => s + r.otIncome, 0);
-  const byYear = filtered.reduce((g, r) => { (g[r.year] = g[r.year] || []).push(r); return g; }, {});
+  const byYear = historyPagination.visibleItems.reduce((g, r) => { (g[r.year] = g[r.year] || []).push(r); return g; }, {});
   const rc = r => r.savingsRate >= 25 ? C.green : r.savingsRate >= 10 ? C.amber : C.red;
 
   return (
@@ -1912,13 +1916,20 @@ function HistoryTab({ budgetData, sm }) {
         <MetricCard label="OT Income" value={fmtK(totOT)} color={C.purple} sm={sm} />
       </div>
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center' }}>
-        <span style={{ fontSize: 12, color: C.muted }}>Year:</span>
-        {years.map(y => (
-          <button key={y} onClick={() => setFilterYear(y)} style={{ padding: '5px 12px', borderRadius: 14, border: `1px solid ${filterYear === y ? C.green : C.border}`, background: filterYear === y ? 'rgba(63,185,80,0.15)' : 'transparent', color: filterYear === y ? C.green : C.muted, cursor: 'pointer', fontSize: 12, fontWeight: filterYear === y ? 600 : 400 }}>
-            {y === 'all' ? 'All Years' : y}
-          </button>
-        ))}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: C.muted }}>Year:</span>
+          {years.map(y => (
+            <button key={y} onClick={() => setFilterYear(y)} style={{ padding: '5px 12px', borderRadius: 14, border: `1px solid ${filterYear === y ? C.green : C.border}`, background: filterYear === y ? 'rgba(63,185,80,0.15)' : 'transparent', color: filterYear === y ? C.green : C.muted, cursor: 'pointer', fontSize: 12, fontWeight: filterYear === y ? 600 : 400 }}>
+              {y === 'all' ? 'All Years' : y}
+            </button>
+          ))}
+        </div>
+        <PageSizeSelect
+          value={historyPagination.pageSize}
+          onChange={historyPagination.setPageSize}
+          options={historyPagination.pageSizeOptions}
+        />
       </div>
 
       {allRows.length === 0 && <Card><div style={{ color: C.muted, textAlign: 'center', padding: '24px 0', fontSize: 14 }}>No entries yet. Add data in the Monthly Budget tab.</div></Card>}
@@ -1964,7 +1975,7 @@ function HistoryTab({ budgetData, sm }) {
             <div style={{ background: C.card, borderRadius: 10, border: `1px solid ${C.border}`, overflow: 'hidden', marginBottom: 6 }}>
               <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                 <thead>
-                  <tr style={{ background: '#0d1117', borderBottom: `1px solid ${C.border}` }}>
+                  <tr style={{ background: 'var(--card)', borderBottom: `1px solid ${C.border}` }}>
                     {['Month', 'Income', 'OT Income', 'OT Hrs', 'Expenses', 'Net Savings', 'Rate', ''].map((l, i) => (
                       <th key={i} style={{ padding: '9px 12px', textAlign: i === 0 ? 'left' : 'right', color: C.muted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>{l}</th>
                     ))}
@@ -1974,7 +1985,7 @@ function HistoryTab({ budgetData, sm }) {
                   {rows.map(r => {
                     const isE = expanded === r.key;
                     return [
-                      <tr key={r.key} onClick={() => setExpanded(isE ? null : r.key)} style={{ borderBottom: `1px solid ${C.border}22`, cursor: 'pointer', background: isE ? `${C.green}0a` : 'transparent' }}>
+                      <tr key={r.key} onClick={() => setExpanded(isE ? null : r.key)} style={{ borderBottom: `1px solid var(--border)`, cursor: 'pointer', background: isE ? `${C.green}0a` : 'transparent' }}>
                         <td style={{ padding: '11px 12px', fontWeight: 600, fontSize: 14 }}>{r.label}</td>
                         <td style={{ padding: '11px 12px', textAlign: 'right', color: C.blue, fontSize: 13 }}>{fmtK(r.income)}</td>
                         <td style={{ padding: '11px 12px', textAlign: 'right', color: r.otIncome > 0 ? C.purple : C.muted, fontSize: 13 }}>{r.otIncome > 0 ? fmtK(r.otIncome) : '—'}</td>
@@ -1985,7 +1996,7 @@ function HistoryTab({ budgetData, sm }) {
                         <td style={{ padding: '11px 8px', color: C.muted, textAlign: 'center' }}>{isE ? '▲' : '▼'}</td>
                       </tr>,
                       isE && (
-                        <tr key={r.key + '-d'} style={{ background: '#0d1117' }}>
+                        <tr key={r.key + '-d'} style={{ background: 'var(--card)' }}>
                           <td colSpan={8} style={{ padding: '0 16px 16px' }}>
                             <div style={{ paddingTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                               <div><SecTitle>5th Period</SecTitle><PeriodDetail data={budgetData[r.key]['5th']} summary={r.s5} /></div>
@@ -1996,7 +2007,7 @@ function HistoryTab({ budgetData, sm }) {
                       )
                     ];
                   })}
-                  <tr style={{ background: '#0d1117', borderTop: `1px solid ${C.border}` }}>
+                  <tr style={{ background: 'var(--card)', borderTop: `1px solid ${C.border}` }}>
                     <td style={{ padding: '9px 12px', fontWeight: 700, color: C.muted, fontSize: 12 }}>Subtotal {year}</td>
                     <td style={{ padding: '9px 12px', textAlign: 'right', color: C.blue, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.income, 0))}</td>
                     <td style={{ padding: '9px 12px', textAlign: 'right', color: C.purple, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.otIncome, 0))}</td>
@@ -2013,7 +2024,13 @@ function HistoryTab({ budgetData, sm }) {
       ))}
 
       {filtered.length > 0 && (
-        <div style={{ background: '#0d1117', borderRadius: 10, border: `1px solid ${C.border}`, padding: '12px 16px', display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4,1fr)', gap: 12 }}>
+        <div className="mb-4">
+          <DataPagination pagination={historyPagination} itemLabel="months" />
+        </div>
+      )}
+
+      {filtered.length > 0 && (
+        <div style={{ background: 'var(--card)', borderRadius: 10, border: `1px solid ${C.border}`, padding: '12px 16px', display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4,1fr)', gap: 12 }}>
           {[['Total Income', fmtK(totI), C.blue], ['Total Expenses', fmtK(totE), C.red], ['Total Savings', fmtK(totS), totS >= 0 ? C.green : C.red], ['OT Income', fmtK(totOT), C.purple]].map(([l, v, c]) => (
             <div key={l}><div style={{ fontSize: 11, color: C.muted, marginBottom: 3 }}>{l}</div><div style={{ fontSize: 14, fontWeight: 700, color: c }}>{v}</div></div>
           ))}
@@ -2082,7 +2099,7 @@ function BudgetTab({ budgetData, setBudgetData, sm, readOnly, canWrite, canUpdat
           <Divider />
           <SecTitle>Overtime Breakdown</SecTitle>
           {[['Weekday', peso(otCalc.weekdayEarned), C.text], ['Weekend', peso(otCalc.weekendEarned), C.text], ['Gross OT', peso(otCalc.gross), C.blue], ['Tax 20%', `(${peso(otCalc.tax)})`, C.red], ['Net OT', peso(otCalc.net), C.green]].map(([l, v, c]) => (
-            <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: `1px solid ${C.border}22`, fontSize: 13 }}>
+            <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: `1px solid var(--border)`, fontSize: 13 }}>
               <span style={{ color: C.muted }}>{l}</span><span style={{ color: c, fontWeight: ['Net OT', 'Gross OT'].includes(l) ? 600 : 400 }}>{v}</span>
             </div>
           ))}
@@ -2102,7 +2119,7 @@ function BudgetTab({ budgetData, setBudgetData, sm, readOnly, canWrite, canUpdat
           )}
         </div>
         {pData.expenses.map((exp, i) => (
-          <div key={i} style={{ padding: '8px 0', borderBottom: `1px solid ${C.border}22` }}>
+          <div key={i} style={{ padding: '8px 0', borderBottom: `1px solid var(--border)` }}>
             <div style={{ display: 'flex', gap: 8, marginBottom: sm ? 6 : 0 }}>
               <Inp value={exp.name} onChange={e => updExp(i, 'name', e.target.value)} placeholder="Item name" style={{ flex: 1, opacity: exp.done ? 0.5 : 1 }} disabled={readOnly} />
               {!sm && <div style={{ display: 'flex', gap: 4 }}>
@@ -2690,7 +2707,7 @@ function AccountCustomizeModal({ account, onSave, onClose, sm }) {
           </div>
 
           {/* 2. UPLOAD CUSTOM LOGO IMAGE */}
-          <div style={{ background: `${C.panel}88`, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+          <div style={{ background: `var(--secondary)`, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.text, marginBottom: 4 }}>
               🖼️ Step 1: Upload Official Bank Logo Image
             </div>
@@ -2802,7 +2819,7 @@ function AccountCustomizeModal({ account, onSave, onClose, sm }) {
           </div>
 
           {/* 3. CUSTOM SOLID BACKGROUND COLOR & ACCENT COLOR */}
-          <div style={{ background: `${C.panel}88`, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+          <div style={{ background: `var(--secondary)`, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.text, marginBottom: 4 }}>
               🎨 Step 2: Choose Solid Background & Border Color (No Gradient)
             </div>
@@ -4259,7 +4276,7 @@ function AccountDashboardTab({
         {/* ── Filter Controls Bar ── */}
         <div style={{
           display: 'flex', flexDirection: 'column', gap: 10,
-          padding: 12, borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}`, marginBottom: 14
+          padding: 12, borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}`, marginBottom: 14
         }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             {/* Flow Direction Filter Pills */}
@@ -4365,7 +4382,7 @@ function AccountDashboardTab({
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead>
-                <tr style={{ color: C.muted, borderBottom: `1px solid ${C.border}`, background: `${C.card2}66` }}>
+                <tr style={{ color: C.muted, borderBottom: `1px solid ${C.border}`, background: `var(--muted)` }}>
                   <th style={{ textAlign: 'left', padding: '10px 8px' }}>Date</th>
                   <th style={{ textAlign: 'left', padding: '10px 8px' }}>Account</th>
                   <th style={{ textAlign: 'center', padding: '10px 8px' }}>Flow (In / Out)</th>
@@ -4384,8 +4401,8 @@ function AccountDashboardTab({
                   return (
                     <tr
                       key={tx.id || idx}
-                      style={{ borderBottom: `1px solid ${C.border}22`, transition: 'background 0.12s' }}
-                      onMouseEnter={e => e.currentTarget.style.background = `${C.panel}88`}
+                      style={{ borderBottom: `1px solid var(--border)`, transition: 'background 0.12s' }}
+                      onMouseEnter={e => e.currentTarget.style.background = `var(--secondary)`}
                       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                     >
                       <td style={{ padding: '10px 8px', whiteSpace: 'nowrap' }}>
@@ -4435,7 +4452,7 @@ function AccountDashboardTab({
                             {isIn ? '💰' : SRC_PILL[tx.source]} {tx.sourceLabel}
                           </span>
                           {tx.excludeFromBudget && !isIn && (
-                            <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: `${C.muted}22`, color: C.muted, fontWeight: 700 }}>
+                            <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: `var(--secondary)`, color: C.muted, fontWeight: 700 }}>
                               Unbudgeted
                             </span>
                           )}
@@ -4800,7 +4817,7 @@ function AccountDashboardTab({
                               <tr
                                 key={tx.id || i}
                                 style={{
-                                  borderBottom: `1px solid ${C.border}44`,
+                                  borderBottom: `1px solid var(--border)`,
                                   background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.015)'
                                 }}
                               >
@@ -4978,14 +4995,14 @@ function AccountsOverviewTab({ accounts, setAccounts, sm, readOnly, canWrite, ca
               </div>
 
               {/* Balance Bar */}
-              <div style={{ height: 4, borderRadius: 2, background: `${C.border}44`, marginBottom: 12, overflow: 'hidden' }}>
+              <div style={{ height: 4, borderRadius: 2, background: `var(--border)`, marginBottom: 12, overflow: 'hidden' }}>
                 <div style={{ height: '100%', width: `${total > 0 ? (catTotal / total * 100) : 0}%`, background: color, borderRadius: 2, transition: 'width 0.6s ease' }} />
               </div>
 
               {accs.map(acc => {
                 const brand = getPhBankBrand(acc);
                 return (
-                  <div key={acc.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${C.border}22`, gap: 10 }}>
+                  <div key={acc.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderTop: `1px solid var(--border)`, gap: 10 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <PhBankLogoBadge brand={brand} acc={acc} size={30} />
                       <div>
@@ -5147,7 +5164,7 @@ function CreditCardStatementModal({ account, budgetData, onClose }) {
             </div>
 
             {/* 4 Summary Metric Boxes */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 14, padding: '12px 10px', background: `${C.panel}88`, borderRadius: 8, border: `1px solid ${C.border}` }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 14, padding: '12px 10px', background: `var(--secondary)`, borderRadius: 8, border: `1px solid ${C.border}` }}>
               <div>
                 <div style={{ fontSize: 9, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Statement Bal.</div>
                 <div style={{ fontSize: 14, fontWeight: 800, color: C.red, marginTop: 2 }}>{peso(statementBalance || currentBalance)}</div>
@@ -5190,7 +5207,7 @@ function CreditCardStatementModal({ account, budgetData, onClose }) {
                 </div>
               ) : (
                 filteredTx.map((t, i) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: C.bg, borderRadius: 6, border: `1px solid ${C.border}22`, fontSize: 12 }}>
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: C.bg, borderRadius: 6, border: `1px solid var(--border)`, fontSize: 12 }}>
                     <div>
                       <div style={{ fontWeight: 600, color: C.text }}>{t.description || t.category || 'Credit Card Outflow'}</div>
                       <div style={{ fontSize: 10, color: C.muted }}>{t.date || 'Current Period'}</div>
@@ -5445,8 +5462,8 @@ function AccountsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpdate,
                 const trueAvailCredit = creditLimit > 0 ? Math.max(0, creditLimit - effectiveUsed) : 0;
 
                 return (
-                  <tr key={acc.id} style={{ borderBottom: `1px solid ${C.border}22`, transition: 'background 0.15s' }}
-                    onMouseEnter={e => e.currentTarget.style.background = `${C.card2}88`}
+                  <tr key={acc.id} style={{ borderBottom: `1px solid var(--border)`, transition: 'background 0.15s' }}
+                    onMouseEnter={e => e.currentTarget.style.background = `var(--muted)`}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                     <td style={{ padding: '12px 16px' }}>
                       {editing === acc.id ? (
@@ -6021,15 +6038,15 @@ function TransactionsTab({ accounts, setAccounts, budgetData, setBudgetData, sm,
               <tbody>
                 {filtered.map(tx => (
                   <tr key={tx.id}
-                    style={{ borderBottom: `1px solid ${C.border}18`, transition: 'background 0.12s', cursor: 'default' }}
-                    onMouseEnter={e => e.currentTarget.style.background = `${C.panel}88`}
+                    style={{ borderBottom: `1px solid var(--border)`, transition: 'background 0.12s', cursor: 'default' }}
+                    onMouseEnter={e => e.currentTarget.style.background = `var(--secondary)`}
                     onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                     <td style={{ padding: '9px 8px', color: C.muted, whiteSpace: 'nowrap' }}>{tx.date}</td>
                     <td style={{ padding: '9px 8px', fontWeight: 600, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span>{tx.description}</span>
                         {tx.excludeFromBudget && !tx.isCredit && (
-                          <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: `${C.muted}22`, color: C.muted, fontWeight: 700 }}>
+                          <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, background: `var(--secondary)`, color: C.muted, fontWeight: 700 }}>
                             Unbudgeted
                           </span>
                         )}
@@ -6072,6 +6089,7 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
   const [logBalances, setLogBalances] = useState({});
   const [updateCurr, setUpdateCurr] = useState(true);
   const [successMsg, setSuccessMsg] = useState('');
+  const [confirmDelDate, setConfirmDelDate] = useState(null);
 
   useEffect(() => {
     const existing = balanceHistory.find(h => h.date === logDate);
@@ -6106,6 +6124,7 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
 
   // ── Metrics ──
   const sorted = [...balanceHistory].sort((a, b) => b.date.localeCompare(a.date));
+  const snapshotsPagination = usePaginatedList(sorted, { defaultPageSize: 10 });
   const lastLog = sorted[0];
   const prevLog = sorted[1];
   const lastTot = lastLog ? Object.values(lastLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;
@@ -6156,40 +6175,60 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
           </Card>
 
           <Card style={{ marginBottom: 0 }}>
-            <SecTitle>Recent Snapshots</SecTitle>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              <SecTitle style={{ marginBottom: 0 }}>Recent Snapshots</SecTitle>
+              <PageSizeSelect
+                value={snapshotsPagination.pageSize}
+                onChange={snapshotsPagination.setPageSize}
+                options={snapshotsPagination.pageSizeOptions}
+              />
+            </div>
             {balanceHistory.length === 0 ? (
               <div style={{ color: C.muted, fontSize: 12, textAlign: 'center', padding: '12px 0' }}>No snapshots recorded yet.</div>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ borderBottom: `1px solid ${C.border}`, color: C.muted }}>
-                      <th style={{ textAlign: 'left', padding: '6px 6px' }}>Date</th>
-                      <th style={{ textAlign: 'right', padding: '6px 6px' }}>Net Worth</th>
-                      <th style={{ textAlign: 'center', padding: '6px 6px' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...balanceHistory].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10).map(log => {
-                      const tot = Object.values(log.balances).reduce((s, v) => s + (Number(v) || 0), 0);
-                      return (
-                        <tr key={log.date} style={{ borderBottom: `1px solid ${C.border}18` }}>
-                          <td style={{ padding: '8px 6px' }}>{log.date}</td>
-                          <td style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 700, color: C.green }}>{peso(tot)}</td>
-                          <td style={{ padding: '8px 6px', textAlign: 'center' }}>
-                            <button onClick={() => { setLogDate(log.date); setLogBalances({ ...log.balances }); }}
-                              style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4 }}>Load</button>
-                            {canUpdate && (
-                              <button onClick={() => { if (confirm(`Delete snapshot for ${log.date}?`)) setBalanceHistory(p => p.filter(h => h.date !== log.date)); }}
-                                style={{ background: 'none', border: `1px solid ${C.red}44`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10 }}>Del</button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                    <thead>
+                      <tr style={{ borderBottom: `1px solid ${C.border}`, color: C.muted }}>
+                        <th style={{ textAlign: 'left', padding: '6px 6px' }}>Date</th>
+                        <th style={{ textAlign: 'right', padding: '6px 6px' }}>Net Worth</th>
+                        <th style={{ textAlign: 'center', padding: '6px 6px' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {snapshotsPagination.visibleItems.map(log => {
+                        const tot = Object.values(log.balances).reduce((s, v) => s + (Number(v) || 0), 0);
+                        const isConfirm = confirmDelDate === log.date;
+                        return (
+                          <tr key={log.date} style={{ borderBottom: `1px solid var(--border)` }}>
+                            <td style={{ padding: '8px 6px' }}>{log.date}</td>
+                            <td style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 700, color: C.green }}>{peso(tot)}</td>
+                            <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                              <button onClick={() => { setLogDate(log.date); setLogBalances({ ...log.balances }); }}
+                                style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4 }}>Load</button>
+                              {canUpdate && (
+                                isConfirm ? (
+                                  <>
+                                    <button onClick={() => { setBalanceHistory(p => p.filter(h => h.date !== log.date)); setConfirmDelDate(null); }}
+                                      style={{ background: `${C.red}22`, border: `1px solid ${C.red}`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4, fontWeight: 700 }}>Confirm</button>
+                                    <button onClick={() => setConfirmDelDate(null)}
+                                      style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 6px', cursor: 'pointer', fontSize: 10 }}>Cancel</button>
+                                  </>
+                                ) : (
+                                  <button onClick={() => setConfirmDelDate(log.date)}
+                                    style={{ background: 'none', border: `1px solid ${C.red}44`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10 }}>Del</button>
+                                )
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <DataPagination pagination={snapshotsPagination} itemLabel="snapshots" />
+              </>
             )}
           </Card>
         </div>
@@ -6210,7 +6249,7 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
                     <stop offset="95%" stopColor={C.green} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke={`${C.border}55`} />
+                <CartesianGrid strokeDasharray="3 3" stroke={`var(--border)`} />
                 <XAxis dataKey="date" tick={{ fill: C.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: C.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={ttip} formatter={v => [`₱${(v * 1000).toLocaleString()}`, 'Net Worth']} />
@@ -6353,7 +6392,7 @@ function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory
                       const prevTot = prev ? Object.values(prev.balances).reduce((s, v) => s + (Number(v) || 0), 0) : null;
                       const chg = prevTot !== null ? tot - prevTot : null;
                       return (
-                        <tr key={log.date} style={{ borderBottom: `1px solid ${C.border}18` }}>
+                        <tr key={log.date} style={{ borderBottom: `1px solid var(--border)` }}>
                           <td style={{ padding: '9px 8px', fontWeight: 600 }}>{log.date}</td>
                           <td style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 700, color: C.green }}>{peso(tot)}</td>
                           <td style={{ padding: '9px 8px', textAlign: 'right', fontSize: 11 }}>
@@ -6398,7 +6437,7 @@ function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory
                     <stop offset="95%" stopColor={C.green} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke={`${C.border}44`} />
+                <CartesianGrid strokeDasharray="3 3" stroke={`var(--border)`} />
                 <XAxis dataKey="date" tick={{ fill: C.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fill: C.muted, fontSize: 10 }} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={ttip} formatter={v => [`₱${(v * 1000).toLocaleString()}`, 'Net Worth']} />
@@ -6511,7 +6550,7 @@ function MajorTab({ majorExpenses, setMajorExpenses, sm, readOnly, canWrite, can
                         <Inp type="number" value={e.actual || ''} onChange={ev => upd(e.id, 'actual', ev.target.value)} placeholder="₱0" style={{ textAlign: 'right' }} disabled={readOnly} />
                       </div>
                     </div>
-                    <div style={{ height: 8, borderRadius: 4, background: `${C.border}44`, overflow: 'hidden', marginBottom: 6 }}>
+                    <div style={{ height: 8, borderRadius: 4, background: `var(--border)`, overflow: 'hidden', marginBottom: 6 }}>
                       <div style={{ height: '100%', width: `${pct}%`, background: pct > 90 ? C.red : pct > 70 ? C.amber : C.blue, borderRadius: 4, transition: 'width 0.4s ease' }} />
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.muted, marginBottom: 12 }}>
@@ -6597,7 +6636,7 @@ function CreditsTab({ credits, setCredits, sm, readOnly, canWrite, canUpdate }) 
   }
 
   const CreditItem = ({ c, archived }) => (
-    <div style={{ marginBottom: 14, paddingBottom: 14, borderBottom: `1px solid ${C.border}22`, opacity: archived ? 0.65 : 1 }}>
+    <div style={{ marginBottom: 14, paddingBottom: 14, borderBottom: `1px solid var(--border)`, opacity: archived ? 0.65 : 1 }}>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
         <Inp value={c.name} onChange={ev => upd(c.id, 'name', ev.target.value)}
           style={{ flex: 1, opacity: archived ? 0.8 : 1 }} placeholder="Who owes you?" disabled={readOnly || archived} />
@@ -6659,7 +6698,7 @@ function CreditsTab({ credits, setCredits, sm, readOnly, canWrite, canUpdate }) 
 
         {/* ── Archived (paid) credits ── */}
         {showArchive && archivedCredits.length > 0 && (
-          <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.border}33` }}>
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid var(--border)` }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: C.green, textTransform: 'uppercase', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
               ✅ Paid / Archived ({archivedCredits.length})
             </div>
@@ -6745,7 +6784,7 @@ function InvestmentsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpda
 
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
-            <tr style={{ background: '#0d1117', borderBottom: `1px solid ${C.border}` }}>
+            <tr style={{ background: 'var(--card)', borderBottom: `1px solid ${C.border}` }}>
               <th style={{ padding: '8px', textAlign: 'left', color: C.muted }}>Asset Name</th>
               <th style={{ padding: '8px', textAlign: 'right', color: C.muted }}>Value (₱)</th>
               <th style={{ padding: '8px', textAlign: 'center', color: C.muted }}>Actions</th>
@@ -6753,7 +6792,7 @@ function InvestmentsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpda
           </thead>
           <tbody>
             {investments.map(inv => (
-              <tr key={inv.id} style={{ borderBottom: `1px solid ${C.border}22` }}>
+              <tr key={inv.id} style={{ borderBottom: `1px solid var(--border)` }}>
                 {editing === inv.id ? (
                   <>
                     <td style={{ padding: '6px' }}><Inp value={editData.name} onChange={e => setEditData({ ...editData, name: e.target.value })} disabled={readOnly} /></td>
@@ -7369,7 +7408,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
           <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
-                <tr style={{ background: '#0d1117', borderBottom: `1px solid ${C.border}` }}>
+                <tr style={{ background: 'var(--card)', borderBottom: `1px solid ${C.border}` }}>
                   <th style={{ padding: '8px', textAlign: 'left', color: C.muted }}>Account</th>
                   <th style={{ padding: '8px', textAlign: 'right', color: C.muted }}>Balance (₱)</th>
                   <th style={{ padding: '8px', textAlign: 'right', color: C.amber }}>Installments (₱)</th>
@@ -7386,7 +7425,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                   const totalUsed = (Number(d.balance) || 0) + instRem;
                   const availCredit = d.limit > 0 ? Math.max(0, d.limit - totalUsed) : 0;
                   return (
-                    <tr key={d.id} style={{ borderBottom: `1px solid ${C.border}22` }}>
+                    <tr key={d.id} style={{ borderBottom: `1px solid var(--border)` }}>
                       {editing === d.id ? (
                         <>
                           <td style={{ padding: '6px' }}><Inp value={editData.name} onChange={e => setEditData({ ...editData, name: e.target.value })} disabled={readOnly} /></td>
@@ -7545,7 +7584,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                     <div>Total Interest: <strong style={{ color: bd.totalInterest > 0 ? C.red : C.muted }}>{peso(bd.totalInterest)}</strong></div>
                     <div>Total Cost of Plan: <strong style={{ color: C.green }}>{peso(bd.totalCost)}</strong></div>
                   </div>
-                  <div style={{ marginTop: 8, fontSize: 13, borderTop: `1px solid ${C.border}33`, paddingTop: 6 }}>
+                  <div style={{ marginTop: 8, fontSize: 13, borderTop: `1px solid var(--border)`, paddingTop: 6 }}>
                     Effective Monthly Outflow: <strong style={{ color: C.green, fontSize: 15 }}>{peso(bd.monthly)}/mo</strong>
                   </div>
                 </div>
@@ -7592,7 +7631,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                     <div style={{ fontSize: 10, color: C.muted }}>{remaining} month{remaining !== 1 ? 's' : ''} left</div>
                   </div>
                 </div>
-                <div style={{ height: 6, borderRadius: 3, background: `${C.border}44`, overflow: 'hidden', marginBottom: 6 }}>
+                <div style={{ height: 6, borderRadius: 3, background: `var(--border)`, overflow: 'hidden', marginBottom: 6 }}>
                   <div style={{ height: '100%', width: `${pct}%`, background: `linear-gradient(90deg, ${C.amber}, ${C.green})`, borderRadius: 3, transition: 'width 0.4s ease' }} />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: C.muted, marginBottom: 10 }}>
@@ -7689,7 +7728,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                         {planHistory.map(tx => (
-                          <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.bg, padding: '6px 10px', borderRadius: 6, border: `1px solid ${C.border}44`, fontSize: 11 }}>
+                          <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.bg, padding: '6px 10px', borderRadius: 6, border: `1px solid var(--border)`, fontSize: 11 }}>
                             <div>
                               <div style={{ fontWeight: 600, color: C.text }}>{tx.date} <span style={{ color: C.amber }}>({tx.period || '5th'} Payroll)</span></div>
                               <div style={{ fontSize: 10, color: C.muted }}>Account: {tx.accountName || 'No Account Deducted'}</div>
@@ -7716,7 +7755,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
 
         {/* ── Completed Plans ── */}
         {completedInstPlans.length > 0 && (
-          <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.border}33` }}>
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid var(--border)` }}>
             <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, marginBottom: 6 }}>✅ FULLY PAID PLANS ({completedInstPlans.length})</div>
             {completedInstPlans.map(plan => {
               const planHistory = (budgetData.installmentHistory || []).filter(h => h.planId === plan.id);
@@ -7744,7 +7783,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {planHistory.map(tx => (
-                            <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.bg, padding: '4px 8px', borderRadius: 4, border: `1px solid ${C.border}44`, fontSize: 11 }}>
+                            <div key={tx.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.bg, padding: '4px 8px', borderRadius: 4, border: `1px solid var(--border)`, fontSize: 11 }}>
                               <div>
                                 <span style={{ fontWeight: 600, color: C.text }}>{tx.date}</span> <span style={{ color: C.amber }}>({tx.period || '5th'})</span>
                                 <span style={{ fontSize: 10, color: C.muted, marginLeft: 6 }}>{tx.accountName || 'No Account'}</span>
@@ -7956,7 +7995,7 @@ function DebtsTab({ debts, setDebts, accounts = [], setAccounts = () => { }, bud
                     </thead>
                     <tbody>
                       {filteredTxs.map(tx => (
-                        <tr key={tx.id} style={{ borderBottom: `1px solid ${C.border}22` }}>
+                        <tr key={tx.id} style={{ borderBottom: `1px solid var(--border)` }}>
                           {editingTxId === tx.id ? (
                             <>
                               <td style={{ padding: '4px' }}>
@@ -8468,13 +8507,13 @@ function FinancialGraphTab({ budgetData = {}, accounts = [], debts = [], majorEx
           const textWidth = ctx.measureText(n.label).width;
           const labelY = n.y + baseRadius + 14;
 
-          ctx.fillStyle = 'rgba(7, 17, 31, 0.85)';
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
           ctx.fillRect(n.x - textWidth / 2 - 6, labelY - 11, textWidth + 12, 16);
-          ctx.strokeStyle = `${C.border}66`;
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
           ctx.lineWidth = 1;
           ctx.strokeRect(n.x - textWidth / 2 - 6, labelY - 11, textWidth + 12, 16);
 
-          ctx.fillStyle = isSelected ? '#ffffff' : C.text;
+          ctx.fillStyle = isSelected ? '#ffffff' : '#e2e8f0';
           ctx.textAlign = 'center';
           ctx.fillText(n.label, n.x, labelY);
         }
@@ -8637,7 +8676,7 @@ function FinancialGraphTab({ budgetData = {}, accounts = [], debts = [], majorEx
         </Card>
 
         {/* ── Center Canvas Graph ── */}
-        <Card style={{ marginBottom: 0, padding: 0, overflow: 'hidden', position: 'relative', background: '#040b17', border: `1px solid ${C.border}`, borderRadius: 10 }}>
+        <Card style={{ marginBottom: 0, padding: 0, overflow: 'hidden', position: 'relative', background: 'var(--secondary)', border: `1px solid ${C.border}`, borderRadius: 10 }}>
           <canvas
             ref={canvasRef}
             onMouseDown={handleMouseDown}
@@ -8692,7 +8731,7 @@ function FinancialGraphTab({ budgetData = {}, accounts = [], debts = [], majorEx
                     const otherNode = nodesRef.current.find(n => n.id === otherId);
                     if (!otherNode) return null;
                     return (
-                      <div key={idx} style={{ padding: '6px 10px', borderRadius: 6, background: `${C.panel}88`, border: `1px solid ${C.border}44`, fontSize: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div key={idx} style={{ padding: '6px 10px', borderRadius: 6, background: `var(--secondary)`, border: `1px solid var(--border)`, fontSize: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span>{otherNode.label}</span>
                         <span style={{ fontSize: 10, color: C.muted }}>→ link</span>
                       </div>
@@ -8771,8 +8810,8 @@ function CalendarTab({ budgetData, sm }) {
             return (
               <div key={d} style={{
                 minHeight: sm ? 50 : 80,
-                background: isToday ? 'rgba(56,139,253,0.1)' : C.border + '33',
-                border: `1px solid ${isToday ? C.blue : hasPayroll ? C.green + '44' : hasUnpaidBills ? C.red + '44' : C.border + '44'}`,
+                background: isToday ? 'rgba(56,139,253,0.1)' : 'var(--border)',
+                border: `1px solid ${isToday ? C.blue : hasPayroll ? C.green + '44' : hasUnpaidBills ? C.red + '44' : 'var(--border)'}`,
                 borderRadius: 6,
                 padding: '4px',
                 display: 'flex',
@@ -8787,7 +8826,7 @@ function CalendarTab({ budgetData, sm }) {
                       fontSize: 8,
                       padding: '1px 3px',
                       borderRadius: 3,
-                      background: e.type === 'payroll' ? C.green + '22' : e.done ? C.muted + '22' : C.red + '22',
+                      background: e.type === 'payroll' ? C.green + '22' : e.done ? 'var(--secondary)' : C.red + '22',
                       color: e.type === 'payroll' ? C.green : e.done ? C.muted : C.red,
                       whiteSpace: 'nowrap',
                       textOverflow: 'ellipsis',
@@ -9073,7 +9112,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
       <tr style="border-bottom:1px solid #1c2b42;"><td style="padding:10px 14px;color:#8ea0b8;">Total Expenses</td><td style="padding:10px 14px;text-align:right;font-weight:700;color:#ff514f;">₱${Math.round(totalExpenses).toLocaleString()}</td></tr>
       <tr style="border-bottom:1px solid #1c2b42;"><td style="padding:10px 14px;color:#8ea0b8;">Net Savings</td><td style="padding:10px 14px;text-align:right;font-weight:700;color:${totalSavings >= 0 ? '#24d17e' : '#ff514f'};">₱${Math.round(totalSavings).toLocaleString()}</td></tr>
       <tr style="border-bottom:1px solid #1c2b42;"><td style="padding:10px 14px;color:#8ea0b8;">OT Income</td><td style="padding:10px 14px;text-align:right;font-weight:700;color:#7257ff;">₱${Math.round(totalOT).toLocaleString()}</td></tr>
-      <tr><td colspan="2" style="padding:10px 14px;border-top:2px solid #1c2b42;"></td></tr>
+      <tr><td colspan="2" style="padding:10px 14px;border-top:1px solid #1c2b42;"></td></tr>
       <tr style="border-bottom:1px solid #1c2b4233;"><td style="padding:6px 14px;color:#8ea0b8;font-size:12px;">  Fixed Expenses</td><td style="padding:6px 14px;text-align:right;font-size:12px;">₱${Math.round(totalFixed).toLocaleString()}</td></tr>
       <tr style="border-bottom:1px solid #1c2b4233;"><td style="padding:6px 14px;color:#8ea0b8;font-size:12px;">  Variable Expenses</td><td style="padding:6px 14px;text-align:right;font-size:12px;">₱${Math.round(totalVariable).toLocaleString()}</td></tr>
       <tr style="border-bottom:1px solid #1c2b4233;"><td style="padding:6px 14px;color:#8ea0b8;font-size:12px;">  Debt Payments</td><td style="padding:6px 14px;text-align:right;font-size:12px;">₱${Math.round(totalDebtPayments).toLocaleString()}</td></tr>
@@ -9106,7 +9145,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
         <th style="padding:8px 12px;text-align:right;">Balance</th>
       </tr>
       ${accountRows}
-      <tr style="border-top:2px solid #1c2b42;">
+      <tr style="border-top:1px solid #1c2b42;">
         <td colspan="2" style="padding:10px 12px;font-weight:800;">Total Assets</td>
         <td style="padding:10px 12px;text-align:right;font-weight:800;color:#24d17e;">₱${totalBal.toLocaleString()}</td>
       </tr>
@@ -9124,7 +9163,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
         <th style="padding:8px 12px;text-align:right;">APR</th>
       </tr>
       ${debtRows}
-      <tr style="border-top:2px solid #1c2b42;">
+      <tr style="border-top:1px solid #1c2b42;">
         <td style="padding:10px 12px;font-weight:800;">Total Owed</td>
         <td style="padding:10px 12px;text-align:right;font-weight:800;color:#ff514f;">₱${totalDebts.toLocaleString()}</td>
         <td colspan="2"></td>
@@ -9338,7 +9377,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                 ['Net Savings', peso(totalSavings), totalSavings >= 0 ? C.green : C.red],
                 ['OT Income', peso(totalOT), C.purple],
               ].map(([l, v, c]) => (
-                <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${C.border}22`, fontSize: 13 }}>
+                <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid var(--border)`, fontSize: 13 }}>
                   <span style={{ color: C.muted }}>{l}</span>
                   <span style={{ color: c, fontWeight: 700 }}>{v}</span>
                 </div>
@@ -9352,7 +9391,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                 ['Debt Payments', peso(totalDebtPayments), C.amber],
                 ['Investments', peso(totalInvestments), C.purple],
               ].map(([l, v, c]) => (
-                <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${C.border}22`, fontSize: 13 }}>
+                <div key={l} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid var(--border)`, fontSize: 13 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ width: 8, height: 8, borderRadius: 2, background: c, display: 'inline-block' }} />
                     <span style={{ color: C.muted }}>{l}</span>
@@ -9379,7 +9418,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                   </thead>
                   <tbody>
                     {stats.map(s => (
-                      <tr key={s.key} style={{ borderBottom: `1px solid ${C.border}11` }}>
+                      <tr key={s.key} style={{ borderBottom: `1px solid var(--border)` }}>
                         <td style={{ padding: '6px 8px', fontWeight: 600 }}>{s.label}</td>
                         <td style={{ padding: '6px 8px', textAlign: 'right', color: C.blue }}>{peso(s.income)}</td>
                         <td style={{ padding: '6px 8px', textAlign: 'right', color: C.red }}>{peso(s.expenses)}</td>
@@ -9415,7 +9454,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                     const pct = row.budget > 0 ? (row.actual / row.budget) * 100 : 0;
                     const isOver = row.actual > row.budget;
                     return (
-                      <tr key={i} style={{ borderBottom: `1px solid ${C.border}11` }}>
+                      <tr key={i} style={{ borderBottom: `1px solid var(--border)` }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>{row.name}</td>
                         <td style={{ padding: '8px', textAlign: 'right' }}>{peso(row.budget)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: isOver ? C.red : C.text }}>{peso(row.actual)}</td>
@@ -9451,7 +9490,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                     <span style={{ fontSize: 11, color: C.muted, marginLeft: 'auto' }}>{peso(accs.reduce((s, a) => s + a.balance, 0))}</span>
                   </div>
                   {accs.map(a => (
-                    <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0 4px 16px', borderBottom: `1px solid ${C.border}11` }}>
+                    <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0 4px 16px', borderBottom: `1px solid var(--border)` }}>
                       <span>{a.name}</span>
                       <span style={{ fontWeight: 600 }}>{peso(a.balance)}</span>
                     </div>
@@ -9501,7 +9540,7 @@ function ReportTab({ budgetData, accounts, majorExpenses, credits, debts = DEF_D
                   {debts.map(d => {
                     const util = d.limit > 0 ? (d.balance / d.limit) * 100 : 0;
                     return (
-                      <tr key={d.id} style={{ borderBottom: `1px solid ${C.border}11` }}>
+                      <tr key={d.id} style={{ borderBottom: `1px solid var(--border)` }}>
                         <td style={{ padding: '8px', fontWeight: 600 }}>{d.name}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: C.red, fontWeight: 700 }}>{peso(d.balance)}</td>
                         <td style={{ padding: '8px', textAlign: 'right', color: C.muted }}>{peso(d.limit)}</td>
@@ -9888,8 +9927,8 @@ function ScheduleManager({ session, sm }) {
                 flexDirection: sm ? 'column' : 'row',
                 gap: sm ? 8 : 14,
                 padding: '12px 14px', borderRadius: 8,
-                border: `1px solid ${s.enabled ? C.border : `${C.border}55`}`,
-                background: s.enabled ? C.panel : `${C.panel}88`,
+                border: `1px solid ${s.enabled ? C.border : `var(--border)`}`,
+                background: s.enabled ? C.panel : `var(--secondary)`,
                 opacity: s.enabled ? 1 : 0.7,
                 transition: 'opacity 0.2s',
               }}>
@@ -9932,7 +9971,7 @@ function ScheduleManager({ session, sm }) {
                     onClick={() => handleToggle(s.id, s.enabled)}
                     style={{
                       padding: '5px 10px', borderRadius: 5, border: `1px solid ${C.border}`,
-                      background: s.enabled ? `${C.green}22` : `${C.muted}11`,
+                      background: s.enabled ? `${C.green}22` : `var(--secondary)`,
                       color: s.enabled ? C.green : C.muted,
                       cursor: 'pointer', fontSize: 11, fontWeight: 700,
                     }}
@@ -9968,7 +10007,7 @@ function ScheduleManager({ session, sm }) {
                 <div style={{
                   padding: '12px 14px', borderRadius: 8,
                   border: `1px solid ${C.border}`,
-                  background: `${C.panel}bb`,
+                  background: `var(--secondary)`,
                   fontSize: 12,
                   marginTop: -2,
                   display: 'flex',
@@ -9987,7 +10026,7 @@ function ScheduleManager({ session, sm }) {
                         <div key={log.id} style={{
                           display: 'flex', justifyContent: 'space-between', alignItems: sm ? 'flex-start' : 'center',
                           flexDirection: sm ? 'column' : 'row', gap: sm ? 4 : 8,
-                          padding: '6px 10px', borderRadius: 5, background: `${C.bg}66`,
+                          padding: '6px 10px', borderRadius: 5, background: `var(--secondary)`,
                           borderLeft: `3px solid ${log.status === 'success' ? C.green : C.red}`
                         }}>
                           <div style={{ minWidth: 0 }}>
@@ -10298,7 +10337,7 @@ function AppVaultLockOverlay({
   return (
     <div style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: '#050b16',
+      background: 'var(--secondary)',
       zIndex: 99999,
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       padding: 16,
@@ -10309,7 +10348,7 @@ function AppVaultLockOverlay({
       <div style={{
         width: '100%', maxWidth: 420,
         background: C.card,
-        border: `2px solid ${remainingCooldown > 0 ? C.red : C.blue}`,
+        border: '1px solid var(--border)',
         borderRadius: 18,
         padding: sm ? '24px 20px' : '30px 28px',
         boxShadow: '0 28px 80px rgba(0,0,0,0.85)',
@@ -10318,14 +10357,14 @@ function AppVaultLockOverlay({
         <div style={{
           width: 64, height: 64, borderRadius: '50%',
           background: remainingCooldown > 0 ? `${C.red}22` : `${C.blue}22`,
-          border: `2px solid ${remainingCooldown > 0 ? C.red : C.blue}`,
+          border: '1px solid var(--border)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           fontSize: 30, margin: '0 auto 14px'
         }}>
           {remainingCooldown > 0 ? '🚨' : '🔒'}
         </div>
 
-        <div style={{ fontSize: 22, fontWeight: 900, color: '#ffffff' }}>
+        <div style={{ fontSize: 22, fontWeight: 900, color: C.text }}>
           Cyber Security Vault Locked
         </div>
         <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
@@ -10336,7 +10375,7 @@ function AppVaultLockOverlay({
         <div style={{
           display: 'flex', justifyContent: 'center', gap: 12,
           margin: '22px 0 16px', padding: '14px',
-          background: '#060d1a', borderRadius: 12, border: `1px solid ${C.border}`
+          background: 'var(--secondary)', borderRadius: 12, border: `1px solid ${C.border}`
         }}>
           {[0, 1, 2, 3, 4, 5].map(idx => {
             const filled = idx < enteredPin.length;
@@ -10346,7 +10385,7 @@ function AppVaultLockOverlay({
                 style={{
                   width: 16, height: 16, borderRadius: '50%',
                   background: filled ? C.green : 'transparent',
-                  border: `2px solid ${filled ? C.green : C.muted}`,
+                  border: '1px solid var(--border)',
                   transition: 'all 0.15s ease'
                 }}
               />
@@ -10357,12 +10396,12 @@ function AppVaultLockOverlay({
         {errorMsg && (
           <div style={{
             padding: '10px 12px', borderRadius: 8, marginBottom: 14,
-            background: `${C.red}22`, border: `1px solid ${C.red}`,
-            color: '#fca5a5', fontSize: 12, fontWeight: 700
+            background: `${C.red}22`, border: '1px solid var(--border)',
+            color: C.red, fontSize: 12, fontWeight: 700
           }}>
             {errorMsg}
             {remainingCooldown > 0 && (
-              <div style={{ fontSize: 15, fontWeight: 900, color: '#ffffff', marginTop: 4 }}>
+              <div style={{ fontSize: 15, fontWeight: 900, color: C.text, marginTop: 4 }}>
                 ⏳ Cooldown: {remainingCooldown}s
               </div>
             )}
@@ -10379,8 +10418,8 @@ function AppVaultLockOverlay({
               onClick={() => handleDigitPress(digit)}
               style={{
                 padding: '15px 0', borderRadius: 12,
-                border: `1.5px solid ${C.border}`,
-                background: C.card2, color: '#ffffff',
+                border: `1px solid ${C.border}`,
+                background: C.card2, color: C.text,
                 fontSize: 22, fontWeight: 900,
                 cursor: remainingCooldown > 0 ? 'not-allowed' : 'pointer',
                 opacity: remainingCooldown > 0 ? 0.5 : 1
@@ -10395,8 +10434,8 @@ function AppVaultLockOverlay({
             onClick={() => setEnteredPin(p => p.slice(0, -1))}
             style={{
               padding: '15px 0', borderRadius: 12,
-              border: `1.5px solid ${C.border}`,
-              background: `${C.red}18`, color: '#fca5a5',
+              border: `1px solid ${C.border}`,
+              background: `${C.red}18`, color: C.red,
               fontSize: 15, fontWeight: 800,
               cursor: remainingCooldown > 0 ? 'not-allowed' : 'pointer'
             }}
@@ -10409,8 +10448,8 @@ function AppVaultLockOverlay({
             onClick={() => handleDigitPress('0')}
             style={{
               padding: '15px 0', borderRadius: 12,
-              border: `1.5px solid ${C.border}`,
-              background: C.card2, color: '#ffffff',
+              border: `1px solid ${C.border}`,
+              background: C.card2, color: C.text,
               fontSize: 22, fontWeight: 900,
               cursor: remainingCooldown > 0 ? 'not-allowed' : 'pointer'
             }}
@@ -10423,9 +10462,9 @@ function AppVaultLockOverlay({
             onClick={() => verifyPinAttempt(enteredPin)}
             style={{
               padding: '15px 0', borderRadius: 12,
-              border: `1.5px solid ${C.green}`,
+              border: '1px solid var(--border)',
               background: enteredPin.length >= 4 ? C.green : `${C.green}22`,
-              color: enteredPin.length >= 4 ? '#051b11' : C.green,
+              color: enteredPin.length >= 4 ? '#ffffff' : C.green,
               fontSize: 15, fontWeight: 900,
               cursor: remainingCooldown > 0 || enteredPin.length < 4 ? 'not-allowed' : 'pointer'
             }}
@@ -10622,12 +10661,12 @@ function SecurityCenterTab({
 
   const securityScore = securityChecks.reduce((sum, item) => sum + (item.passed ? item.points : 0), 0);
   const scoreGrade = securityScore >= 85
-    ? { label: 'FORTRESS LEVEL', color: C.green, bg: '#063729', border: C.green }
+    ? { label: 'FORTRESS LEVEL', color: C.green, bg: 'var(--card)', border: C.green }
     : securityScore >= 65
-      ? { label: 'WELL PROTECTED', color: C.teal, bg: '#0b2545', border: C.teal }
+      ? { label: 'WELL PROTECTED', color: C.teal, bg: 'var(--card)', border: C.teal }
       : securityScore >= 45
-        ? { label: 'MODERATE RISK', color: C.amber, bg: '#422006', border: C.amber }
-        : { label: 'VULNERABLE — ACTION NEEDED', color: C.red, bg: '#450a0a', border: C.red };
+        ? { label: 'MODERATE RISK', color: C.amber, bg: 'var(--card)', border: C.amber }
+        : { label: 'VULNERABLE — ACTION NEEDED', color: C.red, bg: 'var(--card)', border: C.red };
 
   // Save new PIN
   const handleSavePin = async (e) => {
@@ -11174,14 +11213,14 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
       <Card style={{
         marginBottom: 16,
         background: scoreGrade.bg,
-        border: `2px solid ${scoreGrade.border}`
+        border: `1px solid ${scoreGrade.border}`
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{
               width: 72, height: 72, borderRadius: 16,
-              background: '#050b16',
-              border: `2.5px solid ${scoreGrade.color}`,
+              background: 'var(--secondary)',
+              border: `1.5px solid ${scoreGrade.color}`,
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
               flexShrink: 0
             }}>
@@ -11195,17 +11234,17 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+                <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                   🛡️ Cyber Security & Data Protection Center
                 </span>
                 <span style={{
                   fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                  background: '#050b16', color: scoreGrade.color, border: `1.5px solid ${scoreGrade.color}`
+                  background: 'var(--secondary)', color: scoreGrade.color, border: `1px solid ${scoreGrade.color}`
                 }}>
                   {scoreGrade.label}
                 </span>
               </div>
-              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.86)', marginTop: 4 }}>
+              <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
                 Protect your accounts and financial data against unauthorized access, physical snooping, tampering, and breaches.
               </div>
             </div>
@@ -11218,7 +11257,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={onLockVaultNow}
                 style={{
                   padding: '10px 18px', borderRadius: 10,
-                  border: `2px solid ${C.amber}`, background: '#050b16',
+                  border: '1px solid var(--border)', background: 'var(--secondary)',
                   color: C.amber, fontSize: 13, fontWeight: 900, cursor: 'pointer',
                   display: 'flex', alignItems: 'center', gap: 6
                 }}
@@ -11232,8 +11271,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               disabled={scanning}
               style={{
                 padding: '10px 18px', borderRadius: 10,
-                border: '2px solid #ffffff', background: '#ffffff',
-                color: '#050b16', fontSize: 13, fontWeight: 900, cursor: 'pointer',
+                border: '1px solid var(--primary)', background: 'var(--primary)',
+                color: 'var(--primary-foreground)', fontSize: 13, fontWeight: 900, cursor: 'pointer',
                 display: 'flex', alignItems: 'center', gap: 6
               }}
             >
@@ -11244,27 +11283,27 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
         {/* 6-Point Defense Posture Checklist */}
         <div style={{
-          marginTop: 16, paddingTop: 14, borderTop: '1px solid rgba(255,255,255,0.18)',
+          marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)',
           display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(3, 1fr)', gap: 10
         }}>
           {securityChecks.map(chk => (
             <div
               key={chk.id}
               style={{
-                background: 'rgba(5, 11, 22, 0.78)',
-                border: `1.5px solid ${chk.passed ? C.green : C.amber}88`,
+                background: 'var(--secondary)',
+                border: `1px solid ${chk.passed ? C.green : C.amber}88`,
                 borderRadius: 10, padding: '10px 12px'
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 800, color: '#ffffff' }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: C.text }}>
                   {chk.passed ? '✅' : '⚠️'} {chk.label}
                 </span>
                 <span style={{ fontSize: 11, fontWeight: 900, color: chk.passed ? C.green : C.amber, whiteSpace: 'nowrap' }}>
                   +{chk.points} pts
                 </span>
               </div>
-              <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', marginTop: 4, lineHeight: 1.35 }}>
+              <div style={{ fontSize: 11, color: C.muted, marginTop: 4, lineHeight: 1.35 }}>
                 {chk.detail}
               </div>
             </div>
@@ -11275,7 +11314,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         {scanReport && (
           <div style={{
             marginTop: 12, padding: '12px 16px', borderRadius: 10,
-            background: '#050b16', border: `1.5px solid ${C.teal}`,
+            background: 'var(--secondary)', border: '1px solid var(--border)',
             display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10
           }}>
             <div style={{ fontSize: 12, color: C.text }}>
@@ -11301,24 +11340,24 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
          ══════════════════════════════════════════════════════════════════════════ */}
       <Card style={{
         marginBottom: 16,
-        background: '#1a1207',
-        border: `2px solid ${C.amber}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         {/* Honeynet Header & Live Summary Badges */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14, marginBottom: 16 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: sm ? 18 : 21, fontWeight: 900, color: '#ffffff' }}>
+              <span style={{ fontSize: sm ? 18 : 21, fontWeight: 900, color: C.text }}>
                 🍯 Honeynet & Honeypot Intrusion Detection Center
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: C.amber, border: `1.5px solid ${C.amber}`
+                background: 'var(--secondary)', color: C.amber, border: `1px solid ${C.amber}`
               }}>
                 5 DECEPTION SENSORS ACTIVE
               </span>
             </div>
-            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
               See everyone who tries to access your financial information or probe your system, take immediate defensive action, and generate official cybercrime / abuse reports.
             </div>
           </div>
@@ -11329,8 +11368,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               onClick={() => setIncidentReportModal({ mode: 'ALL', event: null })}
               style={{
                 padding: '9px 15px', borderRadius: 10,
-                border: `2px solid ${C.amber}`, background: C.amber,
-                color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer',
+                border: '1px solid var(--border)', background: C.amber,
+                color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer',
                 display: 'flex', alignItems: 'center', gap: 6
               }}
             >
@@ -11341,7 +11380,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               onClick={() => handleExportForensicEvidence('csv')}
               style={{
                 padding: '9px 13px', borderRadius: 10,
-                border: `1.5px solid ${C.teal}`, background: '#050b16',
+                border: '1px solid var(--border)', background: 'var(--secondary)',
                 color: C.teal, fontSize: 12, fontWeight: 800, cursor: 'pointer'
               }}
             >
@@ -11352,7 +11391,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               onClick={() => handleExportForensicEvidence('json')}
               style={{
                 padding: '9px 13px', borderRadius: 10,
-                border: `1.5px solid ${C.blue}`, background: '#050b16',
+                border: '1px solid var(--border)', background: 'var(--secondary)',
                 color: C.blue, fontSize: 12, fontWeight: 800, cursor: 'pointer'
               }}
             >
@@ -11363,24 +11402,24 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
         {/* 4 Honeynet KPI Counters (Solid Cards) */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.amber}`, borderRadius: 12, padding: '12px 14px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Total Intrusions Captured</div>
             <div style={{ fontSize: 24, fontWeight: 900, color: C.amber, marginTop: 2 }}>{honeypotEvents.length}</div>
             <div style={{ fontSize: 11, color: C.muted }}>Logged with IP, Geo & Device</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.red}`, borderRadius: 12, padding: '12px 14px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Critical Trap Triggers</div>
             <div style={{ fontSize: 24, fontWeight: 900, color: C.red, marginTop: 2 }}>
               {honeypotEvents.filter(e => e.severity === 'CRITICAL').length}
             </div>
             <div style={{ fontSize: 11, color: C.muted }}>Canary / Duress / Recon Hits</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.purple}`, borderRadius: 12, padding: '12px 14px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Blocked Intruder IPs</div>
             <div style={{ fontSize: 24, fontWeight: 900, color: C.purple, marginTop: 2 }}>{blockedIntruders.length}</div>
             <div style={{ fontSize: 11, color: C.muted }}>Active Honeynet Blocklist</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.green}`, borderRadius: 12, padding: '12px 14px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Active Deception Traps</div>
             <div style={{ fontSize: 24, fontWeight: 900, color: C.green, marginTop: 2 }}>
               {3 + (canaryAccountEnabled ? 1 : 0) + (hasDuressPin ? 1 : 0)} / 5
@@ -11392,9 +11431,9 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         {/* ── 5 Active Honeypot Traps Configuration & Safe Simulator Bar ── */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(3, 1fr)', gap: 12, marginBottom: 16 }}>
           {/* Trap 1 & 4 & 5: Serverless API, Login Bot & LocalStorage Honey-Tokens */}
-          <div style={{ background: '#081121', border: `1.5px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
+          <div style={{ background: 'var(--card)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 900, color: '#ffffff' }}>🕸️ 1. Recon API & Login Bot Traps</span>
+              <span style={{ fontSize: 13, fontWeight: 900, color: C.text }}>🕸️ 1. Recon API & Login Bot Traps</span>
               <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 8, background: `${C.green}22`, color: C.green, border: `1px solid ${C.green}` }}>
                 ALWAYS ARMED
               </span>
@@ -11408,9 +11447,9 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           </div>
 
           {/* Trap 2: Canary Bank Account Trap */}
-          <div style={{ background: '#081121', border: `1.5px solid ${canaryAccountEnabled ? C.amber : C.border}`, borderRadius: 12, padding: 14 }}>
+          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 900, color: '#ffffff' }}>🏦 2. Canary Bank Account Trap</span>
+              <span style={{ fontSize: 13, fontWeight: 900, color: C.text }}>🏦 2. Canary Bank Account Trap</span>
               <button
                 type="button"
                 onClick={() => updateSecurityConfig(
@@ -11420,7 +11459,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 )}
                 style={{
                   padding: '3px 10px', borderRadius: 8, fontSize: 10, fontWeight: 900, cursor: 'pointer',
-                  border: `1px solid ${canaryAccountEnabled ? C.amber : C.border}`,
+                  border: '1px solid var(--border)',
                   background: canaryAccountEnabled ? `${C.amber}22` : C.bg,
                   color: canaryAccountEnabled ? C.amber : C.muted
                 }}
@@ -11429,7 +11468,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               </button>
             </div>
             <div style={{ fontSize: 11, color: C.muted, lineHeight: 1.45, marginBottom: 10 }}>
-              Places a decoy <strong style={{ color: '#fff' }}>BPI Executive Reserve Vault ••9941</strong> tripwire card in the Account Dashboard. If a snooper clicks it, their IP and device are logged immediately.
+              Places a decoy <strong style={{ color: C.text }}>BPI Executive Reserve Vault ••9941</strong> tripwire card in the Account Dashboard. If a snooper clicks it, their IP and device are logged immediately.
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.text, fontWeight: 700, cursor: 'pointer' }}>
               <input
@@ -11447,20 +11486,20 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           </div>
 
           {/* Trap 3: Duress Honey-PIN (Coerced Unlock Trap) */}
-          <div style={{ background: '#081121', border: `1.5px solid ${hasDuressPin ? C.purple : C.border}`, borderRadius: 12, padding: 14 }}>
+          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 900, color: '#ffffff' }}>🎭 3. Duress "Honey-PIN" Trap</span>
+              <span style={{ fontSize: 13, fontWeight: 900, color: C.text }}>🎭 3. Duress "Honey-PIN" Trap</span>
               <span style={{
                 fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 8,
-                background: hasDuressPin ? `${C.purple}22` : `${C.muted}22`,
+                background: hasDuressPin ? `${C.purple}22` : `var(--secondary)`,
                 color: hasDuressPin ? C.purple : C.muted,
-                border: `1px solid ${hasDuressPin ? C.purple : C.border}`
+                border: '1px solid var(--border)'
               }}>
                 {hasDuressPin ? '🟣 ARMED' : 'NOT SET'}
               </span>
             </div>
             <div style={{ fontSize: 11, color: C.muted, lineHeight: 1.4, marginBottom: 8 }}>
-              Set a secondary 4–6 digit PIN. If someone forces you to unlock your screen, enter this Honey-PIN to silently switch into <strong style={{ color: '#fff' }}>Decoy / Fake Wealth Mode</strong> while logging the intruder!
+              Set a secondary 4–6 digit PIN. If someone forces you to unlock your screen, enter this Honey-PIN to silently switch into <strong style={{ color: C.text }}>Decoy / Fake Wealth Mode</strong> while logging the intruder!
             </div>
             {duressPinMsg.text && (
               <div style={{ fontSize: 11, color: duressPinMsg.type === 'error' ? C.red : C.green, fontWeight: 700, marginBottom: 6 }}>
@@ -11491,7 +11530,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   type="button"
                   onClick={handleRemoveDuressPin}
                   style={{
-                    padding: '6px 8px', borderRadius: 7, border: `1px solid ${C.red}66`,
+                    padding: '6px 8px', borderRadius: 7, border: '1px solid var(--border)',
                     background: 'transparent', color: C.red, fontSize: 11, fontWeight: 700, cursor: 'pointer'
                   }}
                 >
@@ -11504,7 +11543,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
         {/* ── Safe "Simulate Intrusion Attack" Self-Test Bar ── */}
         <div style={{
-          background: '#050b16', border: `1.5px solid ${C.amber}`, borderRadius: 12,
+          background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 12,
           padding: '12px 16px', marginBottom: 18,
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12
         }}>
@@ -11521,7 +11560,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               value={simAttackType}
               onChange={e => setSimAttackType(e.target.value)}
               style={{
-                padding: '8px 12px', borderRadius: 8, border: `1.5px solid ${C.border}`,
+                padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
                 background: C.card, color: C.text, fontSize: 12, fontWeight: 700
               }}
             >
@@ -11536,7 +11575,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               disabled={simulatingAttack}
               style={{
                 padding: '8px 16px', borderRadius: 8, border: 'none',
-                background: C.amber, color: '#050b16', fontSize: 12, fontWeight: 900,
+                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900,
                 cursor: simulatingAttack ? 'wait' : 'pointer', whiteSpace: 'nowrap'
               }}
             >
@@ -11546,10 +11585,10 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         </div>
 
         {/* ── "Who Tried to Access My Information & System" — Live Intruder Telemetry Table ── */}
-        <div style={{ background: '#050b16', border: `1.5px solid ${C.border}`, borderRadius: 12, padding: 16, marginBottom: 16 }}>
+        <div style={{ background: 'var(--secondary)', border: `1px solid ${C.border}`, borderRadius: 12, padding: 16, marginBottom: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
             <div>
-              <div style={{ fontSize: 16, fontWeight: 900, color: '#ffffff' }}>
+              <div style={{ fontSize: 16, fontWeight: 900, color: C.text }}>
                 👀 Who Tried to Access My Information & System (Intruder Telemetry Log)
               </div>
               <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>
@@ -11565,7 +11604,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   onClick={() => setHpSeverityFilter(sev)}
                   style={{
                     padding: '4px 10px', borderRadius: 10, fontSize: 10, fontWeight: 900, cursor: 'pointer',
-                    border: `1px solid ${hpSeverityFilter === sev ? C.amber : C.border}`,
+                    border: '1px solid var(--border)',
                     background: hpSeverityFilter === sev ? `${C.amber}22` : 'transparent',
                     color: hpSeverityFilter === sev ? C.amber : C.muted
                   }}
@@ -11579,7 +11618,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   onClick={handleClearHoneypotEvents}
                   style={{
                     padding: '4px 10px', borderRadius: 10, fontSize: 10, fontWeight: 800, cursor: 'pointer',
-                    border: `1px solid ${C.red}66`, background: 'transparent', color: C.red
+                    border: '1px solid var(--border)', background: 'transparent', color: C.red
                   }}
                 >
                   🗑️ Clear Logs
@@ -11601,10 +11640,10 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           {filteredHoneypotEvents.length === 0 ? (
             <div style={{
               textAlign: 'center', padding: '28px 16px',
-              background: '#081121', borderRadius: 10, border: `1px dashed ${C.border}`, color: C.muted, fontSize: 13
+              background: 'var(--card)', borderRadius: 10, border: `1px dashed ${C.border}`, color: C.muted, fontSize: 13
             }}>
               <div style={{ fontSize: 28, marginBottom: 6 }}>🍯</div>
-              <div style={{ fontWeight: 800, color: '#ffffff', marginBottom: 4 }}>
+              <div style={{ fontWeight: 800, color: C.text, marginBottom: 4 }}>
                 No Intruder Telemetry Recorded Yet
               </div>
               <div>
@@ -11615,7 +11654,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
                 <thead>
-                  <tr style={{ background: '#0b172a', color: C.muted, textAlign: 'left', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  <tr style={{ background: 'var(--secondary)', color: C.muted, textAlign: 'left', fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                     <th style={{ padding: '10px 10px', borderBottom: `1px solid ${C.border}` }}>Timestamp</th>
                     <th style={{ padding: '10px 10px', borderBottom: `1px solid ${C.border}` }}>Severity</th>
                     <th style={{ padding: '10px 10px', borderBottom: `1px solid ${C.border}` }}>Who (IP & Geo-Location)</th>
@@ -11630,7 +11669,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     const sevClr = ev.severity === 'CRITICAL' ? C.red : ev.severity === 'HIGH' ? C.amber : C.blue;
                     const isIpBlocked = Boolean(ev.ip && blockedIntruders.includes(ev.ip));
                     return (
-                      <tr key={ev.id || idx} style={{ borderBottom: `1px solid ${C.border}55`, background: isIpBlocked ? 'rgba(239, 68, 68, 0.08)' : 'transparent' }}>
+                      <tr key={ev.id || idx} style={{ borderBottom: `1px solid var(--border)`, background: isIpBlocked ? 'rgba(239, 68, 68, 0.08)' : 'transparent' }}>
                         <td style={{ padding: '10px', whiteSpace: 'nowrap', color: C.text, fontWeight: 700, fontSize: 11 }}>
                           <div>{ev.timestamp ? new Date(ev.timestamp).toLocaleDateString() : '—'}</div>
                           <div style={{ color: C.muted, fontSize: 10 }}>{ev.timestamp ? new Date(ev.timestamp).toLocaleTimeString() : ''}</div>
@@ -11647,7 +11686,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                           )}
                         </td>
                         <td style={{ padding: '10px' }}>
-                          <div style={{ fontFamily: 'monospace', fontWeight: 900, color: '#ffffff', fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ fontFamily: 'monospace', fontWeight: 900, color: C.text, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                             {ev.ip || '127.0.0.1'}
                             {isIpBlocked && (
                               <span style={{ fontSize: 9, padding: '1px 6px', borderRadius: 4, background: C.red, color: '#fff', fontWeight: 900 }}>
@@ -11684,9 +11723,9 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                               onClick={() => handleToggleBlockIntruder(ev.ip || '127.0.0.1')}
                               style={{
                                 padding: '5px 9px', borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: 'pointer',
-                                border: `1px solid ${isIpBlocked ? C.green : C.red}`,
+                                border: '1px solid var(--border)',
                                 background: isIpBlocked ? `${C.green}22` : `${C.red}22`,
-                                color: isIpBlocked ? C.green : '#fca5a5'
+                                color: isIpBlocked ? C.green : C.red
                               }}
                             >
                               {isIpBlocked ? '✅ Unblock IP' : '🚫 Block IP'}
@@ -11696,7 +11735,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                               onClick={() => setIncidentReportModal({ mode: 'SINGLE', event: ev })}
                               style={{
                                 padding: '5px 9px', borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: 'pointer',
-                                border: `1px solid ${C.amber}`, background: `${C.amber}22`, color: C.amber
+                                border: '1px solid var(--border)', background: `${C.amber}22`, color: C.amber
                               }}
                             >
                               📄 Report
@@ -11715,8 +11754,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         {/* ── Two-Column Action & Report Guide: "What Action Can I Do?" + "What Report Can I Do?" ── */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 14 }}>
           {/* Column 1: What Action Can I Do? (Active Defensive Countermeasures) */}
-          <div style={{ background: '#081121', border: `1.5px solid ${C.red}88`, borderRadius: 12, padding: 14 }}>
-            <div style={{ fontSize: 15, fontWeight: 900, color: '#ffffff', marginBottom: 4 }}>
+          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 15, fontWeight: 900, color: C.text, marginBottom: 4 }}>
               ⚡ What Action Can I Do? (Immediate Countermeasures)
             </div>
             <div style={{ fontSize: 11, color: C.muted, marginBottom: 12 }}>
@@ -11724,7 +11763,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             </div>
 
             {/* 1. Manual IP / Device Blocklist Manager */}
-            <div style={{ padding: 10, borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`, marginBottom: 10 }}>
+            <div style={{ padding: 10, borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`, marginBottom: 10 }}>
               <div style={{ fontSize: 12, fontWeight: 800, color: C.text, marginBottom: 6 }}>
                 🚫 1. Block Intruder IP Address or Device Fingerprint
               </div>
@@ -11754,7 +11793,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                       style={{
                         fontSize: 11, fontFamily: 'monospace', fontWeight: 800,
                         padding: '3px 8px', borderRadius: 6,
-                        background: `${C.red}22`, color: '#fca5a5', border: `1px solid ${C.red}`,
+                        background: `${C.red}22`, color: C.red, border: '1px solid var(--border)',
                         display: 'inline-flex', alignItems: 'center', gap: 6
                       }}
                     >
@@ -11762,7 +11801,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                       <button
                         type="button"
                         onClick={() => handleToggleBlockIntruder(ip)}
-                        style={{ background: 'none', border: 'none', color: '#fff', cursor: 'pointer', fontSize: 11, fontWeight: 900, padding: 0 }}
+                        style={{ background: 'none', border: 'none', color: C.text, cursor: 'pointer', fontSize: 11, fontWeight: 900, padding: 0 }}
                         title="Unblock IP"
                       >
                         ✕
@@ -11784,8 +11823,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 }}
                 style={{
                   padding: '10px 12px', borderRadius: 8, cursor: 'pointer', textAlign: 'left',
-                  border: `1.5px solid ${fakeMode ? C.purple : C.border}`,
-                  background: fakeMode ? '#2e1065' : '#050b16', color: '#ffffff'
+                  border: '1px solid var(--border)',
+                  background: fakeMode ? '#2e1065' : 'var(--secondary)', color: C.text
                 }}
               >
                 <div style={{ fontSize: 12, fontWeight: 900, color: fakeMode ? '#d8b4fe' : C.purple }}>
@@ -11807,7 +11846,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 }}
                 style={{
                   padding: '10px 12px', borderRadius: 8, cursor: 'pointer', textAlign: 'left',
-                  border: `1.5px solid ${C.amber}`, background: '#050b16', color: '#ffffff'
+                  border: '1px solid var(--border)', background: 'var(--secondary)', color: C.text
                 }}
               >
                 <div style={{ fontSize: 12, fontWeight: 900, color: C.amber }}>
@@ -11821,8 +11860,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           </div>
 
           {/* Column 2: What Report Can I Do? (Official Cybercrime & Abuse Reporting Suite) */}
-          <div style={{ background: '#081121', border: `1.5px solid ${C.teal}88`, borderRadius: 12, padding: 14 }}>
-            <div style={{ fontSize: 15, fontWeight: 900, color: '#ffffff', marginBottom: 4 }}>
+          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+            <div style={{ fontSize: 15, fontWeight: 900, color: C.text, marginBottom: 4 }}>
               📋 What Report Can I Do? (Official Cybercrime & Abuse Reports)
             </div>
             <div style={{ fontSize: 11, color: C.muted, marginBottom: 12 }}>
@@ -11831,7 +11870,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{
-                padding: '10px 12px', borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`,
+                padding: '10px 12px', borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`,
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
               }}>
                 <div>
@@ -11847,7 +11886,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   onClick={() => setIncidentReportModal({ mode: 'ALL', event: null })}
                   style={{
                     padding: '7px 12px', borderRadius: 7, border: 'none',
-                    background: C.amber, color: '#050b16', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                    background: C.amber, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                   }}
                 >
                   🖨️ View & Print PDF
@@ -11855,7 +11894,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               </div>
 
               <div style={{
-                padding: '10px 12px', borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`,
+                padding: '10px 12px', borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`,
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
               }}>
                 <div>
@@ -11871,7 +11910,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     type="button"
                     onClick={() => handleCopyAbuseComplaint(null)}
                     style={{
-                      padding: '7px 10px', borderRadius: 7, border: `1px solid ${C.teal}`,
+                      padding: '7px 10px', borderRadius: 7, border: '1px solid var(--border)',
                       background: `${C.teal}22`, color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
                     }}
                   >
@@ -11881,7 +11920,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     type="button"
                     onClick={() => handleDownloadAbuseComplaintTxt(null)}
                     style={{
-                      padding: '7px 10px', borderRadius: 7, border: `1px solid ${C.blue}`,
+                      padding: '7px 10px', borderRadius: 7, border: '1px solid var(--border)',
                       background: `${C.blue}22`, color: C.blue, fontSize: 11, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
                     }}
                   >
@@ -11891,7 +11930,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               </div>
 
               <div style={{
-                padding: '10px 12px', borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`,
+                padding: '10px 12px', borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`,
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
               }}>
                 <div>
@@ -11907,7 +11946,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     type="button"
                     onClick={() => handleExportForensicEvidence('csv')}
                     style={{
-                      padding: '7px 10px', borderRadius: 7, border: `1px solid ${C.green}`,
+                      padding: '7px 10px', borderRadius: 7, border: '1px solid var(--border)',
                       background: `${C.green}22`, color: C.green, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                     }}
                   >
@@ -11917,7 +11956,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     type="button"
                     onClick={() => handleExportForensicEvidence('json')}
                     style={{
-                      padding: '7px 10px', borderRadius: 7, border: `1px solid ${C.green}`,
+                      padding: '7px 10px', borderRadius: 7, border: '1px solid var(--border)',
                       background: `${C.green}22`, color: C.green, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                     }}
                   >
@@ -11933,14 +11972,14 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
       {/* ── Row 1: App Vault PIN Lock + Anti-Shoulder-Surfing Privacy Shield ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16, marginBottom: 16 }}>
         {/* 1. App Vault PIN Lock & Auto-Lock Guard */}
-        <Card style={{ marginBottom: 0, border: `1.5px solid ${hasVaultPin ? C.green : C.amber}55` }}>
+        <Card style={{ marginBottom: 0, border: `1px solid ${hasVaultPin ? C.green : C.amber}55` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <SecTitle style={{ margin: 0 }}>🔐 1. App Vault PIN Lock & Auto-Lock Guard</SecTitle>
             <span style={{
               fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
               background: hasVaultPin ? `${C.green}22` : `${C.amber}22`,
               color: hasVaultPin ? C.green : C.amber,
-              border: `1px solid ${hasVaultPin ? C.green : C.amber}`
+              border: '1px solid var(--border)'
             }}>
               {hasVaultPin ? '🟢 PIN ACTIVE' : '🟡 NOT SET'}
             </span>
@@ -11954,7 +11993,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             <div style={{
               padding: '9px 12px', borderRadius: 8, marginBottom: 12, fontSize: 12, fontWeight: 700,
               background: pinMsg.type === 'error' ? `${C.red}22` : `${C.green}22`,
-              border: `1px solid ${pinMsg.type === 'error' ? C.red : C.green}`,
+              border: '1px solid var(--border)',
               color: pinMsg.type === 'error' ? C.red : C.green
             }}>
               {pinMsg.text}
@@ -11993,7 +12032,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 type="submit"
                 style={{
                   padding: '9px 16px', borderRadius: 8, border: 'none',
-                  background: C.green, color: '#051b11', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                  background: C.green, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                 }}
               >
                 {hasVaultPin ? '🔄 Update PIN' : '🔐 Enable PIN'}
@@ -12003,7 +12042,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   type="button"
                   onClick={handleRemovePin}
                   style={{
-                    padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.red}66`,
+                    padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border)',
                     background: `${C.red}18`, color: C.red, fontSize: 12, fontWeight: 700, cursor: 'pointer'
                   }}
                 >
@@ -12015,7 +12054,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
           {/* Auto-Lock Timeout & Tab Hide Settings */}
           <div style={{
-            padding: 12, borderRadius: 10, background: `${C.panel}88`, border: `1px solid ${C.border}`,
+            padding: 12, borderRadius: 10, background: `var(--secondary)`, border: `1px solid ${C.border}`,
             display: 'flex', flexDirection: 'column', gap: 10
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -12038,7 +12077,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               </select>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: `1px solid ${C.border}44` }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8, borderTop: `1px solid var(--border)` }}>
               <div>
                 <div style={{ fontSize: 12, fontWeight: 800, color: C.text }}>🪟 Lock Immediately When Tab is Hidden / Minimized</div>
                 <div style={{ fontSize: 11, color: C.muted }}>Requires PIN entry as soon as you switch browser tabs or minimize the window.</div>
@@ -12055,12 +12094,12 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         </Card>
 
         {/* 2. Anti-Shoulder-Surfing & Screen Privacy Shield */}
-        <Card style={{ marginBottom: 0, border: `1.5px solid ${C.blue}55` }}>
+        <Card style={{ marginBottom: 0, border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
             <SecTitle style={{ margin: 0 }}>🕵️ 2. Anti-Shoulder-Surfing & Privacy Shield</SecTitle>
             <span style={{
               fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-              background: (autoBlurUnfocus || balancesHidden || fakeMode) ? `${C.green}22` : `${C.muted}22`,
+              background: (autoBlurUnfocus || balancesHidden || fakeMode) ? `${C.green}22` : `var(--secondary)`,
               color: (autoBlurUnfocus || balancesHidden || fakeMode) ? C.green : C.muted
             }}>
               {(autoBlurUnfocus || balancesHidden || fakeMode) ? '🛡️ SHIELD ACTIVE' : 'STANDARD VIEW'}
@@ -12074,7 +12113,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {/* Auto-Blur on Window Unfocus */}
             <div style={{
-              padding: 12, borderRadius: 10, background: `${C.panel}88`, border: `1px solid ${autoBlurUnfocus ? C.green : C.border}`,
+              padding: 12, borderRadius: 10, background: `var(--secondary)`, border: '1px solid var(--border)',
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12
             }}>
               <div>
@@ -12086,7 +12125,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={() => updateSecurityConfig({ autoBlurUnfocus: !autoBlurUnfocus }, `Auto-Blur on Window Unfocus turned ${!autoBlurUnfocus ? 'ON' : 'OFF'}.`)}
                 style={{
                   padding: '7px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 800,
-                  border: `1.5px solid ${autoBlurUnfocus ? C.green : C.border}`,
+                  border: '1px solid var(--border)',
                   background: autoBlurUnfocus ? `${C.green}22` : C.bg,
                   color: autoBlurUnfocus ? C.green : C.muted,
                   whiteSpace: 'nowrap'
@@ -12098,7 +12137,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {/* Hide All Balances (*****) */}
             <div style={{
-              padding: 12, borderRadius: 10, background: `${C.panel}88`, border: `1px solid ${balancesHidden ? C.amber : C.border}`,
+              padding: 12, borderRadius: 10, background: `var(--secondary)`, border: '1px solid var(--border)',
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12
             }}>
               <div>
@@ -12110,7 +12149,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={handleToggleBalanceMask}
                 style={{
                   padding: '7px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 800,
-                  border: `1.5px solid ${balancesHidden ? C.amber : C.border}`,
+                  border: '1px solid var(--border)',
                   background: balancesHidden ? `${C.amber}22` : C.bg,
                   color: balancesHidden ? C.amber : C.muted,
                   whiteSpace: 'nowrap'
@@ -12122,7 +12161,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {/* Decoy / Fake Mode */}
             <div style={{
-              padding: 12, borderRadius: 10, background: `${C.panel}88`, border: `1px solid ${fakeMode ? C.purple : C.border}`,
+              padding: 12, borderRadius: 10, background: `var(--secondary)`, border: '1px solid var(--border)',
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12
             }}>
               <div>
@@ -12138,7 +12177,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 }}
                 style={{
                   padding: '7px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 800,
-                  border: `1.5px solid ${fakeMode ? C.purple : C.border}`,
+                  border: '1px solid var(--border)',
                   background: fakeMode ? `${C.purple}22` : C.bg,
                   color: fakeMode ? C.purple : C.muted,
                   whiteSpace: 'nowrap'
@@ -12150,7 +12189,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {/* High-Value Outflow Alert Threshold */}
             <div style={{
-              padding: 12, borderRadius: 10, background: `${C.panel}88`, border: `1px solid ${C.border}`,
+              padding: 12, borderRadius: 10, background: `var(--secondary)`, border: `1px solid ${C.border}`,
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap'
             }}>
               <div>
@@ -12174,7 +12213,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
       </div>
 
       {/* ── Row 2: Cryptographic Data Integrity & AES-256-GCM Encrypted Vault Backup ── */}
-      <Card style={{ marginBottom: 16, border: `1.5px solid ${C.teal}55` }}>
+      <Card style={{ marginBottom: 16, border: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
           <div>
             <SecTitle style={{ margin: 0 }}>🧬 3. Cryptographic Data Integrity (SHA-256) & AES-256-GCM Encrypted Vault Backup</SecTitle>
@@ -12186,7 +12225,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             type="button"
             onClick={handleSealIntegrity}
             style={{
-              padding: '8px 14px', borderRadius: 8, border: `1.5px solid ${C.teal}`,
+              padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)',
               background: `${C.teal}22`, color: C.teal, fontSize: 12, fontWeight: 800, cursor: 'pointer'
             }}
           >
@@ -12196,7 +12235,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
         {/* Live SHA-256 Checksum Bar */}
         <div style={{
-          padding: '12px 14px', borderRadius: 10, background: '#050b16', border: `1px solid ${integrityMatchesSeal ? C.green : C.border}`,
+          padding: '12px 14px', borderRadius: 10, background: 'var(--secondary)', border: '1px solid var(--border)',
           marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10
         }}>
           <div>
@@ -12212,7 +12251,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
               fontSize: 11, fontWeight: 900, padding: '4px 10px', borderRadius: 10,
               background: integrityMatchesSeal ? `${C.green}22` : `${C.amber}22`,
               color: integrityMatchesSeal ? C.green : C.amber,
-              border: `1px solid ${integrityMatchesSeal ? C.green : C.amber}`
+              border: '1px solid var(--border)'
             }}>
               {integrityMatchesSeal
                 ? '✓ VERIFIED — MATCHES SEALED HASH'
@@ -12226,7 +12265,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         {/* Export & Restore Encrypted Vault Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16 }}>
           {/* Export Encrypted Backup */}
-          <div style={{ padding: 14, borderRadius: 12, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+          <div style={{ padding: 14, borderRadius: 12, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.text, marginBottom: 4 }}>
               📦 Export AES-256-GCM Encrypted Vault (.bvault.json)
             </div>
@@ -12239,7 +12278,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 padding: '8px 10px', borderRadius: 6, marginBottom: 10, fontSize: 11, fontWeight: 700,
                 background: backupMsg.type === 'error' ? `${C.red}22` : `${C.green}22`,
                 color: backupMsg.type === 'error' ? C.red : C.green,
-                border: `1px solid ${backupMsg.type === 'error' ? C.red : C.green}`
+                border: '1px solid var(--border)'
               }}>
                 {backupMsg.text}
               </div>
@@ -12262,7 +12301,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={handleExportEncryptedVault}
                 style={{
                   padding: '9px 16px', borderRadius: 8, border: 'none',
-                  background: C.teal, color: '#041f1e', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                  background: C.teal, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                 }}
               >
                 🔒 Encrypt & Download
@@ -12271,7 +12310,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
           </div>
 
           {/* Decrypt & Restore Encrypted Backup */}
-          <div style={{ padding: 14, borderRadius: 12, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+          <div style={{ padding: 14, borderRadius: 12, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
             <div style={{ fontSize: 13, fontWeight: 800, color: C.text, marginBottom: 4 }}>
               🔓 Decrypt & Restore From Encrypted Vault
             </div>
@@ -12284,7 +12323,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 padding: '8px 10px', borderRadius: 6, marginBottom: 10, fontSize: 11, fontWeight: 700,
                 background: restoreMsg.type === 'error' ? `${C.red}22` : `${C.green}22`,
                 color: restoreMsg.type === 'error' ? C.red : C.green,
-                border: `1px solid ${restoreMsg.type === 'error' ? C.red : C.green}`
+                border: '1px solid var(--border)'
               }}>
                 {restoreMsg.text}
               </div>
@@ -12302,7 +12341,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 type="button"
                 onClick={() => restoreFileRef.current?.click()}
                 style={{
-                  padding: '8px 14px', borderRadius: 7, border: `1px solid ${C.blue}`,
+                  padding: '8px 14px', borderRadius: 7, border: '1px solid var(--border)',
                   background: `${C.blue}22`, color: C.text, fontSize: 12, fontWeight: 700, cursor: 'pointer'
                 }}
               >
@@ -12328,7 +12367,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   type="button"
                   onClick={handleDecryptPreview}
                   style={{
-                    padding: '9px 14px', borderRadius: 8, border: `1px solid ${C.amber}`,
+                    padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border)',
                     background: `${C.amber}22`, color: C.amber, fontSize: 12, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
                   }}
                 >
@@ -12339,7 +12378,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {restorePreview && (
               <div style={{
-                padding: 10, borderRadius: 8, background: '#050b16', border: `1px solid ${C.green}`,
+                padding: 10, borderRadius: 8, background: 'var(--secondary)', border: '1px solid var(--border)',
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
               }}>
                 <div style={{ fontSize: 11, color: C.text }}>
@@ -12352,7 +12391,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     onClick={handleConfirmRestoreVault}
                     style={{
                       padding: '6px 12px', borderRadius: 6, border: 'none',
-                      background: C.green, color: '#051b11', fontSize: 11, fontWeight: 900, cursor: 'pointer'
+                      background: C.green, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer'
                     }}
                   >
                     ✓ Restore Now
@@ -12367,22 +12406,22 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
       {/* ── Row 3: Active Session Inspector & Emergency Kill-Switch + Security Audit Log ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '2fr 3fr', gap: 16 }}>
         {/* 4. Active Session Inspector & Emergency Cache Kill-Switch */}
-        <Card style={{ marginBottom: 0, border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, border: `1px solid ${C.border}` }}>
           <SecTitle>💻 4. Active Session & Emergency Kill-Switch</SecTitle>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
-            <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
               <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Authenticated Identity</div>
               <div style={{ fontWeight: 800, color: C.text, marginTop: 2 }}>{userEmail}</div>
               <div style={{ fontSize: 11, color: C.blue, marginTop: 2 }}>System Role: {role?.toUpperCase()} · Provider: {sessionInfo.provider}</div>
             </div>
 
-            <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
               <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Bearer JWT Session Fingerprint</div>
               <div style={{ fontFamily: 'monospace', fontSize: 11, color: C.green, marginTop: 2 }}>{sessionInfo.maskedToken}</div>
               <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Token Expires: {sessionInfo.expiresAtStr}</div>
             </div>
 
-            <div style={{ padding: '10px 12px', borderRadius: 8, background: `${C.panel}88`, border: `1px solid ${C.border}` }}>
+            <div style={{ padding: '10px 12px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
               <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Active Device & HTTP Security</div>
               <div style={{ fontSize: 11, color: C.text, marginTop: 2, wordBreak: 'break-word' }}>{sessionInfo.userAgent}</div>
               <div style={{ fontSize: 11, color: C.green, fontWeight: 700, marginTop: 4 }}>
@@ -12392,9 +12431,9 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             <div style={{
               marginTop: 6, padding: 12, borderRadius: 10,
-              background: 'rgba(239, 68, 68, 0.12)', border: `1.5px solid ${C.red}`
+              background: 'rgba(239, 68, 68, 0.12)', border: '1px solid var(--border)'
             }}>
-              <div style={{ fontSize: 13, fontWeight: 900, color: '#fca5a5', marginBottom: 4 }}>
+              <div style={{ fontSize: 13, fontWeight: 900, color: C.red, marginBottom: 4 }}>
                 🚨 Emergency Sign Out & Wipe Local Cache
               </div>
               <div style={{ fontSize: 11, color: C.muted, marginBottom: 10 }}>
@@ -12405,7 +12444,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={onEmergencySignOutAndWipe}
                 style={{
                   width: '100%', padding: '10px 14px', borderRadius: 8,
-                  border: `1.5px solid ${C.red}`, background: C.red,
+                  border: '1px solid var(--border)', background: C.red,
                   color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
@@ -12416,7 +12455,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
         </Card>
 
         {/* 5. Security Event & Intrusion Audit Log */}
-        <Card style={{ marginBottom: 0, border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, border: `1px solid ${C.border}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div>
               <SecTitle style={{ margin: 0 }}>📜 5. Security Event & Intrusion Audit Log</SecTitle>
@@ -12432,7 +12471,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                   onClick={() => setLogSeverityFilter(sev)}
                   style={{
                     padding: '4px 10px', borderRadius: 12, fontSize: 10, fontWeight: 800, cursor: 'pointer',
-                    border: `1px solid ${logSeverityFilter === sev ? C.blue : C.border}`,
+                    border: '1px solid var(--border)',
                     background: logSeverityFilter === sev ? `${C.blue}22` : 'transparent',
                     color: logSeverityFilter === sev ? C.blue : C.muted
                   }}
@@ -12466,11 +12505,11 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                     key={log.id || idx}
                     style={{
                       padding: '9px 12px', borderRadius: 8,
-                      background: `${C.panel}88`,
+                      background: `var(--secondary)`,
                       borderLeft: `4px solid ${sevColor}`,
-                      borderTop: `1px solid ${C.border}44`,
-                      borderRight: `1px solid ${C.border}44`,
-                      borderBottom: `1px solid ${C.border}44`,
+                      borderTop: `1px solid var(--border)`,
+                      borderRight: `1px solid var(--border)`,
+                      borderBottom: `1px solid var(--border)`,
                       display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10
                     }}
                   >
@@ -12518,8 +12557,8 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             onClick={e => e.stopPropagation()}
             style={{
               width: '100%', maxWidth: 880, maxHeight: '92vh',
-              background: '#081121',
-              border: `2px solid ${C.amber}`,
+              background: 'var(--card)',
+              border: '1px solid var(--border)',
               borderRadius: 18,
               padding: sm ? 16 : 24,
               display: 'flex', flexDirection: 'column', gap: 14,
@@ -12530,7 +12569,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             {/* Modal Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, borderBottom: `1px solid ${C.border}`, paddingBottom: 12 }}>
               <div>
-                <div style={{ fontSize: 19, fontWeight: 900, color: '#ffffff' }}>
+                <div style={{ fontSize: 19, fontWeight: 900, color: C.text }}>
                   📄 Official Cybercrime & Unauthorized Access Incident Report
                 </div>
                 <div style={{ fontSize: 12, color: C.amber, fontWeight: 700, marginTop: 3 }}>
@@ -12542,7 +12581,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={() => setIncidentReportModal(null)}
                 style={{
                   padding: '6px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: C.card, color: '#ffffff', fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                  background: C.card, color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
                 }}
               >
                 ✕ Close
@@ -12556,7 +12595,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 onClick={() => window.print()}
                 style={{
                   padding: '9px 16px', borderRadius: 8, border: 'none',
-                  background: C.amber, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                  background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
                 🖨️ Print / Save as PDF
@@ -12565,7 +12604,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 type="button"
                 onClick={() => handleCopyAbuseComplaint(incidentReportModal.event)}
                 style={{
-                  padding: '9px 16px', borderRadius: 8, border: `1.5px solid ${C.teal}`,
+                  padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border)',
                   background: `${C.teal}22`, color: C.teal, fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
@@ -12575,7 +12614,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 type="button"
                 onClick={() => handleDownloadAbuseComplaintTxt(incidentReportModal.event)}
                 style={{
-                  padding: '9px 16px', borderRadius: 8, border: `1.5px solid ${C.blue}`,
+                  padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border)',
                   background: `${C.blue}22`, color: C.blue, fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
@@ -12585,7 +12624,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
                 type="button"
                 onClick={() => handleExportForensicEvidence('json')}
                 style={{
-                  padding: '9px 16px', borderRadius: 8, border: `1.5px solid ${C.green}`,
+                  padding: '9px 16px', borderRadius: 8, border: '1px solid var(--border)',
                   background: `${C.green}22`, color: C.green, fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
@@ -12595,13 +12634,13 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {/* Pre-Formatted Complaint Document */}
             <div style={{
-              background: '#040914',
+              background: 'var(--secondary)',
               border: `1px solid ${C.border}`,
               borderRadius: 12,
               padding: 16,
               fontFamily: 'monospace',
               fontSize: 11,
-              color: '#e2e8f0',
+              color: C.text,
               whiteSpace: 'pre-wrap',
               lineHeight: 1.55,
               maxHeight: 420,
@@ -12612,7 +12651,7 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
 
             {/* Philippine Reporting Channels Quick Reference */}
             <div style={{
-              padding: '12px 14px', borderRadius: 10, background: '#050b16', border: `1px solid ${C.teal}66`,
+              padding: '12px 14px', borderRadius: 10, background: 'var(--secondary)', border: '1px solid var(--border)',
               display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(3, 1fr)', gap: 10, fontSize: 11
             }}>
               <div>
@@ -13148,31 +13187,31 @@ function PullboardTab({
       {/* ── Top Pullboard Header Banner (Solid Background — No Gradients) ── */}
       <Card style={{
         marginBottom: 16,
-        background: '#0c192c',
-        border: `2px solid ${C.blue}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                 📋 Pullboard — Spec-Driven Workflow & Adversarial Verification
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: C.teal, border: `1.5px solid ${C.teal}`
+                background: 'var(--secondary)', color: C.teal, border: `1px solid ${C.teal}`
               }}>
                 pullboard-dev/pullboard
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16',
+                background: 'var(--secondary)',
                 color: gatePassed ? C.green : C.amber,
-                border: `1.5px solid ${gatePassed ? C.green : C.amber}`
+                border: '1px solid var(--border)'
               }}>
                 {gatePassed ? '✅ QUALITY GATE: PASS' : '🟡 QUALITY GATE: RUN CHECK'}
               </span>
             </div>
-            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.86)', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
               Shared <code style={{ color: C.amber }}>SPEC.md</code> & <code style={{ color: C.amber }}>DOCTRINE.md</code> rules, isolated agent lanes, shouts/escalations, and second-agent verification where nothing ships until proven.
             </div>
           </div>
@@ -13184,8 +13223,8 @@ function PullboardTab({
               disabled={runningGate}
               style={{
                 padding: '10px 16px', borderRadius: 10,
-                border: `2px solid ${C.green}`, background: C.green,
-                color: '#051b11', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                border: '1px solid var(--border)', background: C.green,
+                color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
               }}
             >
               {runningGate ? '⏳ Running Quality Gates…' : '🧪 Run Quality Gates'}
@@ -13199,8 +13238,8 @@ function PullboardTab({
                 }}
                 style={{
                   padding: '10px 16px', borderRadius: 10,
-                  border: '2px solid #ffffff', background: '#050b16',
-                  color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                  border: '1px solid #ffffff', background: 'var(--secondary)',
+                  color: C.text, fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
                 {showNewTaskForm ? '✕ Close Form' : '➕ New Spec Task'}
@@ -13211,27 +13250,27 @@ function PullboardTab({
 
         {/* 5 Pullboard KPI Summary Boxes */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(5, 1fr)', gap: 10, marginTop: 16 }}>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.muted}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: `1px solid ${C.muted}`, borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>1. Spec Backlog</div>
-            <div style={{ fontSize: 22, fontWeight: 900, color: '#ffffff', marginTop: 2 }}>{backlogTasks.length}</div>
+            <div style={{ fontSize: 22, fontWeight: 900, color: C.text, marginTop: 2 }}>{backlogTasks.length}</div>
             <div style={{ fontSize: 10, color: C.muted }}>Scoped Spec Items</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.blue}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>2. Claimed Lanes</div>
             <div style={{ fontSize: 22, fontWeight: 900, color: C.blue, marginTop: 2 }}>{inProgressTasks.length}</div>
             <div style={{ fontSize: 10, color: C.muted }}>Atomic Worktree Leases</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.amber}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>3. In Verification</div>
             <div style={{ fontSize: 22, fontWeight: 900, color: C.amber, marginTop: 2 }}>{verificationTasks.length}</div>
             <div style={{ fontSize: 10, color: C.muted }}>Awaiting 2nd Verifier</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.green}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>4. Verified & Shipped</div>
             <div style={{ fontSize: 22, fontWeight: 900, color: C.green, marginTop: 2 }}>{shippedTasks.length}</div>
             <div style={{ fontSize: 10, color: C.muted }}>Proven & Merged</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${openEscalations.length > 0 ? C.red : C.teal}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Shouts & Escalations</div>
             <div style={{ fontSize: 22, fontWeight: 900, color: openEscalations.length > 0 ? C.red : C.teal, marginTop: 2 }}>
               {openEscalations.length > 0 ? `${openEscalations.length} Open` : shouts.length}
@@ -13246,11 +13285,11 @@ function PullboardTab({
         {lastGateRun && (
           <div style={{
             marginTop: 14, padding: '12px 14px', borderRadius: 10,
-            background: '#050b16', border: `1.5px solid ${lastGateRun.passed ? C.green : C.red}`,
+            background: 'var(--secondary)', border: '1px solid var(--border)',
             display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(4, 1fr)', gap: 10
           }}>
             {(lastGateRun.checks || []).map(chk => (
-              <div key={chk.id} style={{ padding: '6px 8px', borderRadius: 8, background: '#081121', border: `1px solid ${chk.passed ? C.green : C.red}66` }}>
+              <div key={chk.id} style={{ padding: '6px 8px', borderRadius: 8, background: 'var(--card)', border: `1px solid ${chk.passed ? C.green : C.red}66` }}>
                 <div style={{ fontSize: 11, fontWeight: 900, color: chk.passed ? C.green : C.red }}>
                   {chk.passed ? '✅' : '❌'} {chk.name}
                 </div>
@@ -13277,9 +13316,9 @@ function PullboardTab({
               style={{
                 padding: '10px 18px', borderRadius: 10, cursor: 'pointer',
                 fontSize: 13, fontWeight: 900,
-                border: `2px solid ${active ? C.blue : C.border}`,
-                background: active ? '#10243e' : C.card,
-                color: active ? '#ffffff' : C.muted
+                border: '1px solid var(--border)',
+                background: active ? 'var(--primary)' : C.card,
+                color: active ? 'var(--primary-foreground)' : C.muted
               }}
             >
               {tabBtn.label}
@@ -13290,8 +13329,8 @@ function PullboardTab({
 
       {/* ── New Spec Task Creation Form ── */}
       {showNewTaskForm && activeView === 'BOARD' && (
-        <Card style={{ marginBottom: 16, background: '#081121', border: `2px solid ${C.blue}` }}>
-          <div style={{ fontSize: 16, fontWeight: 900, color: '#ffffff', marginBottom: 12 }}>
+        <Card style={{ marginBottom: 16, background: 'var(--card)', border: '1px solid var(--border)' }}>
+          <div style={{ fontSize: 16, fontWeight: 900, color: C.text, marginBottom: 12 }}>
             ➕ Create Scoped Pullboard Spec Task
           </div>
           <form onSubmit={handleCreateTask} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -13385,8 +13424,8 @@ function PullboardTab({
             <div
               key={col.id}
               style={{
-                background: '#070f1d',
-                border: `2px solid ${col.color}66`,
+                background: 'var(--secondary)',
+                border: '1px solid var(--border)',
                 borderRadius: 14,
                 padding: 12,
                 display: 'flex',
@@ -13395,9 +13434,9 @@ function PullboardTab({
               }}
             >
               {/* Column Header */}
-              <div style={{ borderBottom: `1.5px solid ${col.color}55`, paddingBottom: 10 }}>
+              <div style={{ borderBottom: `1px solid ${col.color}55`, paddingBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 14, fontWeight: 900, color: '#ffffff' }}>{col.title}</span>
+                  <span style={{ fontSize: 14, fontWeight: 900, color: C.text }}>{col.title}</span>
                   <span style={{
                     fontSize: 11, fontWeight: 900, padding: '2px 8px', borderRadius: 10,
                     background: `${col.color}22`, color: col.color, border: `1px solid ${col.color}`
@@ -13423,8 +13462,8 @@ function PullboardTab({
                     <div
                       key={task.id}
                       style={{
-                        background: '#0d192b',
-                        border: `1.5px solid ${col.color}88`,
+                        background: 'var(--secondary)',
+                        border: '1px solid var(--border)',
                         borderRadius: 12,
                         padding: 12,
                         display: 'flex',
@@ -13436,7 +13475,7 @@ function PullboardTab({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                         <span style={{
                           fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 6,
-                          background: '#050b16', color: C.amber, border: `1px solid ${C.amber}`
+                          background: 'var(--secondary)', color: C.amber, border: `1px solid ${C.amber}`
                         }}>
                           {task.specId}
                         </span>
@@ -13468,12 +13507,12 @@ function PullboardTab({
                       </div>
 
                       {/* Task Title */}
-                      <div style={{ fontSize: 13, fontWeight: 900, color: '#ffffff', lineHeight: 1.35 }}>
+                      <div style={{ fontSize: 13, fontWeight: 900, color: C.text, lineHeight: 1.35 }}>
                         {task.title}
                       </div>
 
                       {/* Atomic Claim Lease & Worktree Metadata */}
-                      <div style={{ fontSize: 11, color: C.muted, background: '#050b16', padding: '7px 9px', borderRadius: 8, border: `1px solid ${C.border}` }}>
+                      <div style={{ fontSize: 11, color: C.muted, background: 'var(--secondary)', padding: '7px 9px', borderRadius: 8, border: `1px solid ${C.border}` }}>
                         <div>
                           <strong style={{ color: C.text }}>Author Lane:</strong>{' '}
                           <span style={{ color: C.blue, fontWeight: 800 }}>{task.claimedBy || 'Unassigned'}</span>
@@ -13499,7 +13538,7 @@ function PullboardTab({
                             key={crit.id}
                             style={{
                               display: 'flex', alignItems: 'flex-start', gap: 7,
-                              fontSize: 11, color: crit.checked ? '#d1fae5' : C.text,
+                              fontSize: 11, color: crit.checked ? C.green : C.text,
                               cursor: task.lane === 'SHIPPED' ? 'default' : 'pointer',
                               lineHeight: 1.35
                             }}
@@ -13538,7 +13577,7 @@ function PullboardTab({
                           onClick={() => handleSubmitForVerification(task)}
                           style={{
                             width: '100%', padding: '8px 10px', borderRadius: 8, border: 'none',
-                            background: C.amber, color: '#050b16', fontSize: 11, fontWeight: 900, cursor: 'pointer'
+                            background: C.amber, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer'
                           }}
                         >
                           🔍 Submit for Adversarial Verification
@@ -13556,7 +13595,7 @@ function PullboardTab({
                               onChange={e => handleChangeVerifier(task.id, e.target.value)}
                               style={{
                                 width: '100%', padding: '6px 8px', borderRadius: 6,
-                                border: `1px solid ${C.amber}`, background: '#050b16', color: '#ffffff', fontSize: 11, fontWeight: 800
+                                border: '1px solid var(--border)', background: 'var(--secondary)', color: C.text, fontSize: 11, fontWeight: 800
                               }}
                             >
                               {AGENT_LANES.filter(l => l !== task.claimedBy).map(lane => (
@@ -13572,7 +13611,7 @@ function PullboardTab({
                               style={{
                                 flex: 1, padding: '8px 10px', borderRadius: 8, border: 'none',
                                 background: allCritChecked ? C.green : `${C.green}33`,
-                                color: allCritChecked ? '#051b11' : C.green,
+                                color: allCritChecked ? '#ffffff' : C.green,
                                 fontSize: 11, fontWeight: 900, cursor: 'pointer'
                               }}
                             >
@@ -13583,8 +13622,8 @@ function PullboardTab({
                               onClick={() => handleRejectVerification(task)}
                               style={{
                                 padding: '8px 10px', borderRadius: 8,
-                                border: `1px solid ${C.red}`, background: `${C.red}22`,
-                                color: '#fca5a5', fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                                border: '1px solid var(--border)', background: `${C.red}22`,
+                                color: C.red, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                               }}
                               title="Reject back to In Progress with an Escalation Shout"
                             >
@@ -13596,11 +13635,11 @@ function PullboardTab({
 
                       {task.lane === 'SHIPPED' && (
                         <div style={{
-                          padding: '7px 9px', borderRadius: 8, background: '#051b11',
-                          border: `1px solid ${C.green}`, fontSize: 10, color: C.green, fontWeight: 800
+                          padding: '7px 9px', borderRadius: 8, background: 'var(--secondary)',
+                          border: '1px solid var(--border)', fontSize: 10, color: C.green, fontWeight: 800
                         }}>
                           ✓ Verified by <strong>{task.verifiedBy || 'Independent Verifier'}</strong>
-                          {task.shippedAt && <div style={{ color: '#a7f3d0', marginTop: 2 }}>Shipped: {new Date(task.shippedAt).toLocaleDateString()}</div>}
+                          {task.shippedAt && <div style={{ color: C.green, marginTop: 2 }}>Shipped: {new Date(task.shippedAt).toLocaleDateString()}</div>}
                         </div>
                       )}
                     </div>
@@ -13618,7 +13657,7 @@ function PullboardTab({
       {activeView === 'SHOUTS' && (
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '2fr 3fr', gap: 16 }}>
           {/* Post a Shout or Escalation */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.amber}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <SecTitle>📢 Post a Pullboard Shout or Escalation</SecTitle>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 14, lineHeight: 1.45 }}>
               In Pullboard, agents use <strong>Shouts</strong> to broadcast audit notes across lanes and <strong>Escalations</strong> to surface ambiguities or blockers to the human System Owner.
@@ -13679,7 +13718,7 @@ function PullboardTab({
                 style={{
                   padding: '10px 16px', borderRadius: 8, border: 'none',
                   background: shoutType === 'ESCALATION' ? C.red : C.amber,
-                  color: shoutType === 'ESCALATION' ? '#ffffff' : '#050b16',
+                  color: shoutType === 'ESCALATION' ? '#ffffff' : '#ffffff',
                   fontSize: 12, fontWeight: 900, cursor: 'pointer'
                 }}
               >
@@ -13689,7 +13728,7 @@ function PullboardTab({
           </Card>
 
           {/* Live Shouts & Escalations Feed */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
             <SecTitle>📡 Live Shouts & Escalations Stream ({shouts.length})</SecTitle>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 500, overflowY: 'auto' }}>
               {shouts.map(s => {
@@ -13701,7 +13740,7 @@ function PullboardTab({
                   <div
                     key={s.id}
                     style={{
-                      padding: 12, borderRadius: 10, background: '#050b16',
+                      padding: 12, borderRadius: 10, background: 'var(--secondary)',
                       borderLeft: `4px solid ${badgeClr}`,
                       borderTop: `1px solid ${C.border}`,
                       borderRight: `1px solid ${C.border}`,
@@ -13716,7 +13755,7 @@ function PullboardTab({
                         }}>
                           {s.type} {isEsc ? (isResolved ? '· RESOLVED' : '· NEEDS OWNER') : ''}
                         </span>
-                        <span style={{ fontSize: 11, fontWeight: 800, color: '#ffffff' }}>
+                        <span style={{ fontSize: 11, fontWeight: 800, color: C.text }}>
                           {s.fromLane} → {s.toLane}
                         </span>
                       </div>
@@ -13732,7 +13771,7 @@ function PullboardTab({
                     {s.resolution && (
                       <div style={{
                         marginTop: 8, padding: '6px 10px', borderRadius: 6,
-                        background: '#051b11', border: `1px solid ${C.green}`,
+                        background: 'var(--secondary)', border: '1px solid var(--border)',
                         fontSize: 11, color: C.green, fontWeight: 700
                       }}>
                         ✓ Owner Decision: {s.resolution}
@@ -13753,7 +13792,7 @@ function PullboardTab({
                           onClick={() => handleResolveEscalation(s.id)}
                           style={{
                             padding: '6px 12px', borderRadius: 6, border: 'none',
-                            background: C.green, color: '#051b11', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                            background: C.green, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                           }}
                         >
                           ✅ Resolve Escalation
@@ -13773,7 +13812,7 @@ function PullboardTab({
          ══════════════════════════════════════════════════════════════════════════ */}
       {activeView === 'SPEC_DOCS' && (
         <div>
-          <Card style={{ marginBottom: 16, background: '#081121', border: `1.5px solid ${C.teal}` }}>
+          <Card style={{ marginBottom: 16, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
               <div>
                 <SecTitle style={{ margin: 0 }}>📜 Pullboard Repository SPEC.md & DOCTRINE.md Harness</SecTitle>
@@ -13787,7 +13826,7 @@ function PullboardTab({
                   onClick={handleSaveDocs}
                   style={{
                     padding: '8px 16px', borderRadius: 8, border: 'none',
-                    background: C.green, color: '#051b11', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                    background: C.green, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                   }}
                 >
                   💾 Save SPEC.md & DOCTRINE.md
@@ -13796,8 +13835,8 @@ function PullboardTab({
                   type="button"
                   onClick={() => handleDownloadFile('SPEC.md', editingSpecText)}
                   style={{
-                    padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.amber}`,
-                    background: '#050b16', color: C.amber, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                    padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)',
+                    background: 'var(--secondary)', color: C.amber, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                   }}
                 >
                   ⬇️ Download SPEC.md
@@ -13806,8 +13845,8 @@ function PullboardTab({
                   type="button"
                   onClick={() => handleDownloadFile('DOCTRINE.md', editingDoctrineText)}
                   style={{
-                    padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.teal}`,
-                    background: '#050b16', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                    padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)',
+                    background: 'var(--secondary)', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                   }}
                 >
                   ⬇️ Download DOCTRINE.md
@@ -13818,7 +13857,7 @@ function PullboardTab({
             {docSavedMsg && (
               <div style={{
                 padding: '8px 12px', borderRadius: 8, marginBottom: 12,
-                background: `${C.green}22`, border: `1px solid ${C.green}`, color: C.green, fontSize: 12, fontWeight: 800
+                background: `${C.green}22`, border: '1px solid var(--border)', color: C.green, fontSize: 12, fontWeight: 800
               }}>
                 {docSavedMsg}
               </div>
@@ -13835,8 +13874,8 @@ function PullboardTab({
                   onChange={e => setEditingSpecText(e.target.value)}
                   style={{
                     width: '100%', padding: 12, borderRadius: 10,
-                    background: '#040914', border: `1px solid ${C.border}`,
-                    color: '#e2e8f0', fontFamily: 'monospace', fontSize: 11, lineHeight: 1.5
+                    background: 'var(--secondary)', border: `1px solid ${C.border}`,
+                    color: C.text, fontFamily: 'monospace', fontSize: 11, lineHeight: 1.5
                   }}
                 />
               </div>
@@ -13850,8 +13889,8 @@ function PullboardTab({
                   onChange={e => setEditingDoctrineText(e.target.value)}
                   style={{
                     width: '100%', padding: 12, borderRadius: 10,
-                    background: '#040914', border: `1px solid ${C.border}`,
-                    color: '#e2e8f0', fontFamily: 'monospace', fontSize: 11, lineHeight: 1.5
+                    background: 'var(--secondary)', border: `1px solid ${C.border}`,
+                    color: C.text, fontFamily: 'monospace', fontSize: 11, lineHeight: 1.5
                   }}
                 />
               </div>
@@ -13859,25 +13898,25 @@ function PullboardTab({
           </Card>
 
           {/* Terminal / CLI Harness Quick Reference */}
-          <Card style={{ marginBottom: 0, background: '#050b16', border: `1.5px solid ${C.border}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--secondary)', border: `1px solid ${C.border}` }}>
             <SecTitle>💻 Pullboard CLI & NPM Scripts Quick Reference</SecTitle>
             <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(4, 1fr)', gap: 10, fontSize: 11 }}>
-              <div style={{ padding: 10, borderRadius: 8, background: '#081121', border: `1px solid ${C.border}` }}>
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--card)', border: `1px solid ${C.border}` }}>
                 <div style={{ fontWeight: 900, color: C.amber }}>Initialize Pullboard</div>
                 <code style={{ display: 'block', marginTop: 4, color: C.green }}>npm run pullboard:init</code>
                 <div style={{ color: C.muted, marginTop: 4 }}>Sets up local SQLite board in .git & hooks</div>
               </div>
-              <div style={{ padding: 10, borderRadius: 8, background: '#081121', border: `1px solid ${C.border}` }}>
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--card)', border: `1px solid ${C.border}` }}>
                 <div style={{ fontWeight: 900, color: C.blue }}>Check Board Status</div>
                 <code style={{ display: 'block', marginTop: 4, color: C.green }}>npm run pullboard:status</code>
                 <div style={{ color: C.muted, marginTop: 4 }}>Inspects active lanes & claimed leases</div>
               </div>
-              <div style={{ padding: 10, borderRadius: 8, background: '#081121', border: `1px solid ${C.border}` }}>
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--card)', border: `1px solid ${C.border}` }}>
                 <div style={{ fontWeight: 900, color: C.teal }}>Run Quality Gate</div>
                 <code style={{ display: 'block', marginTop: 4, color: C.green }}>npm run pullboard:gate</code>
                 <div style={{ color: C.muted, marginTop: 4 }}>Runs Vite build + 5 verification suites</div>
               </div>
-              <div style={{ padding: 10, borderRadius: 8, background: '#081121', border: `1px solid ${C.border}` }}>
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--card)', border: `1px solid ${C.border}` }}>
                 <div style={{ fontWeight: 900, color: C.purple }}>Interactive CLI Tour</div>
                 <code style={{ display: 'block', marginTop: 4, color: C.green }}>npm run pullboard:tour</code>
                 <div style={{ color: C.muted, marginTop: 4 }}>Walks through Pullboard CLI commands</div>
@@ -14320,14 +14359,14 @@ function UxUiAdvisorTab({
       {/* ── Top UX/UI Design Architect Banner (Solid Color — Zero Gradients) ── */}
       <Card style={{
         marginBottom: 16,
-        background: '#161130',
-        border: `2px solid ${C.purple}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{
               width: 72, height: 72, borderRadius: 16,
-              background: '#050b16', border: `2.5px solid ${scoreColor}`,
+              background: 'var(--secondary)', border: `1.5px solid ${scoreColor}`,
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexShrink: 0
             }}>
               <div style={{ fontSize: 24, fontWeight: 900, color: scoreColor, lineHeight: 1 }}>{uxScore}</div>
@@ -14336,17 +14375,17 @@ function UxUiAdvisorTab({
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+                <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                   🎨 UX/UI Design Architect & Advisor Agent
                 </span>
                 <span style={{
                   fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                  background: '#050b16', color: C.purple, border: `1.5px solid ${C.purple}`
+                  background: 'var(--secondary)', color: C.purple, border: `1px solid ${C.purple}`
                 }}>
                   plugin87/ux-ui-agent-skills
                 </span>
               </div>
-              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.86)', marginTop: 4 }}>
+              <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
                 Automated UX auditor & advisor enforcing <strong>DTCG Tokens</strong>, <strong>52-Component Anatomy</strong>, <strong>WCAG 2.2 AA–AAA</strong> & <strong>Senior-Parent Ergonomics</strong>.
               </div>
             </div>
@@ -14362,9 +14401,9 @@ function UxUiAdvisorTab({
               }}
               style={{
                 padding: '10px 16px', borderRadius: 10, cursor: 'pointer',
-                border: `2px solid ${seniorUxMode ? C.green : C.amber}`,
-                background: seniorUxMode ? C.green : '#050b16',
-                color: seniorUxMode ? '#051b11' : C.amber,
+                border: '1px solid var(--border)',
+                background: seniorUxMode ? C.green : 'var(--secondary)',
+                color: seniorUxMode ? '#ffffff' : C.amber,
                 fontSize: 12, fontWeight: 900
               }}
             >
@@ -14377,8 +14416,8 @@ function UxUiAdvisorTab({
         {actionToast && (
           <div style={{
             marginTop: 12, padding: '10px 14px', borderRadius: 8,
-            background: '#051b11', border: `1.5px solid ${C.green}`,
-            color: '#d1fae5', fontSize: 12, fontWeight: 800
+            background: 'var(--secondary)', border: '1px solid var(--border)',
+            color: C.green, fontSize: 12, fontWeight: 800
           }}>
             {actionToast}
           </div>
@@ -14386,26 +14425,26 @@ function UxUiAdvisorTab({
 
         {/* 4 Pillar Summary Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginTop: 16 }}>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.purple}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>1. DTCG Solid Tokens</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: C.purple, marginTop: 2 }}>ZERO GRADIENTS</div>
             <div style={{ fontSize: 10, color: C.muted }}>Primitive / Semantic / Component</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${failingAccounts.length === 0 ? C.green : C.red}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>2. WCAG 2.2 AA Cards</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: failingAccounts.length === 0 ? C.green : C.red, marginTop: 2 }}>
               {accounts.length - failingAccounts.length} / {accounts.length} PASS
             </div>
             <div style={{ fontSize: 10, color: C.muted }}>&gt;= 4.5:1 Contrast Verified</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${seniorUxMode ? C.green : C.amber}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>3. Senior Ergonomics</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: seniorUxMode ? C.green : C.amber, marginTop: 2 }}>
               {seniorUxMode ? 'HIGH CLARITY' : 'STANDARD'}
             </div>
             <div style={{ fontSize: 10, color: C.muted }}>44px Targets + Focus Rings</div>
           </div>
-          <div style={{ background: '#050b16', border: `1.5px solid ${C.teal}`, borderRadius: 10, padding: '10px 12px' }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>4. UX Quality Gates</div>
             <div style={{ fontSize: 18, fontWeight: 900, color: C.teal, marginTop: 2 }}>
               {passedGatesCount} / {uxGates.length} GREEN
@@ -14431,9 +14470,9 @@ function UxUiAdvisorTab({
               style={{
                 padding: '10px 16px', borderRadius: 10, cursor: 'pointer',
                 fontSize: 12, fontWeight: 900,
-                border: `2px solid ${active ? C.purple : C.border}`,
-                background: active ? '#1e1640' : C.card,
-                color: active ? '#ffffff' : C.muted
+                border: '1px solid var(--border)',
+                background: active ? 'var(--primary)' : C.card,
+                color: active ? 'var(--primary-foreground)' : C.muted
               }}
             >
               {btn.label}
@@ -14448,16 +14487,16 @@ function UxUiAdvisorTab({
       {subView === 'ADVISOR' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Prioritized Advisories with One-Click Auto-Fix & Push to Pullboard */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.amber}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <SecTitle>💡 Agent Recommendations & 1-Click UX Auto-Fixes</SecTitle>
             {recommendations.length === 0 ? (
               <div style={{
-                padding: '24px 16px', borderRadius: 12, background: '#051b11',
-                border: `1.5px solid ${C.green}`, color: '#d1fae5', textAlign: 'center'
+                padding: '24px 16px', borderRadius: 12, background: 'var(--secondary)',
+                border: '1px solid var(--border)', color: C.green, textAlign: 'center'
               }}>
                 <div style={{ fontSize: 28, marginBottom: 6 }}>🏆</div>
                 <div style={{ fontSize: 16, fontWeight: 900 }}>All UX/UI Quality Gates Are Passing!</div>
-                <div style={{ fontSize: 12, color: '#a7f3d0', marginTop: 4 }}>
+                <div style={{ fontSize: 12, color: C.green, marginTop: 4 }}>
                   Your bank cards, WCAG 2.2 AAA contrast ratios, custom logos, and Senior High-Clarity ergonomics are all optimal.
                 </div>
               </div>
@@ -14469,7 +14508,7 @@ function UxUiAdvisorTab({
                     <div
                       key={rec.id}
                       style={{
-                        padding: 14, borderRadius: 12, background: '#050b16',
+                        padding: 14, borderRadius: 12, background: 'var(--secondary)',
                         borderLeft: `5px solid ${pClr}`,
                         borderTop: `1px solid ${C.border}`,
                         borderRight: `1px solid ${C.border}`,
@@ -14487,7 +14526,7 @@ function UxUiAdvisorTab({
                           </span>
                           <span style={{ fontSize: 11, fontWeight: 800, color: C.purple }}>{rec.pillar}</span>
                         </div>
-                        <div style={{ fontSize: 14, fontWeight: 900, color: '#ffffff', marginTop: 5 }}>
+                        <div style={{ fontSize: 14, fontWeight: 900, color: C.text, marginTop: 5 }}>
                           {rec.title}
                         </div>
                         <div style={{ fontSize: 12, color: C.muted, marginTop: 3, lineHeight: 1.45 }}>
@@ -14502,7 +14541,7 @@ function UxUiAdvisorTab({
                             onClick={rec.onFix}
                             style={{
                               padding: '9px 14px', borderRadius: 8, border: 'none',
-                              background: C.green, color: '#051b11', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                              background: C.green, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                             }}
                           >
                             {rec.fixLabel}
@@ -14514,7 +14553,7 @@ function UxUiAdvisorTab({
                             onClick={() => handlePushToPullboard(rec)}
                             style={{
                               padding: '9px 12px', borderRadius: 8,
-                              border: `1.5px solid ${C.blue}`, background: '#081121',
+                              border: '1px solid var(--border)', background: 'var(--card)',
                               color: C.blue, fontSize: 11, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap'
                             }}
                           >
@@ -14531,19 +14570,19 @@ function UxUiAdvisorTab({
 
           {/* 8 Objective UX Quality Gates + Account WCAG Audit Table */}
           <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16 }}>
-            <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+            <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
               <SecTitle>🚧 8 Objective UX Quality Gates (plugin87 Framework)</SecTitle>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {uxGates.map(g => (
                   <div
                     key={g.id}
                     style={{
-                      padding: '10px 12px', borderRadius: 10, background: '#050b16',
+                      padding: '10px 12px', borderRadius: 10, background: 'var(--secondary)',
                       border: `1px solid ${g.passed ? C.green : C.amber}66`
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 12, fontWeight: 900, color: '#ffffff' }}>
+                      <span style={{ fontSize: 12, fontWeight: 900, color: C.text }}>
                         {g.passed ? '✅' : '⚠️'} {g.name}
                       </span>
                       <span style={{ fontSize: 10, fontWeight: 800, color: C.purple, whiteSpace: 'nowrap' }}>
@@ -14556,7 +14595,7 @@ function UxUiAdvisorTab({
               </div>
             </Card>
 
-            <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+            <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
               <SecTitle>🏦 Per-Account WCAG 2.2 Contrast & Logo Audit ({accountAudits.length})</SecTitle>
               {accountAudits.length === 0 ? (
                 <div style={{ padding: 24, textAlign: 'center', color: C.muted, fontSize: 12 }}>
@@ -14570,7 +14609,7 @@ function UxUiAdvisorTab({
                       <div
                         key={a.id}
                         style={{
-                          padding: '10px 12px', borderRadius: 10, background: '#050b16',
+                          padding: '10px 12px', borderRadius: 10, background: 'var(--secondary)',
                           border: `1px solid ${gradeClr}66`,
                           display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
                         }}
@@ -14578,14 +14617,14 @@ function UxUiAdvisorTab({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <div style={{
                             width: 34, height: 34, borderRadius: 8,
-                            background: a.solidBg, border: `2px solid ${a.secondary}`,
+                            background: a.solidBg, border: `1px solid ${a.secondary}`,
                             color: a.textColor, fontSize: 10, fontWeight: 900,
                             display: 'flex', alignItems: 'center', justifyContent: 'center'
                           }}>
                             Aa
                           </div>
                           <div>
-                            <div style={{ fontSize: 13, fontWeight: 900, color: '#ffffff' }}>{a.name}</div>
+                            <div style={{ fontSize: 13, fontWeight: 900, color: C.text }}>{a.name}</div>
                             <div style={{ fontSize: 10, color: C.muted }}>
                               Solid <code>{a.solidBg}</code> · Text <code>{a.textColor}</code> · {a.hasCustomLogo ? 'Custom Logo ✓' : `Badge: ${a.code}`}
                             </div>
@@ -14609,7 +14648,7 @@ function UxUiAdvisorTab({
                                 setSubView('TOKENS_LAB');
                               }}
                               style={{
-                                padding: '4px 8px', borderRadius: 6, border: `1px solid ${C.amber}`,
+                                padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)',
                                 background: 'transparent', color: C.amber, fontSize: 10, fontWeight: 800, cursor: 'pointer'
                               }}
                             >
@@ -14631,7 +14670,7 @@ function UxUiAdvisorTab({
           VIEW 2: INTERACTIVE UX/UI ARCHITECT ADVISOR CONSOLE ("ASK THE AGENT")
          ══════════════════════════════════════════════════════════════════════════ */}
       {subView === 'CONSULT' && (
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.purple}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <SecTitle>💬 Ask the UX/UI Design Architect Agent (Suggestions & Advice)</SecTitle>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 12 }}>
             Choose a quick topic or ask any UX/UI question about your app. The advisor evaluates your real bank cards, contrast ratios, and senior usability rules.
@@ -14651,8 +14690,8 @@ function UxUiAdvisorTab({
                 onClick={() => runAgentConsultation(preset)}
                 style={{
                   padding: '6px 12px', borderRadius: 14, cursor: 'pointer',
-                  border: `1px solid ${C.purple}88`, background: '#050b16',
-                  color: '#e9d5ff', fontSize: 11, fontWeight: 700
+                  border: '1px solid var(--border)', background: 'var(--secondary)',
+                  color: C.purple, fontSize: 11, fontWeight: 700
                 }}
               >
                 ✨ {preset}
@@ -14691,12 +14730,12 @@ function UxUiAdvisorTab({
                 key={item.id}
                 style={{
                   padding: 14, borderRadius: 12,
-                  background: item.role === 'user' ? '#132038' : '#050b16',
+                  background: item.role === 'user' ? 'var(--secondary)' : 'var(--secondary)',
                   border: `1px solid ${item.role === 'user' ? C.blue : C.purple}88`
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <span style={{ fontSize: 13, fontWeight: 900, color: item.role === 'user' ? C.blue : '#e9d5ff' }}>
+                  <span style={{ fontSize: 13, fontWeight: 900, color: item.role === 'user' ? C.blue : C.purple }}>
                     {item.role === 'user' ? `👤 You Asked: ${item.title}` : item.title}
                   </span>
                   <span style={{ fontSize: 10, color: C.muted }}>
@@ -14704,7 +14743,7 @@ function UxUiAdvisorTab({
                   </span>
                 </div>
                 {item.summary && (
-                  <div style={{ fontSize: 12, color: '#ffffff', fontWeight: 600, marginBottom: 8 }}>{item.summary}</div>
+                  <div style={{ fontSize: 12, color: C.text, fontWeight: 600, marginBottom: 8 }}>{item.summary}</div>
                 )}
                 {Array.isArray(item.bullets) && (
                   <ul style={{ margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: C.muted }}>
@@ -14723,7 +14762,7 @@ function UxUiAdvisorTab({
       {subView === 'TOKENS_LAB' && (
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16 }}>
           {/* Interactive WCAG 2.2 Contrast Lab */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.teal}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <SecTitle>🔬 Live WCAG 2.2 Solid Color Contrast Lab</SecTitle>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>
               Test any solid background and foreground hex pair against W3C WCAG 2.2 AA & AAA standards before applying it to your Philippine bank cards.
@@ -14732,7 +14771,7 @@ function UxUiAdvisorTab({
             {/* Live Sample Card */}
             <div style={{
               background: labBgColor, color: labTextColor,
-              border: `2px solid ${C.border}`, borderRadius: 14, padding: 18, marginBottom: 14
+              border: `1px solid ${C.border}`, borderRadius: 14, padding: 18, marginBottom: 14
             }}>
               <div style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', opacity: 0.9 }}>Sample Bank Card Heading</div>
               <div style={{ fontSize: 24, fontWeight: 900, marginTop: 4 }}>₱128,500.00</div>
@@ -14741,7 +14780,7 @@ function UxUiAdvisorTab({
 
             {/* Contrast Score & Badges */}
             <div style={{
-              padding: 12, borderRadius: 10, background: '#050b16', border: `1px solid ${C.border}`,
+              padding: 12, borderRadius: 10, background: 'var(--secondary)', border: `1px solid ${C.border}`,
               display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14
             }}>
               <div>
@@ -14794,7 +14833,7 @@ function UxUiAdvisorTab({
                   onClick={handleApplyLabToAccount}
                   style={{
                     padding: '9px 14px', borderRadius: 8, border: 'none',
-                    background: C.teal, color: '#041f1e', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                    background: C.teal, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                   }}
                 >
                   ⚡ Apply to Bank Card
@@ -14804,7 +14843,7 @@ function UxUiAdvisorTab({
           </Card>
 
           {/* DTCG Tokens Viewer */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.purple}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <SecTitle style={{ margin: 0 }}>📦 DTCG Design Tokens (`dtcgTokens.json`)</SecTitle>
               <button
@@ -14821,16 +14860,16 @@ function UxUiAdvisorTab({
                   URL.revokeObjectURL(url);
                 }}
                 style={{
-                  padding: '6px 12px', borderRadius: 7, border: `1px solid ${C.purple}`,
-                  background: '#050b16', color: C.purple, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                  padding: '6px 12px', borderRadius: 7, border: '1px solid var(--border)',
+                  background: 'var(--secondary)', color: C.purple, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                 }}
               >
                 ⬇️ Download JSON
               </button>
             </div>
             <pre style={{
-              margin: 0, padding: 12, borderRadius: 10, background: '#040914',
-              border: `1px solid ${C.border}`, color: '#cbd5e1',
+              margin: 0, padding: 12, borderRadius: 10, background: 'var(--secondary)',
+              border: `1px solid ${C.border}`, color: C.muted,
               fontSize: 11, maxHeight: 370, overflowY: 'auto', lineHeight: 1.45
             }}>
               {JSON.stringify(dtcgTokens, null, 2)}
@@ -15098,18 +15137,18 @@ function SystemResourcesTab({
       {/* ── Top Live Resource Header Banner (Solid Background — No Gradients) ── */}
       <Card style={{
         marginBottom: 16,
-        background: '#081b26',
-        border: `2px solid ${C.teal}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                 ⚡ Live Utilization: CPU, RAM & Cloud Resources
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: serverSample ? C.green : C.amber, border: `1.5px solid ${serverSample ? C.green : C.amber}`
+                background: 'var(--secondary)', color: serverSample ? C.green : C.amber, border: `1px solid ${serverSample ? C.green : C.amber}`
               }}>
                 {serverSample
                   ? `${serverSample.vercel?.isVercel ? '▲ VERCEL' : 'NODE'} · ${serverSample.vercel?.region?.toUpperCase()}`
@@ -15118,21 +15157,21 @@ function SystemResourcesTab({
               {serverSample?.vercel && (
                 <span style={{
                   fontSize: 11, fontWeight: 800, padding: '3px 10px', borderRadius: 12,
-                  background: '#050b16',
+                  background: 'var(--secondary)',
                   color: serverSample.vercel.coldStart ? C.amber : C.teal,
-                  border: `1px solid ${serverSample.vercel.coldStart ? C.amber : C.teal}`
+                  border: '1px solid var(--border)'
                 }}>
                   {serverSample.vercel.coldStart ? '❄️ Cold Start (#1)' : `🔥 Warm (#${serverSample.vercel.invocationCount})`}
                 </span>
               )}
             </div>
-            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
               Real-time monitoring of Vercel Serverless CPU/RAM, Supabase PostgreSQL latency & database payload footprint, and browser memory.
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', background: '#050b16', border: `1px solid ${C.border}`, borderRadius: 8, padding: 3, gap: 3 }}>
+            <div style={{ display: 'flex', background: 'var(--secondary)', border: `1px solid ${C.border}`, borderRadius: 8, padding: 3, gap: 3 }}>
               {[
                 { label: '2s Live', ms: 2000 },
                 { label: '5s', ms: 5000 },
@@ -15147,7 +15186,7 @@ function SystemResourcesTab({
                     padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer',
                     fontSize: 11, fontWeight: 800,
                     background: pollIntervalMs === opt.ms ? C.teal : 'transparent',
-                    color: pollIntervalMs === opt.ms ? '#041f1e' : C.muted
+                    color: pollIntervalMs === opt.ms ? '#ffffff' : C.muted
                   }}
                 >
                   {opt.label}
@@ -15160,8 +15199,8 @@ function SystemResourcesTab({
               onClick={sampleResourcesNow}
               disabled={sampling}
               style={{
-                padding: '9px 14px', borderRadius: 8, border: `1.5px solid ${C.blue}`,
-                background: '#050b16', color: C.blue, fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border)',
+                background: 'var(--secondary)', color: C.blue, fontSize: 12, fontWeight: 900, cursor: 'pointer'
               }}
             >
               {sampling ? '⏳ Sampling…' : '🔄 Sample Now'}
@@ -15171,8 +15210,8 @@ function SystemResourcesTab({
               type="button"
               onClick={handleExportSnapshot}
               style={{
-                padding: '9px 14px', borderRadius: 8, border: `1.5px solid ${C.green}`,
-                background: '#050b16', color: C.green, fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border)',
+                background: 'var(--secondary)', color: C.green, fontSize: 12, fontWeight: 900, cursor: 'pointer'
               }}
             >
               ⬇️ Snapshot JSON
@@ -15183,7 +15222,7 @@ function SystemResourcesTab({
         {serverError && (
           <div style={{
             marginTop: 12, padding: '8px 12px', borderRadius: 8,
-            background: '#422006', border: `1px solid ${C.amber}`, color: '#fde68a', fontSize: 11, fontWeight: 700
+            background: 'var(--secondary)', border: '1px solid var(--border)', color: C.amber, fontSize: 11, fontWeight: 700
           }}>
             ℹ️ {serverError}
           </div>
@@ -15193,7 +15232,7 @@ function SystemResourcesTab({
       {/* ── 4 Core Live KPI Resource Cards ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : 'repeat(4, 1fr)', gap: 12, marginBottom: 16 }}>
         {/* 1. Vercel Serverless CPU */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${cpuPct > 80 ? C.red : C.blue}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Vercel CPU Utilization</span>
             <span style={{ fontSize: 18 }}>🖥️</span>
@@ -15201,7 +15240,7 @@ function SystemResourcesTab({
           <div style={{ fontSize: 28, fontWeight: 900, color: cpuPct > 80 ? C.red : C.blue, marginTop: 4 }}>
             {serverSample ? `${cpuPct}%` : '—'}
           </div>
-          <div style={{ height: 7, borderRadius: 6, background: '#040914', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
+          <div style={{ height: 7, borderRadius: 6, background: 'var(--secondary)', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
             <div style={{ width: `${Math.min(100, cpuPct)}%`, height: '100%', background: cpuPct > 80 ? C.red : C.blue, transition: 'width 0.3s ease' }} />
           </div>
           <div style={{ fontSize: 11, color: C.muted }}>
@@ -15212,7 +15251,7 @@ function SystemResourcesTab({
         </Card>
 
         {/* 2. Vercel Serverless RAM */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${ramPctOfLimit > 80 ? C.red : C.green}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Serverless Node RAM</span>
             <span style={{ fontSize: 18 }}>🧠</span>
@@ -15220,7 +15259,7 @@ function SystemResourcesTab({
           <div style={{ fontSize: 28, fontWeight: 900, color: ramPctOfLimit > 80 ? C.red : C.green, marginTop: 4 }}>
             {serverSample ? `${rssMb} MB` : '—'}
           </div>
-          <div style={{ height: 7, borderRadius: 6, background: '#040914', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
+          <div style={{ height: 7, borderRadius: 6, background: 'var(--secondary)', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
             <div style={{ width: `${Math.min(100, lambdaLimitMb ? ramPctOfLimit : containerUsedPct)}%`, height: '100%', background: C.green, transition: 'width 0.3s ease' }} />
           </div>
           <div style={{ fontSize: 11, color: C.muted }}>
@@ -15231,7 +15270,7 @@ function SystemResourcesTab({
         </Card>
 
         {/* 3. Supabase PostgreSQL Latency & Payload */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.teal}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Supabase DB & Sync</span>
             <span style={{ fontSize: 18 }}>🗄️</span>
@@ -15239,28 +15278,28 @@ function SystemResourcesTab({
           <div style={{ fontSize: 28, fontWeight: 900, color: C.teal, marginTop: 4 }}>
             {effectiveSupabaseLatency !== null ? `${Math.round(effectiveSupabaseLatency)} ms` : `${payloadStats.totalKb} KB`}
           </div>
-          <div style={{ height: 7, borderRadius: 6, background: '#040914', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
+          <div style={{ height: 7, borderRadius: 6, background: 'var(--secondary)', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
             <div style={{ width: `${Math.max(2, Math.min(100, (payloadStats.totalKb / 5120) * 100))}%`, height: '100%', background: C.teal }} />
           </div>
           <div style={{ fontSize: 11, color: C.muted }}>
-            Profile Payload: <strong style={{ color: '#fff' }}>{payloadStats.totalKb} KB</strong> ({payloadStats.freeTierPct}% of 500 MB Free DB)
+            Profile Payload: <strong style={{ color: C.text }}>{payloadStats.totalKb} KB</strong> ({payloadStats.freeTierPct}% of 500 MB Free DB)
           </div>
         </Card>
 
         {/* 4. Client Browser Heap & localStorage */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${browserStats.localStoragePct > 75 ? C.amber : C.purple}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: 11, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Client Heap & Cache</span>
             <span style={{ fontSize: 18 }}>💻</span>
           </div>
-          <div style={{ fontSize: 28, fontWeight: 900, color: '#d8b4fe', marginTop: 4 }}>
+          <div style={{ fontSize: 28, fontWeight: 900, color: C.purple, marginTop: 4 }}>
             {browserStats.jsHeapUsedMb !== null ? `${browserStats.jsHeapUsedMb} MB` : `${browserStats.localStorageUsedKb} KB`}
           </div>
-          <div style={{ height: 7, borderRadius: 6, background: '#040914', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
+          <div style={{ height: 7, borderRadius: 6, background: 'var(--secondary)', overflow: 'hidden', marginTop: 8, marginBottom: 8 }}>
             <div style={{ width: `${Math.min(100, browserStats.localStoragePct)}%`, height: '100%', background: C.purple }} />
           </div>
           <div style={{ fontSize: 11, color: C.muted }}>
-            localStorage: <strong style={{ color: '#fff' }}>{browserStats.localStorageUsedKb} / 5,120 KB</strong> ({browserStats.localStoragePct}%)
+            localStorage: <strong style={{ color: C.text }}>{browserStats.localStorageUsedKb} / 5,120 KB</strong> ({browserStats.localStoragePct}%)
             {browserStats.deviceMemoryGb ? ` · Device RAM: ~${browserStats.deviceMemoryGb} GB` : ''}
           </div>
         </Card>
@@ -15268,7 +15307,7 @@ function SystemResourcesTab({
 
       {/* ── Live Rolling Time-Series Charts (Last 30 Samples) ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16, marginBottom: 16 }}>
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <SecTitle style={{ margin: 0 }}>📈 Serverless CPU % & RAM RSS (MB) Over Time</SecTitle>
             <span style={{ fontSize: 10, color: C.muted }}>{historySamples.length} / 30 samples</span>
@@ -15290,7 +15329,7 @@ function SystemResourcesTab({
           )}
         </Card>
 
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <SecTitle style={{ margin: 0 }}>⏱️ Vercel API RTT vs. Supabase DB Ping (ms)</SecTitle>
             <span style={{ fontSize: 10, color: C.muted }}>Lower is faster</span>
@@ -15315,7 +15354,7 @@ function SystemResourcesTab({
       {/* ── Detailed Environment Specs, Supabase Module Payload Breakdown & Resource Alerts ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '1fr 1fr', gap: 16 }}>
         {/* Left: Vercel + Client Runtime Environment Inspector */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
           <SecTitle>☁️ Vercel Serverless & Client Hardware Telemetry</SecTitle>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 12 }}>
             {[
@@ -15330,16 +15369,16 @@ function SystemResourcesTab({
               ['Browser JS Heap Limit', browserStats.jsHeapLimitMb ? `${browserStats.jsHeapLimitMb} MB` : 'Restricted by Browser'],
               ['Network Link', browserStats.networkType ? `${browserStats.networkType.toUpperCase()} (${browserStats.networkDownlinkMbps} Mbps)` : 'Standard HTTP']
             ].map(([label, val]) => (
-              <div key={label} style={{ padding: '8px 10px', borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}` }}>
+              <div key={label} style={{ padding: '8px 10px', borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}` }}>
                 <div style={{ fontSize: 10, color: C.muted, fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
-                <div style={{ fontSize: 12, fontWeight: 800, color: '#ffffff', marginTop: 2, wordBreak: 'break-word' }}>{val}</div>
+                <div style={{ fontSize: 12, fontWeight: 800, color: C.text, marginTop: 2, wordBreak: 'break-word' }}>{val}</div>
               </div>
             ))}
           </div>
         </Card>
 
         {/* Right: Supabase Storage Breakdown & Optimization Alerts */}
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
           <SecTitle>📦 Supabase Cloud Storage Breakdown & Threshold Advisories</SecTitle>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
@@ -15351,7 +15390,7 @@ function SystemResourcesTab({
                     <span style={{ color: C.text, fontWeight: 700 }}>{mod.label}</span>
                     <span style={{ color: mod.color, fontWeight: 900 }}>{mod.kb} KB ({pct}%)</span>
                   </div>
-                  <div style={{ height: 6, borderRadius: 4, background: '#040914', overflow: 'hidden' }}>
+                  <div style={{ height: 6, borderRadius: 4, background: 'var(--secondary)', overflow: 'hidden' }}>
                     <div style={{ width: `${Math.max(2, pct)}%`, height: '100%', background: mod.color }} />
                   </div>
                 </div>
@@ -15366,7 +15405,7 @@ function SystemResourcesTab({
               <div
                 key={i}
                 style={{
-                  padding: '9px 12px', borderRadius: 8, background: '#050b16',
+                  padding: '9px 12px', borderRadius: 8, background: 'var(--secondary)',
                   borderLeft: `4px solid ${al.color}`, borderTop: `1px solid ${C.border}`,
                   borderRight: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}`
                 }}
@@ -15759,23 +15798,23 @@ function SecondBrainTab({
       {/* ── Top Four C's Second Brain Header Banner (Solid Color — Zero Gradients) ── */}
       <Card style={{
         marginBottom: 16,
-        background: '#0b1829',
-        border: `2px solid ${C.amber}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                 🧠 AI Second Brain — The "Four C's" Operating System
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: C.amber, border: `1.5px solid ${C.amber}`
+                background: 'var(--secondary)', color: C.amber, border: `1px solid ${C.amber}`
               }}>
                 yysILVsfLFM · PARA + MCP
               </span>
             </div>
-            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.86)', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
               Persistent <strong>PARA Markdown Memory Vault</strong>, live <strong>Data & MCP Connections</strong>, <strong>Compounding Skills</strong>, and proactive <strong>Cadence Briefings</strong> for {userEmail}.
             </div>
           </div>
@@ -15786,7 +15825,7 @@ function SecondBrainTab({
               onClick={handleRunMorningBriefSkill}
               style={{
                 padding: '10px 16px', borderRadius: 10, border: 'none',
-                background: C.amber, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
               }}
             >
               ☀️ Generate Morning Brief
@@ -15796,7 +15835,7 @@ function SecondBrainTab({
               onClick={() => handleExportMarkdownVault(null)}
               style={{
                 padding: '10px 14px', borderRadius: 10,
-                border: `1.5px solid ${C.teal}`, background: '#050b16',
+                border: '1px solid var(--border)', background: 'var(--secondary)',
                 color: C.teal, fontSize: 12, fontWeight: 800, cursor: 'pointer'
               }}
             >
@@ -15808,8 +15847,8 @@ function SecondBrainTab({
         {toastMsg && (
           <div style={{
             marginTop: 12, padding: '9px 14px', borderRadius: 8,
-            background: '#051b11', border: `1.5px solid ${C.green}`,
-            color: '#d1fae5', fontSize: 12, fontWeight: 800
+            background: 'var(--secondary)', border: '1px solid var(--border)',
+            color: C.green, fontSize: 12, fontWeight: 800
           }}>
             {toastMsg}
           </div>
@@ -15827,8 +15866,8 @@ function SecondBrainTab({
               key={item.id}
               onClick={() => setActiveC(item.id)}
               style={{
-                background: activeC === item.id ? '#112238' : '#050b16',
-                border: `2px solid ${activeC === item.id ? item.color : C.border}`,
+                background: activeC === item.id ? 'var(--secondary)' : 'var(--secondary)',
+                border: `1px solid ${activeC === item.id ? item.color : C.border}`,
                 borderRadius: 10, padding: '10px 12px', cursor: 'pointer'
               }}
             >
@@ -15847,7 +15886,7 @@ function SecondBrainTab({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Quick Brain-Dump Capture ("Auto-Classify into PARA") */}
           {canWrite && (
-            <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.amber}` }}>
+            <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
               <SecTitle>⚡ Quick Brain-Dump Capture (Auto-Router into PARA Folders)</SecTitle>
               <form onSubmit={handleCaptureBrainDump} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '2fr 1fr', gap: 10 }}>
@@ -15875,7 +15914,7 @@ function SecondBrainTab({
                     type="submit"
                     style={{
                       padding: '9px 18px', borderRadius: 8, border: 'none',
-                      background: C.amber, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
+                      background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap'
                     }}
                   >
                     🧠 Capture to PARA Vault
@@ -15888,7 +15927,7 @@ function SecondBrainTab({
           {/* Two-Pane PARA Vault Explorer + Markdown Editor */}
           <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '2fr 3fr', gap: 16 }}>
             {/* Left Pane: PARA Folder Tree & Notes List */}
-            <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+            <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
               <SecTitle>📁 PARA Folder Structure</SecTitle>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 10 }}>
                 <button
@@ -15896,8 +15935,8 @@ function SecondBrainTab({
                   onClick={() => setParaFilter('ALL')}
                   style={{
                     padding: '4px 9px', borderRadius: 8, fontSize: 10, fontWeight: 900, cursor: 'pointer',
-                    border: `1px solid ${paraFilter === 'ALL' ? C.amber : C.border}`,
-                    background: paraFilter === 'ALL' ? `${C.amber}22` : '#050b16',
+                    border: '1px solid var(--border)',
+                    background: paraFilter === 'ALL' ? `${C.amber}22` : 'var(--secondary)',
                     color: paraFilter === 'ALL' ? C.amber : C.muted
                   }}
                 >
@@ -15911,7 +15950,7 @@ function SecondBrainTab({
                     style={{
                       padding: '4px 9px', borderRadius: 8, fontSize: 10, fontWeight: 900, cursor: 'pointer',
                       border: `1px solid ${paraFilter === b.id ? b.color : C.border}`,
-                      background: paraFilter === b.id ? `${b.color}22` : '#050b16',
+                      background: paraFilter === b.id ? `${b.color}22` : 'var(--secondary)',
                       color: paraFilter === b.id ? b.color : C.muted
                     }}
                   >
@@ -15939,8 +15978,8 @@ function SecondBrainTab({
                       onClick={() => setSelectedNoteId(n.id)}
                       style={{
                         padding: 10, borderRadius: 10, cursor: 'pointer',
-                        background: isSel ? '#112238' : '#050b16',
-                        border: `1.5px solid ${isSel ? bucket.color : C.border}`
+                        background: isSel ? 'var(--secondary)' : 'var(--secondary)',
+                        border: `1px solid ${isSel ? bucket.color : C.border}`
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -15949,7 +15988,7 @@ function SecondBrainTab({
                         </span>
                         <span style={{ fontSize: 10, color: C.muted }}>{(n.tags || []).slice(0, 2).join(' ')}</span>
                       </div>
-                      <div style={{ fontSize: 12, fontWeight: 800, color: '#ffffff', marginTop: 4 }}>{n.title}</div>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: C.text, marginTop: 4 }}>{n.title}</div>
                     </div>
                   );
                 })}
@@ -15957,7 +15996,7 @@ function SecondBrainTab({
             </Card>
 
             {/* Right Pane: Selected Markdown Note Editor */}
-            <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+            <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
               {selectedNote ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -15966,14 +16005,14 @@ function SecondBrainTab({
                       <select
                         value={selectedNote.para}
                         onChange={e => handleMoveNotePara(selectedNote.id, e.target.value)}
-                        style={{ padding: '5px 8px', borderRadius: 6, border: `1px solid ${C.border}`, background: '#050b16', color: C.text, fontSize: 11, fontWeight: 700 }}
+                        style={{ padding: '5px 8px', borderRadius: 6, border: `1px solid ${C.border}`, background: 'var(--secondary)', color: C.text, fontSize: 11, fontWeight: 700 }}
                       >
                         {PARA_BUCKETS.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
                       </select>
                       <button
                         type="button"
                         onClick={() => handleExportMarkdownVault(selectedNote)}
-                        style={{ padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.teal}`, background: '#050b16', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                        style={{ padding: '5px 10px', borderRadius: 6, border: `1px solid ${C.teal}`, background: 'var(--secondary)', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
                       >
                         ⬇️ .MD
                       </button>
@@ -16000,8 +16039,8 @@ function SecondBrainTab({
                     value={editingNoteContent}
                     onChange={e => setEditingNoteContent(e.target.value)}
                     style={{
-                      width: '100%', padding: 12, borderRadius: 10, background: '#040914',
-                      border: `1px solid ${C.border}`, color: '#e2e8f0',
+                      width: '100%', padding: 12, borderRadius: 10, background: 'var(--secondary)',
+                      border: `1px solid ${C.border}`, color: C.text,
                       fontFamily: 'monospace', fontSize: 12, lineHeight: 1.55
                     }}
                   />
@@ -16015,7 +16054,7 @@ function SecondBrainTab({
                         <button
                           type="button"
                           onClick={() => setTab(selectedNote.linkedModule)}
-                          style={{ padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.blue}`, background: '#050b16', color: C.blue, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                          style={{ padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.blue}`, background: 'var(--secondary)', color: C.blue, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
                         >
                           ↗ Open Linked Module ({selectedNote.linkedModule})
                         </button>
@@ -16024,7 +16063,7 @@ function SecondBrainTab({
                         <button
                           type="button"
                           onClick={handleSaveSelectedNote}
-                          style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: C.green, color: '#051b11', fontSize: 12, fontWeight: 900, cursor: 'pointer' }}
+                          style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: C.green, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer' }}
                         >
                           💾 Save Markdown Note
                         </button>
@@ -16042,7 +16081,7 @@ function SecondBrainTab({
           C2: CONNECTIONS — LIVE DATA & MCP NEURAL HUB
          ══════════════════════════════════════════════════════════════════════════ */}
       {activeC === 'CONNECTIONS' && (
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.blue}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <SecTitle>🔌 Pillar 2 — Live Second Brain Connections ({connectionBridges.length} Active Data Bridges)</SecTitle>
           <div style={{ fontSize: 12, color: C.muted, marginBottom: 14 }}>
             Your Second Brain stays connected to live financial databases, MCP tool schemas, cloud utilization monitors, and security sensors—never stale notes.
@@ -16052,14 +16091,14 @@ function SecondBrainTab({
               <div
                 key={conn.name}
                 style={{
-                  padding: 14, borderRadius: 12, background: '#050b16',
-                  border: `1.5px solid ${conn.color}88`,
+                  padding: 14, borderRadius: 12, background: 'var(--secondary)',
+                  border: `1px solid ${conn.color}88`,
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12
                 }}
               >
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 14, fontWeight: 900, color: '#ffffff' }}>{conn.name}</span>
+                    <span style={{ fontSize: 14, fontWeight: 900, color: C.text }}>{conn.name}</span>
                     <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 8, background: `${conn.color}22`, color: conn.color, border: `1px solid ${conn.color}` }}>
                       {conn.status}
                     </span>
@@ -16087,14 +16126,14 @@ function SecondBrainTab({
       {activeC === 'CAPABILITIES' && (
         <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '3fr 2fr', gap: 16 }}>
           {/* Live Synthesized Morning Brief */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.amber}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               <SecTitle style={{ margin: 0 }}>☀️ Skill 1 — Synthesized Executive Morning Brief</SecTitle>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   onClick={handleRunMorningBriefSkill}
-                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: C.amber, color: '#050b16', fontSize: 11, fontWeight: 900, cursor: 'pointer' }}
+                  style={{ padding: '7px 12px', borderRadius: 8, border: 'none', background: C.amber, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer' }}
                 >
                   ⚡ Refresh Brief
                 </button>
@@ -16107,14 +16146,14 @@ function SecondBrainTab({
                         setBriefCopied(true);
                         setTimeout(() => setBriefCopied(false), 2500);
                       }}
-                      style={{ padding: '7px 10px', borderRadius: 8, border: `1px solid ${C.teal}`, background: '#050b16', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                      style={{ padding: '7px 10px', borderRadius: 8, border: `1px solid ${C.teal}`, background: 'var(--secondary)', color: C.teal, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
                     >
                       {briefCopied ? '✓ Copied' : '📋 Copy MD'}
                     </button>
                     <button
                       type="button"
                       onClick={handleSaveBriefToVault}
-                      style={{ padding: '7px 10px', borderRadius: 8, border: `1px solid ${C.green}`, background: '#050b16', color: C.green, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
+                      style={{ padding: '7px 10px', borderRadius: 8, border: `1px solid ${C.green}`, background: 'var(--secondary)', color: C.green, fontSize: 11, fontWeight: 800, cursor: 'pointer' }}
                     >
                       💾 Save to Vault
                     </button>
@@ -16125,22 +16164,22 @@ function SecondBrainTab({
 
             {lastMorningBrief ? (
               <pre style={{
-                margin: 0, padding: 14, borderRadius: 10, background: '#040914',
-                border: `1px solid ${C.border}`, color: '#e2e8f0',
+                margin: 0, padding: 14, borderRadius: 10, background: 'var(--secondary)',
+                border: `1px solid ${C.border}`, color: C.text,
                 fontFamily: 'monospace', fontSize: 11, whiteSpace: 'pre-wrap', lineHeight: 1.55,
                 maxHeight: 440, overflowY: 'auto'
               }}>
                 {lastMorningBrief.markdown}
               </pre>
             ) : (
-              <div style={{ textAlign: 'center', padding: '42px 16px', background: '#050b16', borderRadius: 10, border: `1px dashed ${C.border}`, color: C.muted, fontSize: 12 }}>
+              <div style={{ textAlign: 'center', padding: '42px 16px', background: 'var(--secondary)', borderRadius: 10, border: `1px dashed ${C.border}`, color: C.muted, fontSize: 12 }}>
                 Click <strong style={{ color: C.amber }}>"⚡ Refresh Brief"</strong> to run your Second Brain synthesis skill across all bank balances, debts, major goals, Honeynet alerts, and Pullboard escalations!
               </div>
             )}
           </Card>
 
           {/* Compounding Refinement: "Teach the Brain a Permanent Rule" */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.green}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <SecTitle>🧬 Skill 2 — Teach the Brain (Compounding Rules)</SecTitle>
             <div style={{ fontSize: 12, color: C.muted, marginBottom: 12, lineHeight: 1.45 }}>
               Whenever you teach or correct the AI, save it here as a <strong>Permanent Rule</strong> so every future morning brief, agent workflow, and MCP session obeys it automatically.
@@ -16155,7 +16194,7 @@ function SecondBrainTab({
                 />
                 <button
                   type="submit"
-                  style={{ padding: '8px 12px', borderRadius: 8, border: 'none', background: C.green, color: '#051b11', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  style={{ padding: '8px 12px', borderRadius: 8, border: 'none', background: C.green, color: '#ffffff', fontSize: 11, fontWeight: 900, cursor: 'pointer', whiteSpace: 'nowrap' }}
                 >
                   ➕ Save Rule
                 </button>
@@ -16167,12 +16206,12 @@ function SecondBrainTab({
                 <div
                   key={r.id}
                   style={{
-                    padding: 10, borderRadius: 8, background: '#050b16',
+                    padding: 10, borderRadius: 8, background: 'var(--secondary)',
                     border: `1px solid ${r.active !== false ? C.green : C.border}88`,
                     display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8
                   }}
                 >
-                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, color: r.active !== false ? '#ffffff' : C.muted, cursor: 'pointer', flex: 1 }}>
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, color: r.active !== false ? C.text : C.muted, cursor: 'pointer', flex: 1 }}>
                     <input
                       type="checkbox"
                       checked={r.active !== false}
@@ -16201,7 +16240,7 @@ function SecondBrainTab({
           C4: CADENCE — PROACTIVE DAILY/WEEKLY LOOPS & EMAIL SCHEDULER
          ══════════════════════════════════════════════════════════════════════════ */}
       {activeC === 'CADENCE' && (
-        <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.purple}` }}>
+        <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
             <div>
               <SecTitle style={{ margin: 0 }}>⏰ Pillar 4 — Proactive Cadence & Autonomous Routines</SecTitle>
@@ -16213,7 +16252,7 @@ function SecondBrainTab({
               <button
                 type="button"
                 onClick={() => setTab('reports')}
-                style={{ padding: '8px 14px', borderRadius: 8, border: `1.5px solid ${C.purple}`, background: '#050b16', color: '#d8b4fe', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
+                style={{ padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.purple}`, background: 'var(--secondary)', color: C.purple, fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
               >
                 📅 Configure Unattended Cloud Cron in Reports ↗
               </button>
@@ -16225,13 +16264,13 @@ function SecondBrainTab({
               <div
                 key={rt.id}
                 style={{
-                  padding: 14, borderRadius: 12, background: '#050b16',
-                  border: `1.5px solid ${C.purple}88`,
+                  padding: 14, borderRadius: 12, background: 'var(--secondary)',
+                  border: '1px solid var(--border)',
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap'
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 900, color: '#ffffff' }}>{rt.name}</div>
+                  <div style={{ fontSize: 14, fontWeight: 900, color: C.text }}>{rt.name}</div>
                   <div style={{ fontSize: 11, color: C.teal, fontWeight: 700, marginTop: 3 }}>🕒 Cadence: {rt.cadence}</div>
                   <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>
                     Last Run: {rt.lastRunAt ? new Date(rt.lastRunAt).toLocaleString() : 'Never run yet'}
@@ -16374,7 +16413,7 @@ const OFFICE_AGENT_ROSTER = [
   { id: 'vercelbot', defaultName: 'VercelBot', defaultRole: 'Cloud CPU, RAM & Supabase Monitor', defaultFace: '⚡', defaultColor: '#30d6b0', name: 'VercelBot', role: 'Cloud CPU, RAM & Supabase Monitor', face: '⚡', color: '#30d6b0', roomId: 'intel', targetTab: 'resources', deskPos: { x: 15.2, y: 4.4 }, restPos: { x: 13.6, y: 15.6 }, missionLabel: 'Ping Vercel Node CPU/RAM & Supabase Latency' },
   { id: 'vero', defaultName: 'Vero', defaultRole: 'Pullboard Adversarial Verifier', defaultFace: '🕵️‍♂️', defaultColor: '#4b8dff', name: 'Vero', role: 'Pullboard Adversarial Verifier', face: '🕵️‍♂️', color: '#4b8dff', roomId: 'studio', targetTab: 'pullboard', deskPos: { x: 14.3, y: 9.0 }, restPos: { x: 5.9, y: 15.2 }, missionLabel: 'Check Pullboard Spec Lanes & Escalations' },
   { id: 'tala', defaultName: 'Tala', defaultRole: 'Senior-Friendly UX/UI Architect', defaultFace: '🎨', defaultColor: '#bc8cff', name: 'Tala', role: 'Senior-Friendly UX/UI Architect', face: '🎨', color: '#bc8cff', roomId: 'studio', targetTab: 'ux-advisor', deskPos: { x: 15.8, y: 11.3 }, restPos: { x: 14.8, y: 14.8 }, missionLabel: 'Run WCAG 2.2 AA-AAA Card Contrast Audit' },
-  { id: 'sentinel', defaultName: 'Sentinel', defaultRole: 'Real-Time Snyk Code & Dependency Agent', defaultFace: '🛡️', defaultColor: '#38bdf8', name: 'Sentinel', role: 'Real-Time Snyk Code & Dependency Agent', face: '🛡️', color: '#38bdf8', roomId: 'studio', targetTab: 'code-sentinel', deskPos: { x: 13.3, y: 11.4 }, restPos: { x: 10.4, y: 16.1 }, missionLabel: 'Scan Codebase in Real Time & Prepare Verified Fixes' },
+  { id: 'sentinel', defaultName: 'Sentinel', defaultRole: 'Real-Time Snyk Code & Dependency Agent', defaultFace: '🛡️', defaultcolor: C.blue, name: 'Sentinel', role: 'Real-Time Snyk Code & Dependency Agent', face: '🛡️', color: C.blue, roomId: 'studio', targetTab: 'code-sentinel', deskPos: { x: 13.3, y: 11.4 }, restPos: { x: 10.4, y: 16.1 }, missionLabel: 'Scan Codebase in Real Time & Prepare Verified Fixes' },
 ];
 
 
@@ -16691,12 +16730,13 @@ function AiOfficeHqTab({
 
     let shortBubble = 'Done ✓';
     let fullSummary = '';
+    let netWorth = 0;
 
     if (agentId === 'boss') {
       const totalCash = curAcc.reduce((s, a) => s + (Number(a.balance) || 0), 0);
       const totalDebt = curDebts.reduce((s, d) => s + (Number(d.balance) || 0), 0);
       const pendingCreds = curCreds.filter(c => !c.done).reduce((s, c) => s + (Number(c.amount) || 0), 0);
-      const netWorth = totalCash + pendingCreds - totalDebt;
+      netWorth = totalCash + pendingCreds - totalDebt;
       const nowPht = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' });
       const briefMd = `# ☀️ Autonomous HQ Executive Brief\nGenerated by AI ${def.name} at ${nowPht}\n- Net Worth: ₱${Math.round(netWorth).toLocaleString()}\n- Bank Cash (${curAcc.length}): ₱${Math.round(totalCash).toLocaleString()} | Debt: ₱${Math.round(totalDebt).toLocaleString()}\n- Security Events: ${(curBudget?.honeypotEvents || []).length}`;
       setBudgetData(prev => ({
@@ -17363,36 +17403,36 @@ function AiOfficeHqTab({
       {/* ── Top Isometric AI HQ Control Banner (Solid Color — Zero Gradients) ── */}
       <Card style={{
         marginBottom: 16,
-        background: '#091526',
-        border: `2px solid ${C.amber}`
+        background: 'var(--card)',
+        border: '1px solid var(--border)'
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: '#ffffff' }}>
+              <span style={{ fontSize: sm ? 18 : 22, fontWeight: 900, color: C.text }}>
                 🏢 AI Employee Virtual Office HQ (Live Autonomous Operations)
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: autoShiftSec ? C.green : C.muted,
-                border: `1.5px solid ${autoShiftSec ? C.green : C.border}`
+                background: 'var(--secondary)', color: autoShiftSec ? C.green : C.muted,
+                border: '1px solid var(--border)'
               }}>
                 {autoShiftSec ? `🟢 AUTO-SHIFT EVERY ${autoShiftSec}s` : '⏸️ MANUAL DISPATCH'}
               </span>
               <span style={{
                 fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 12,
-                background: '#050b16', color: C.amber, border: `1px solid ${C.amber}`
+                background: 'var(--secondary)', color: C.amber, border: `1px solid ${C.amber}`
               }}>
                 {workingCount} / {OFFICE_AGENT_ROSTER.length} AGENTS ACTIVE
               </span>
             </div>
-            <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.85)', marginTop: 4 }}>
+            <div style={{ fontSize: 13, color: C.muted, marginTop: 4 }}>
               Watch your 8 specialized AI employees walk from the Lounge to their HQ rooms and run real automations across Accounts, Cyber Security, Pullboard, UX/UI, Second Brain & Vercel Cloud!
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ display: 'flex', background: '#050b16', border: `1px solid ${C.border}`, borderRadius: 8, padding: 3, gap: 3 }}>
+            <div style={{ display: 'flex', background: 'var(--secondary)', border: `1px solid ${C.border}`, borderRadius: 8, padding: 3, gap: 3 }}>
               {[
                 { label: '12s Auto', sec: 12 },
                 { label: '25s', sec: 25 },
@@ -17406,7 +17446,7 @@ function AiOfficeHqTab({
                     padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer',
                     fontSize: 11, fontWeight: 800,
                     background: autoShiftSec === opt.sec ? C.green : 'transparent',
-                    color: autoShiftSec === opt.sec ? '#051b11' : C.muted
+                    color: autoShiftSec === opt.sec ? '#ffffff' : C.muted
                   }}
                 >
                   {opt.label}
@@ -17419,7 +17459,7 @@ function AiOfficeHqTab({
               onClick={dispatchAllHands}
               style={{
                 padding: '9px 14px', borderRadius: 8, border: 'none',
-                background: C.amber, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
               }}
             >
               🚀 All-Hands Shift (Move Everyone!)
@@ -17430,7 +17470,7 @@ function AiOfficeHqTab({
               onClick={sendAllToLounge}
               style={{
                 padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                background: '#050b16', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                background: 'var(--secondary)', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
               }}
             >
               ☕ Lounge Break
@@ -17442,7 +17482,7 @@ function AiOfficeHqTab({
       {/* ── Main Split: Isometric 2.5D Virtual Office Map + Agent Command Inspector ── */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr' : '3fr 2fr', gap: 16, marginBottom: 16 }}>
         {/* Left: Interactive Isometric 2.5D Canvas */}
-        <Card style={{ marginBottom: 0, padding: 10, background: '#040a14', border: `2px solid ${C.border}` }}>
+        <Card style={{ marginBottom: 0, padding: 10, background: 'var(--secondary)', border: `1px solid ${C.border}` }}>
           <canvas
             ref={canvasRef}
             onClick={handleCanvasClick}
@@ -17457,19 +17497,19 @@ function AiOfficeHqTab({
         {/* Right: Selected AI Employee Inspector + Roster Quick-Dispatch */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {/* Inspector Card */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `2px solid ${selectedAgent.color}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: '1px solid var(--border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <div style={{
-                  width: 44, height: 44, borderRadius: 10, background: '#050b16',
-                  border: `2px solid ${selectedAgent.color}`, display: 'flex', alignItems: 'center',
+                  width: 44, height: 44, borderRadius: 10, background: 'var(--secondary)',
+                  border: '1px solid var(--border)', display: 'flex', alignItems: 'center',
                   justifyContent: 'center', fontSize: 24
                 }}>
                   {selectedAgent.face}
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 18, fontWeight: 900, color: '#ffffff' }}>{selectedAgent.name}</span>
+                    <span style={{ fontSize: 18, fontWeight: 900, color: C.text }}>{selectedAgent.name}</span>
                     <span style={{
                       fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 8,
                       background: `${selectedAgent.color}22`, color: selectedAgent.color, border: `1px solid ${selectedAgent.color}`
@@ -17486,8 +17526,8 @@ function AiOfficeHqTab({
                   type="button"
                   onClick={() => handleOpenCustomizer(selectedAgent)}
                   style={{
-                    padding: '6px 10px', borderRadius: 7, border: `1px solid ${C.amber}`,
-                    background: '#050b16', color: C.amber, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                    padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border)',
+                    background: 'var(--secondary)', color: C.amber, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                   }}
                   title="Customize Name, Face Avatar & Color"
                 >
@@ -17498,8 +17538,8 @@ function AiOfficeHqTab({
                     type="button"
                     onClick={() => setTab(selectedAgent.targetTab)}
                     style={{
-                      padding: '6px 10px', borderRadius: 7, border: `1px solid ${selectedAgent.color}`,
-                      background: '#050b16', color: selectedAgent.color, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                      padding: '6px 10px', borderRadius: 7, border: '1px solid var(--border)',
+                      background: 'var(--secondary)', color: selectedAgent.color, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                     }}
                   >
                     ↗ Open {selectedAgent.targetTab}
@@ -17527,7 +17567,7 @@ function AiOfficeHqTab({
                     padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer',
                     fontSize: 11, fontWeight: 800, whiteSpace: 'nowrap',
                     background: inspectorTab === tb.id ? selectedAgent.color : 'transparent',
-                    color: inspectorTab === tb.id ? '#050b16' : C.muted
+                    color: inspectorTab === tb.id ? '#ffffff' : C.muted
                   }}
                 >
                   {tb.label}
@@ -17538,7 +17578,7 @@ function AiOfficeHqTab({
             {/* Tab 1: Task & Status */}
             {inspectorTab === 'task' && (
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ padding: 10, borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`, fontSize: 12 }}>
+                <div style={{ padding: 10, borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`, fontSize: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Current Ongoing Task</span>
                     <span style={{
@@ -17548,13 +17588,13 @@ function AiOfficeHqTab({
                       {selectedAgentStatus.state === 'WORKING' ? '⚡ ACTIVE EXECUTION' : selectedAgentStatus.state === 'WALKING' ? '🚶 EN ROUTE TO DESK' : '☕ RESTING IN LOUNGE'}
                     </span>
                   </div>
-                  <div style={{ color: '#ffffff', fontWeight: 800, marginTop: 4 }}>{selectedAgent.missionLabel}</div>
+                  <div style={{ color: C.text, fontWeight: 800, marginTop: 4 }}>{selectedAgent.missionLabel}</div>
                   <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>
                     Station: {OFFICE_ROOMS.find(r => r.id === selectedAgent.roomId)?.name || 'HQ'} (Desk: x={selectedAgent.deskPos.x}, y={selectedAgent.deskPos.y})
                   </div>
                 </div>
 
-                <div style={{ padding: 10, borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}`, fontSize: 12 }}>
+                <div style={{ padding: 10, borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}`, fontSize: 12 }}>
                   <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>Latest Real Finding</div>
                   <div style={{ color: C.green, fontWeight: 700, marginTop: 4, lineHeight: 1.4 }}>{selectedAgentStatus.lastSummary}</div>
                   {selectedAgentStatus.lastRunAt && (
@@ -17570,7 +17610,7 @@ function AiOfficeHqTab({
                     onClick={() => dispatchAgent(selectedAgent.id)}
                     style={{
                       flex: 1, padding: '9px 14px', borderRadius: 8, border: 'none',
-                      background: selectedAgent.color, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                      background: selectedAgent.color, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                     }}
                   >
                     ▶ Dispatch {selectedAgent.name} to Desk Now
@@ -17599,7 +17639,7 @@ function AiOfficeHqTab({
                     }}
                     style={{
                       padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                      background: '#050b16', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                      background: 'var(--secondary)', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
                     }}
                   >
                     ☕ Send to Lounge
@@ -17613,7 +17653,7 @@ function AiOfficeHqTab({
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{
                   maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8,
-                  padding: 8, background: '#050b16', borderRadius: 8, border: `1px solid ${C.border}`
+                  padding: 8, background: 'var(--secondary)', borderRadius: 8, border: `1px solid ${C.border}`
                 }}>
                   {agentConversations.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: 18, color: C.muted, fontSize: 12 }}>
@@ -17627,7 +17667,7 @@ function AiOfficeHqTab({
                           key={msg.id}
                           style={{
                             padding: '8px 10px', borderRadius: 8,
-                            background: isMe ? '#0c1b30' : '#081121',
+                            background: isMe ? 'var(--secondary)' : 'var(--card)',
                             border: `1px solid ${isMe ? selectedAgent.color : C.border}`,
                             fontSize: 12
                           }}
@@ -17644,7 +17684,7 @@ function AiOfficeHqTab({
                               {msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString() : ''}
                             </span>
                           </div>
-                          <div style={{ color: '#ffffff', lineHeight: 1.35 }}>{msg.text}</div>
+                          <div style={{ color: C.text, lineHeight: 1.35 }}>{msg.text}</div>
                         </div>
                       );
                     })
@@ -17660,7 +17700,7 @@ function AiOfficeHqTab({
                     placeholder={`Send instruction or prompt to ${selectedAgent.name}…`}
                     style={{
                       flex: 1, padding: '8px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                      background: '#050b16', color: '#ffffff', fontSize: 12, outline: 'none'
+                      background: 'var(--secondary)', color: C.text, fontSize: 12, outline: 'none'
                     }}
                   />
                   <button
@@ -17668,7 +17708,7 @@ function AiOfficeHqTab({
                     onClick={handleUserSendMessage}
                     style={{
                       padding: '8px 14px', borderRadius: 8, border: 'none',
-                      background: selectedAgent.color, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                      background: selectedAgent.color, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                     }}
                   >
                     Send
@@ -17680,20 +17720,20 @@ function AiOfficeHqTab({
             {/* Tab 3: Collaboration (Who are they talking to?) */}
             {inspectorTab === 'collab' && (
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ padding: 12, borderRadius: 8, background: '#050b16', border: `1.5px solid ${partnerAgent.color}` }}>
+                <div style={{ padding: 12, borderRadius: 8, background: 'var(--secondary)', border: '1px solid var(--border)' }}>
                   <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>
                     Active Collaborator Partner
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
                     <div style={{
-                      width: 40, height: 40, borderRadius: 8, background: '#081121',
-                      border: `1.5px solid ${partnerAgent.color}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22
+                      width: 40, height: 40, borderRadius: 8, background: 'var(--card)',
+                      border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22
                     }}>
                       {partnerAgent.face}
                     </div>
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span style={{ fontSize: 14, fontWeight: 900, color: '#ffffff' }}>{partnerAgent.name}</span>
+                        <span style={{ fontSize: 14, fontWeight: 900, color: C.text }}>{partnerAgent.name}</span>
                         <span style={{
                           fontSize: 9, fontWeight: 900, padding: '1px 6px', borderRadius: 6,
                           background: `${partnerAgent.color}22`, color: partnerAgent.color, border: `1px solid ${partnerAgent.color}`
@@ -17705,7 +17745,7 @@ function AiOfficeHqTab({
                     </div>
                   </div>
 
-                  <div style={{ marginTop: 10, padding: 8, borderRadius: 6, background: '#081121', border: `1px solid ${C.border}`, fontSize: 11, color: '#ffffff', lineHeight: 1.4 }}>
+                  <div style={{ marginTop: 10, padding: 8, borderRadius: 6, background: 'var(--card)', border: `1px solid ${C.border}`, fontSize: 11, color: C.text, lineHeight: 1.4 }}>
                     <span style={{ fontWeight: 800, color: C.amber }}>🤝 Collaboration Context: </span>
                     {collab.reason}
                   </div>
@@ -17721,8 +17761,8 @@ function AiOfficeHqTab({
                         setSelectedRoomId(partnerAgent.roomId);
                       }}
                       style={{
-                        padding: '5px 10px', borderRadius: 6, border: `1px solid ${partnerAgent.color}`,
-                        background: '#050b16', color: partnerAgent.color, fontSize: 11, fontWeight: 800, cursor: 'pointer'
+                        padding: '5px 10px', borderRadius: 6, border: '1px solid var(--border)',
+                        background: 'var(--secondary)', color: partnerAgent.color, fontSize: 11, fontWeight: 800, cursor: 'pointer'
                       }}
                     >
                       👉 Switch to {partnerAgent.name}
@@ -17735,7 +17775,7 @@ function AiOfficeHqTab({
             {/* Tab 4: Plan & Roadmap */}
             {inspectorTab === 'plan' && (
               <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ padding: 10, borderRadius: 8, background: '#050b16', border: `1px solid ${C.border}` }}>
+                <div style={{ padding: 10, borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${C.border}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <span style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>
                       Autonomous Execution Plan (4 Steps)
@@ -17751,20 +17791,20 @@ function AiOfficeHqTab({
                         key={st.step}
                         style={{
                           padding: '8px 10px', borderRadius: 6,
-                          background: st.done ? '#081c14' : st.active ? '#1c1508' : '#081121',
-                          border: `1px solid ${st.done ? C.green : st.active ? C.amber : C.border}`,
+                          background: st.done ? 'var(--secondary)' : st.active ? 'var(--secondary)' : 'var(--card)',
+                          border: '1px solid var(--border)',
                           fontSize: 12
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: 800, color: '#ffffff' }}>
+                          <span style={{ fontWeight: 800, color: C.text }}>
                             Step {st.step}: {st.title}
                           </span>
                           <span style={{
                             fontSize: 9, fontWeight: 900, padding: '2px 6px', borderRadius: 6,
-                            background: st.done ? `${C.green}22` : st.active ? `${C.amber}22` : '#050b16',
+                            background: st.done ? `${C.green}22` : st.active ? `${C.amber}22` : 'var(--secondary)',
                             color: st.done ? C.green : st.active ? C.amber : C.muted,
-                            border: `1px solid ${st.done ? C.green : st.active ? C.amber : C.border}`
+                            border: '1px solid var(--border)'
                           }}>
                             {st.done ? '✓ COMPLETED' : st.active ? '⚡ IN-PROGRESS' : '⏳ SCHEDULED'}
                           </span>
@@ -17779,7 +17819,7 @@ function AiOfficeHqTab({
           </Card>
 
           {/* Roster Quick Switcher */}
-          <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+          <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
             <SecTitle>👥 AI Employee Roster ({activeRoster.length} Agents)</SecTitle>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               {activeRoster.map(ag => {
@@ -17796,12 +17836,12 @@ function AiOfficeHqTab({
                     }}
                     style={{
                       padding: '8px 10px', borderRadius: 8, textAlign: 'left', cursor: 'pointer',
-                      background: isSel ? '#112238' : '#050b16',
-                      border: `1.5px solid ${isSel ? ag.color : C.border}`
+                      background: isSel ? 'var(--secondary)' : 'var(--secondary)',
+                      border: `1px solid ${isSel ? ag.color : C.border}`
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 12, fontWeight: 900, color: '#ffffff', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ fontSize: 12, fontWeight: 900, color: C.text, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <span>{ag.face}</span>
                         <span>{ag.name}</span>
                       </span>
@@ -17828,12 +17868,12 @@ function AiOfficeHqTab({
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16
         }}>
           <div style={{
-            background: '#081121', border: `2px solid ${editForm.color || C.amber}`,
+            background: 'var(--card)', border: `1px solid ${editForm.color || C.amber}`,
             borderRadius: 12, padding: 20, maxWidth: 480, width: '100%',
             boxShadow: '0 20px 40px rgba(0,0,0,0.8)'
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <div style={{ fontSize: 18, fontWeight: 900, color: '#ffffff', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ fontSize: 18, fontWeight: 900, color: C.text, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>✏️</span>
                 <span>Customize AI Employee</span>
               </div>
@@ -17850,17 +17890,17 @@ function AiOfficeHqTab({
 
             {/* Live Preview Box */}
             <div style={{
-              padding: 12, borderRadius: 8, background: '#050b16', border: `2px solid ${editForm.color}`,
+              padding: 12, borderRadius: 8, background: 'var(--secondary)', border: `1px solid ${editForm.color}`,
               display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16
             }}>
               <div style={{
-                width: 50, height: 50, borderRadius: 10, background: '#081121',
-                border: `2px solid ${editForm.color}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28
+                width: 50, height: 50, borderRadius: 10, background: 'var(--card)',
+                border: `1px solid ${editForm.color}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28
               }}>
                 {editForm.face || '🤖'}
               </div>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 900, color: '#ffffff' }}>
+                <div style={{ fontSize: 16, fontWeight: 900, color: C.text }}>
                   {editForm.name || 'Agent Name'}
                 </div>
                 <div style={{ fontSize: 12, color: editForm.color, fontWeight: 700 }}>
@@ -17880,7 +17920,7 @@ function AiOfficeHqTab({
                 onChange={(e) => setEditForm(prev => ({ ...prev, name: e.target.value }))}
                 style={{
                   width: '100%', padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: '#050b16', color: '#ffffff', fontSize: 13, outline: 'none'
+                  background: 'var(--secondary)', color: C.text, fontSize: 13, outline: 'none'
                 }}
               />
             </div>
@@ -17898,8 +17938,8 @@ function AiOfficeHqTab({
                     onClick={() => setEditForm(prev => ({ ...prev, face: em }))}
                     style={{
                       width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontSize: 16,
-                      background: editForm.face === em ? editForm.color : '#050b16',
-                      border: `1.5px solid ${editForm.face === em ? '#ffffff' : C.border}`,
+                      background: editForm.face === em ? editForm.color : 'var(--secondary)',
+                      border: `1px solid ${editForm.face === em ? 'var(--primary)' : C.border}`,
                       display: 'flex', alignItems: 'center', justifyContent: 'center'
                     }}
                   >
@@ -17914,7 +17954,7 @@ function AiOfficeHqTab({
                 placeholder="Or type custom emoji / icon…"
                 style={{
                   width: '100%', padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: '#050b16', color: '#ffffff', fontSize: 12, outline: 'none'
+                  background: 'var(--secondary)', color: C.text, fontSize: 12, outline: 'none'
                 }}
               />
             </div>
@@ -17946,7 +17986,7 @@ function AiOfficeHqTab({
                 placeholder="#HEX Color"
                 style={{
                   width: '100%', padding: '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: '#050b16', color: '#ffffff', fontSize: 12, outline: 'none'
+                  background: 'var(--secondary)', color: C.text, fontSize: 12, outline: 'none'
                 }}
               />
             </div>
@@ -17962,7 +18002,7 @@ function AiOfficeHqTab({
                 onChange={(e) => setEditForm(prev => ({ ...prev, role: e.target.value }))}
                 style={{
                   width: '100%', padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: '#050b16', color: '#ffffff', fontSize: 13, outline: 'none'
+                  background: 'var(--secondary)', color: C.text, fontSize: 13, outline: 'none'
                 }}
               />
             </div>
@@ -17974,7 +18014,7 @@ function AiOfficeHqTab({
                 onClick={handleResetCustomizer}
                 style={{
                   padding: '9px 14px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  background: '#050b16', color: C.muted, fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                  background: 'var(--secondary)', color: C.muted, fontSize: 12, fontWeight: 800, cursor: 'pointer'
                 }}
               >
                 ↺ Reset Default
@@ -17985,7 +18025,7 @@ function AiOfficeHqTab({
                   onClick={() => setEditingAgentId(null)}
                   style={{
                     padding: '9px 14px', borderRadius: 8, border: `1px solid ${C.border}`,
-                    background: '#050b16', color: '#ffffff', fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                    background: 'var(--secondary)', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
                   }}
                 >
                   Cancel
@@ -17995,7 +18035,7 @@ function AiOfficeHqTab({
                   onClick={handleSaveCustomizer}
                   style={{
                     padding: '9px 16px', borderRadius: 8, border: 'none',
-                    background: editForm.color || C.green, color: '#050b16', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                    background: editForm.color || C.green, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
                   }}
                 >
                   💾 Save Profile
@@ -18007,7 +18047,7 @@ function AiOfficeHqTab({
       )}
 
       {/* ── Live Autonomous Operations Activity Feed ── */}
-      <Card style={{ marginBottom: 0, background: '#081121', border: `1.5px solid ${C.border}` }}>
+      <Card style={{ marginBottom: 0, background: 'var(--card)', border: `1px solid ${C.border}` }}>
         <SecTitle>📡 Live AI Employee Telemetry & Automation Feed ({aiOfficeLogs.length})</SecTitle>
         {aiOfficeLogs.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', color: C.muted, fontSize: 12 }}>
@@ -18019,14 +18059,14 @@ function AiOfficeHqTab({
               <div
                 key={log.id}
                 style={{
-                  padding: '9px 12px', borderRadius: 8, background: '#050b16',
+                  padding: '9px 12px', borderRadius: 8, background: 'var(--secondary)',
                   border: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap'
                 }}
               >
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 900, color: C.amber }}>{log.agentName}</span>{' '}
                   <span style={{ fontSize: 10, color: C.teal, fontWeight: 700 }}>[{log.roomName}]</span>{' '}
-                  <span style={{ fontSize: 12, color: '#ffffff' }}>{log.summary}</span>
+                  <span style={{ fontSize: 12, color: C.text }}>{log.summary}</span>
                 </div>
                 <span style={{ fontSize: 10, color: C.muted, whiteSpace: 'nowrap' }}>
                   {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : ''}
@@ -18059,11 +18099,11 @@ function AiOfficeHqTab({
               maxWidth: 700,
               maxHeight: '88vh',
               overflowY: 'auto',
-              backgroundColor: '#07111f',
-              border: `2px solid ${selectedAgent.color}`,
+              backgroundColor: 'var(--secondary)',
+              border: '1px solid var(--border)',
               borderRadius: 14,
               padding: 22,
-              color: '#ffffff'
+              color: C.text
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
@@ -18072,7 +18112,7 @@ function AiOfficeHqTab({
                   <span style={{ fontSize: 22, fontWeight: 900 }}>{selectedAgent.face || '🤖'} {selectedAgent.name}</span>
                   <span style={{
                     fontSize: 11, fontWeight: 900, padding: '3px 10px', borderRadius: 8,
-                    backgroundColor: '#050b16', color: selectedAgent.color, border: `1px solid ${selectedAgent.color}`
+                    backgroundColor: 'var(--secondary)', color: selectedAgent.color, border: `1px solid ${selectedAgent.color}`
                   }}>
                     {selectedAgentStatus.state || 'IDLE'}
                   </span>
@@ -18084,15 +18124,15 @@ function AiOfficeHqTab({
                 onClick={() => setEmployeeModalOpen(false)}
                 style={{
                   minHeight: 44, padding: '8px 14px', borderRadius: 8, border: `1px solid ${C.border}`,
-                  backgroundColor: '#0f1a2a', color: '#ffffff', fontWeight: 800, cursor: 'pointer'
+                  backgroundColor: 'var(--card)', color: C.text, fontWeight: 800, cursor: 'pointer'
                 }}
               >
                 ✕ Close
               </button>
             </div>
 
-            <div style={{ backgroundColor: '#0f1a2a', border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, marginBottom: 12 }}>
-              <div style={{ fontSize: 11, fontWeight: 800, color: '#38bdf8', textTransform: 'uppercase' }}>
+            <div style={{ backgroundColor: 'var(--card)', border: `1px solid ${C.border}`, borderRadius: 10, padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: C.blue, textTransform: 'uppercase' }}>
                 📍 Room & App Area They Are Working On
               </div>
               <div style={{ fontSize: 15, fontWeight: 900, marginTop: 4 }}>
@@ -18103,15 +18143,15 @@ function AiOfficeHqTab({
               )}
             </div>
 
-            <div style={{ backgroundColor: '#0d2347', border: `1px solid ${C.blue}`, borderRadius: 10, padding: 14, marginBottom: 12 }}>
+            <div style={{ backgroundColor: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: 14, marginBottom: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 800, color: C.amber, textTransform: 'uppercase' }}>
                 💬 What {selectedAgent.name} Is Talking About Right Now
               </div>
-              <div style={{ fontSize: 14, color: '#ffffff', fontWeight: 700, marginTop: 6, lineHeight: 1.5 }}>
+              <div style={{ fontSize: 14, color: C.text, fontWeight: 700, marginTop: 6, lineHeight: 1.5 }}>
                 "{selectedBriefing.talkingAbout}"
               </div>
               <div style={{ fontSize: 12, color: C.muted, marginTop: 6 }}>
-                Assigned Task: <strong style={{ color: '#ffffff' }}>{selectedAgent.missionLabel}</strong>
+                Assigned Task: <strong style={{ color: C.text }}>{selectedAgent.missionLabel}</strong>
               </div>
             </div>
 
@@ -18121,14 +18161,14 @@ function AiOfficeHqTab({
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {selectedBriefing.taskItems.map((item, idx) => (
-                  <div key={idx} style={{ backgroundColor: '#050b16', border: `1px solid ${C.border}`, borderRadius: 8, padding: 11 }}>
+                  <div key={idx} style={{ backgroundColor: 'var(--secondary)', border: `1px solid ${C.border}`, borderRadius: 8, padding: 11 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 13, fontWeight: 800, color: '#ffffff' }}>{item.label}</span>
-                      <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 6, backgroundColor: '#0f1a2a', color: item.tone || C.teal, border: `1px solid ${item.tone || C.teal}` }}>
+                      <span style={{ fontSize: 13, fontWeight: 800, color: C.text }}>{item.label}</span>
+                      <span style={{ fontSize: 10, fontWeight: 900, padding: '2px 8px', borderRadius: 6, backgroundColor: 'var(--card)', color: item.tone || C.teal, border: `1px solid ${item.tone || C.teal}` }}>
                         {item.badge}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12, color: '#cbd5e1', marginTop: 4, lineHeight: 1.4 }}>{item.detail}</div>
+                    <div style={{ fontSize: 12, color: C.muted, marginTop: 4, lineHeight: 1.4 }}>{item.detail}</div>
                   </div>
                 ))}
               </div>
@@ -18142,8 +18182,8 @@ function AiOfficeHqTab({
                   handleDispatchAgent(selectedAgent.id);
                 }}
                 style={{
-                  minHeight: 44, padding: '10px 18px', borderRadius: 8, border: `1px solid ${selectedAgent.color}`,
-                  backgroundColor: selectedAgent.color, color: '#050b16', fontSize: 13, fontWeight: 900, cursor: 'pointer'
+                  minHeight: 44, padding: '10px 18px', borderRadius: 8, border: '1px solid var(--border)',
+                  backgroundColor: selectedAgent.color, color: '#ffffff', fontSize: 13, fontWeight: 900, cursor: 'pointer'
                 }}
               >
                 ▶ Dispatch {selectedAgent.name} to Desk Now
@@ -18157,7 +18197,7 @@ function AiOfficeHqTab({
                   }}
                   style={{
                     minHeight: 44, padding: '10px 18px', borderRadius: 8, border: `1px solid ${C.border}`,
-                    backgroundColor: '#0f1a2a', color: '#ffffff', fontSize: 13, fontWeight: 800, cursor: 'pointer'
+                    backgroundColor: 'var(--card)', color: C.text, fontSize: 13, fontWeight: 800, cursor: 'pointer'
                   }}
                 >
                   ↗ Open {selectedAgent.targetTab} Module
@@ -18995,6 +19035,10 @@ export default function App() {
         setTab={setTab}
         navTabs={NAV_TABS}
         navGroups={navGroups}
+        navConfig={budgetData?.navConfig}
+        onSaveNavConfig={(nextNavConfig) =>
+          setBudgetData((prev) => ({ ...(prev || {}), navConfig: nextNavConfig }))
+        }
         tabTitle={TLBL[tab] || 'Dashboard'}
         isSupabaseConfigured={isSupabaseConfigured}
         loaded={loaded}
@@ -19058,7 +19102,7 @@ export default function App() {
           return (
             <>
               {tab === 'dashboard' && <DashboardView budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} fakeMode={fakeMode} setTab={setTab} />}
-              {tab === 'account-dashboard' && <AccountDashboardTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} balanceHistory={balanceHistory} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} session={session} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
+              {tab === 'account-dashboard' && <AccountDashboardView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
               {tab === 'history' && <HistoryTab budgetData={budgetData} sm={sm} />}
               {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
@@ -19342,7 +19386,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
           <div style={{
             padding: '10px 12px', borderRadius: 6, fontSize: 12, marginBottom: 16,
             background: msg.type === 'error' ? 'rgba(255, 81, 79, 0.15)' : 'rgba(63, 185, 80, 0.15)',
-            border: `1px solid ${msg.type === 'error' ? C.red : C.green}`,
+            border: '1px solid var(--border)',
             color: msg.type === 'error' ? C.red : C.green
           }}>
             {msg.text}
@@ -19351,7 +19395,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
 
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* Avatar Photo Picker Section */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 14px', background: `${C.panel}66`, borderRadius: 10, border: `1px solid ${C.border}44` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '12px 14px', background: `var(--secondary)`, borderRadius: 10, border: `1px solid var(--border)` }}>
             <div
               onClick={() => fileInputRef.current?.click()}
               style={{
@@ -19359,7 +19403,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
                 background: previewUrl ? `url(${previewUrl}) center/cover no-repeat` : `linear-gradient(135deg, ${C.amber}, ${C.orange})`,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 color: '#08111f', fontWeight: 900, fontSize: 22,
-                cursor: 'pointer', border: `2px solid ${C.purple}`, boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+                cursor: 'pointer', border: `1px solid ${C.purple}`, boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
                 flexShrink: 0, position: 'relative'
               }}
               title="Click to change profile picture"
@@ -19381,7 +19425,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   style={{
-                    padding: '6px 12px', borderRadius: 6, border: `1px solid ${C.purple}`,
+                    padding: '6px 12px', borderRadius: 6, border: '1px solid var(--border)',
                     background: `${C.purple}22`, color: C.text, fontSize: 11, fontWeight: 700,
                     cursor: 'pointer'
                   }}
@@ -19421,7 +19465,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
             <Inp type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@example.com" />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 10, paddingTop: 12, borderTop: `1px solid ${C.border}55` }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 10, paddingTop: 12, borderTop: `1px solid var(--border)` }}>
             {onLogout ? (
               <button
                 type="button"
@@ -19433,7 +19477,7 @@ function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
                   borderRadius: 7,
                   border: '1px solid rgba(248, 81, 73, 0.45)',
                   background: 'rgba(248, 81, 73, 0.14)',
-                  color: '#ff7b72',
+                  color: C.red,
                   cursor: loggingOut ? 'wait' : 'pointer',
                   fontSize: 12,
                   fontWeight: 700,
@@ -19574,7 +19618,7 @@ function LiveSupabaseAnalytics({ sm, users = [] }) {
   }, []);
 
   return (
-    <Card style={{ marginBottom: 16, background: `linear-gradient(135deg, ${C.card}, #0f172a)` }}>
+    <Card style={{ marginBottom: 16, background: 'var(--card)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
         <div>
           <SecTitle style={{ margin: 0 }}>⚡ Supabase Live Realtime Database Telemetry & Analytics</SecTitle>
@@ -19584,7 +19628,7 @@ function LiveSupabaseAnalytics({ sm, users = [] }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 20, background: isConnected ? `${C.green}22` : `${C.amber}22`, border: `1px solid ${isConnected ? C.green : C.amber}` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 10px', borderRadius: 20, background: isConnected ? `${C.green}22` : `${C.amber}22`, border: '1px solid var(--border)' }}>
             <div style={{ width: 8, height: 8, borderRadius: '50%', background: isConnected ? C.green : C.amber }} />
             <span style={{ fontSize: 11, fontWeight: 700, color: isConnected ? C.green : C.amber }}>
               {isConnected ? '🟢 Realtime Subscribed' : '🟡 Polling Active'}
@@ -19599,25 +19643,25 @@ function LiveSupabaseAnalytics({ sm, users = [] }) {
 
       {/* 4 Metric Summary Boxes */}
       <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginBottom: 14 }}>
-        <div style={{ padding: '12px 14px', borderRadius: 8, background: `${C.panel}aa`, border: `1px solid ${C.border}` }}>
+        <div style={{ padding: '12px 14px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Total Synced Users</div>
           <div style={{ fontSize: 20, fontWeight: 900, color: C.blue, marginTop: 2 }}>{globalStats.totalProfiles} Profiles</div>
           <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>{users.length} registered in Auth</div>
         </div>
 
-        <div style={{ padding: '12px 14px', borderRadius: 8, background: `${C.panel}aa`, border: `1px solid ${C.border}` }}>
+        <div style={{ padding: '12px 14px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Global Synced Balance</div>
           <div style={{ fontSize: 20, fontWeight: 900, color: C.green, marginTop: 2 }}>{peso(globalStats.totalFinancialVolume)}</div>
           <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>{globalStats.totalAccounts} total bank/card accounts</div>
         </div>
 
-        <div style={{ padding: '12px 14px', borderRadius: 8, background: `${C.panel}aa`, border: `1px solid ${C.border}` }}>
+        <div style={{ padding: '12px 14px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Realtime DB Mutations</div>
           <div style={{ fontSize: 20, fontWeight: 900, color: C.purple, marginTop: 2 }}>{mutationCount} Events</div>
           <div style={{ fontSize: 10, color: C.purple, marginTop: 2 }}>Avg Payload: {globalStats.avgProfileKb} kB/user</div>
         </div>
 
-        <div style={{ padding: '12px 14px', borderRadius: 8, background: `${C.panel}aa`, border: `1px solid ${C.border}` }}>
+        <div style={{ padding: '12px 14px', borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 700 }}>Supabase API Latency</div>
           <div style={{ fontSize: 20, fontWeight: 900, color: latency < 150 ? C.green : C.amber, marginTop: 2 }}>{latency ? `${latency} ms` : '—'}</div>
           <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>PostgreSQL Direct Connection</div>
@@ -19631,7 +19675,7 @@ function LiveSupabaseAnalytics({ sm, users = [] }) {
           <span style={{ fontSize: 10, color: C.muted }}>Showing last 20 realtime events</span>
         </div>
 
-        <div style={{ background: `${C.bg}bb`, borderRadius: 8, padding: 10, border: `1px solid ${C.border}`, maxHeight: 180, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'monospace' }}>
+        <div style={{ background: `var(--secondary)`, borderRadius: 8, padding: 10, border: `1px solid ${C.border}`, maxHeight: 180, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'monospace' }}>
           {events.length === 0 ? (
             <div style={{ textAlign: 'center', color: C.muted, fontSize: 11, padding: '16px 0' }}>
               ⚡ Listening for live PostgreSQL table mutations across Supabase... (Perform an account update or edit to see live events)
@@ -20084,13 +20128,13 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
 
       {/* Warning if service role key is missing */}
       {!adminConfigured && !loading && (
-        <div style={{ background: "rgba(242, 167, 27, 0.1)", border: `1px solid ${C.amber}44`, borderRadius: 8, padding: 16, marginBottom: 14, color: C.amber, fontSize: 13, lineHeight: 1.5 }}>
+        <div style={{ background: "rgba(242, 167, 27, 0.1)", border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 14, color: C.amber, fontSize: 13, lineHeight: 1.5 }}>
           <strong>🛡️ Supabase Service Role Key Required:</strong>
           <div style={{ marginTop: 6 }}>
             To enable user management, you must configure the backend with your Supabase Service Role Key.
             Add the following line to your local <code>.env</code> file and restart the server:
           </div>
-          <pre style={{ background: "#08111f", padding: 8, borderRadius: 4, marginTop: 8, color: C.text, fontSize: 12 }}>
+          <pre style={{ background: "var(--card)", padding: 8, borderRadius: 4, marginTop: 8, color: C.text, fontSize: 12 }}>
             SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
           </pre>
         </div>
@@ -20098,12 +20142,12 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
 
       {/* Messages */}
       {error && (
-        <div style={{ background: "rgba(255, 81, 79, 0.1)", border: `1px solid ${C.red}44`, borderRadius: 8, padding: 12, marginBottom: 14, color: C.red, fontSize: 13 }}>
+        <div style={{ background: "rgba(255, 81, 79, 0.1)", border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 14, color: C.red, fontSize: 13 }}>
           <strong>Error:</strong> {error}
         </div>
       )}
       {actionSuccess && (
-        <div style={{ background: "rgba(36, 209, 126, 0.1)", border: `1px solid ${C.green}44`, borderRadius: 8, padding: 12, marginBottom: 14, color: C.green, fontSize: 13 }}>
+        <div style={{ background: "rgba(36, 209, 126, 0.1)", border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 14, color: C.green, fontSize: 13 }}>
           <strong>Success:</strong> {actionSuccess}
         </div>
       )}
@@ -20146,7 +20190,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
-                <tr style={{ background: "#08111f", borderBottom: `1px solid ${C.border}` }}>
+                <tr style={{ background: "var(--card)", borderBottom: `1px solid ${C.border}` }}>
                   <th style={{ padding: "10px 8px", textAlign: "left", color: C.muted }}>User Info</th>
                   <th style={{ padding: "10px 8px", textAlign: "left", color: C.muted }}>Role</th>
                   <th style={{ padding: "10px 8px", textAlign: "center", color: C.muted }}>Status</th>
@@ -20162,7 +20206,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                   const userPic = user.user_metadata?.avatar_url || user.avatarUrl;
                   const isUserActive = user.isActive !== false;
                   return (
-                    <tr key={user.id} style={{ borderBottom: `1px solid ${C.border}22`, transition: "background 0.2s" }}>
+                    <tr key={user.id} style={{ borderBottom: `1px solid var(--border)`, transition: "background 0.2s" }}>
                       <td style={{ padding: "10px 8px" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                           <div style={{
@@ -20217,7 +20261,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                           style={{
                             padding: '3px 9px',
                             borderRadius: 12,
-                            border: `1px solid ${isUserActive ? C.green : C.red}`,
+                            border: '1px solid var(--border)',
                             background: `${isUserActive ? C.green : C.red}22`,
                             color: isUserActive ? C.green : C.red,
                             fontSize: 11,
@@ -20250,7 +20294,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                               setEditPassword("");
                               setShowEditModal(true);
                             }}
-                            style={{ padding: "4px 8px", fontSize: 11, border: `1px solid ${C.purple}44`, color: C.purple }}
+                            style={{ padding: "4px 8px", fontSize: 11, border: '1px solid var(--border)', color: C.purple }}
                             disabled={actionLoading}
                           >
                             Edit
@@ -20262,7 +20306,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                               setTargetUser(user);
                               setShowPwdModal(true);
                             }}
-                            style={{ padding: "4px 8px", fontSize: 11, border: `1px solid ${C.blue}44`, color: C.blue }}
+                            style={{ padding: "4px 8px", fontSize: 11, border: '1px solid var(--border)', color: C.blue }}
                             disabled={actionLoading}
                           >
                             Reset Pwd
@@ -20271,7 +20315,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                             onClick={() => handleDelete(user)}
                             style={{
                               background: "none",
-                              border: `1px solid ${C.red}33`,
+                              border: '1px solid var(--border)',
                               borderRadius: 6,
                               cursor: "pointer",
                               color: C.red,
@@ -20548,7 +20592,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
             return (
               <div key={m.id} style={{
                 padding: 10, borderRadius: 8, border: `1px solid ${C.border}`,
-                background: `${C.panel}88`, display: "flex", flexDirection: "column",
+                background: `var(--secondary)`, display: "flex", flexDirection: "column",
                 justifyContent: "space-between", gap: 8
               }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
@@ -20559,7 +20603,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                   <span style={{
                     fontSize: 9, fontWeight: 800, textTransform: "uppercase",
                     padding: "2px 5px", borderRadius: 4,
-                    background: isWorking ? `${C.green}22` : isFailed ? `${C.red}22` : `${C.muted}11`,
+                    background: isWorking ? `${C.green}22` : isFailed ? `${C.red}22` : `var(--secondary)`,
                     color: isWorking ? C.green : isFailed ? C.red : C.muted
                   }}>
                     {isTesting ? "Testing..." : isWorking ? "Working" : isFailed ? "Error" : "Untested"}
@@ -20609,7 +20653,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <thead>
-              <tr style={{ background: "#08111f", borderBottom: `1px solid ${C.border}` }}>
+              <tr style={{ background: "var(--card)", borderBottom: `1px solid ${C.border}` }}>
                 <th style={{ padding: "8px", textAlign: "left", color: C.muted }}>Module</th>
                 <th style={{ padding: "8px", textAlign: "center", color: C.muted }}>Admin</th>
                 <th style={{ padding: "8px", textAlign: "center", color: C.muted }}>User</th>
@@ -20644,7 +20688,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                 { id: "reports", label: "Reports", icon: "📊" },
                 { id: "admin", label: "Admin Panel", icon: "⚙️" }
               ].map(m => (
-                <tr key={m.id} style={{ borderBottom: `1px solid ${C.border}22` }}>
+                <tr key={m.id} style={{ borderBottom: `1px solid var(--border)` }}>
                   <td style={{ padding: "8px", fontWeight: 600 }}>
                     {m.icon} {m.label}
                     {ADMIN_ONLY_MODULES.has(m.id) && (
@@ -20654,9 +20698,9 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                         fontWeight: 800,
                         padding: "2px 6px",
                         borderRadius: 4,
-                        background: "#1c1917",
+                        background: "var(--secondary)",
                         color: C.amber,
-                        border: `1px solid ${C.amber}66`,
+                        border: '1px solid var(--border)',
                         verticalAlign: "middle"
                       }}>
                         ADMIN DEFAULT
@@ -20715,7 +20759,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                   onClick={() => setSelectedLogId(selectedLogId === log.id ? null : log.id)}
                   style={{
                     display: "flex", justifyContent: "space-between", alignItems: "center",
-                    padding: "10px 12px", borderRadius: 8, background: `${C.panel}66`,
+                    padding: "10px 12px", borderRadius: 8, background: `var(--secondary)`,
                     borderLeft: `3px solid ${log.status === "success" ? C.green : C.red}`,
                     cursor: "pointer", border: `1px solid ${selectedLogId === log.id ? C.border : "transparent"}`
                   }}
@@ -20734,7 +20778,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
 
                 {selectedLogId === log.id && (
                   <pre style={{
-                    padding: 10, borderRadius: 8, background: `${C.bg}bb`, border: `1px solid ${C.border}`,
+                    padding: 10, borderRadius: 8, background: `var(--secondary)`, border: `1px solid ${C.border}`,
                     fontFamily: "monospace", fontSize: 11, color: C.muted, overflowX: "auto", margin: 0
                   }}>
                     {JSON.stringify(log.results, null, 2)}

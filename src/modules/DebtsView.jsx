@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { Progress, EmptyState } from '@/components/ui/primitives';
 import { cn, formatPeso } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 const CARD_COLORS = ['var(--chart-5)', 'var(--chart-4)', 'var(--chart-3)', 'var(--chart-2)', 'var(--chart-1)'];
 
@@ -51,6 +53,15 @@ export default function DebtsView({
   });
 
   const instPlans = budgetData?.installmentPlans || [];
+  const debtsPagination = usePaginatedList(debts, {
+    defaultPageSize: 10,
+    resetKey: activeTab,
+  });
+  const instPagination = usePaginatedList(instPlans, {
+    defaultPageSize: 10,
+    resetKey: activeTab,
+  });
+  const activePagination = activeTab === 'cards' ? debtsPagination : instPagination;
 
   const totals = useMemo(() => {
     const owed = debts.reduce((s, d) => s + (Number(d.balance) || 0), 0);
@@ -300,10 +311,17 @@ export default function DebtsView({
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          <TabsTrigger value="cards">Cards &amp; Loans ({debts.length})</TabsTrigger>
-          <TabsTrigger value="installments">Installments ({instPlans.length})</TabsTrigger>
-        </TabsList>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <TabsList>
+            <TabsTrigger value="cards">Cards &amp; Loans ({debts.length})</TabsTrigger>
+            <TabsTrigger value="installments">Installments ({instPlans.length})</TabsTrigger>
+          </TabsList>
+          <PageSizeSelect
+            value={activePagination.pageSize}
+            onChange={activePagination.setPageSize}
+            options={activePagination.pageSizeOptions}
+          />
+        </div>
 
         <TabsContent value="cards">
           {debts.length === 0 ? (
@@ -321,8 +339,9 @@ export default function DebtsView({
               }
             />
           ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {debts.map((card) => {
+              {debtsPagination.visibleItems.map((card) => {
                 const bal = Number(card.balance) || 0;
                 const lim = Number(card.limit) || 0;
                 const util = lim > 0 ? Math.min(100, (bal / lim) * 100) : 0;
@@ -416,6 +435,8 @@ export default function DebtsView({
                 );
               })}
             </div>
+            <DataPagination pagination={debtsPagination} itemLabel="cards" />
+            </>
           )}
         </TabsContent>
 
@@ -435,8 +456,9 @@ export default function DebtsView({
               }
             />
           ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {instPlans.map((plan) => {
+              {instPagination.visibleItems.map((plan) => {
                 const months = Math.max(1, Number(plan.months) || 12);
                 const paid = Number(plan.paidMonths) || 0;
                 const pct = Math.min(100, (paid / months) * 100);
@@ -493,6 +515,8 @@ export default function DebtsView({
                 );
               })}
             </div>
+            <DataPagination pagination={instPagination} itemLabel="installments" />
+            </>
           )}
         </TabsContent>
       </Tabs>

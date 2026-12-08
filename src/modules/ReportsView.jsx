@@ -27,6 +27,8 @@ import {
   getMonthKeys,
   shortKey,
 } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 const CAT_COLORS = {
   Fixed: 'var(--chart-2)',
@@ -67,6 +69,12 @@ export default function ReportsView({
       };
     });
   }, [selectedKeys, budgetData]);
+
+  const reversedRows = useMemo(() => [...rows].reverse(), [rows]);
+  const ledgerPagination = usePaginatedList(reversedRows, {
+    defaultPageSize: 10,
+    resetKey: range,
+  });
 
   const totals = useMemo(() => {
     const income = rows.reduce((s, r) => s + r.income, 0);
@@ -209,9 +217,16 @@ export default function ReportsView({
       />
 
       <Card>
-        <CardHeader className="pb-3">
-          <CardTitle>Monthly Performance Ledger</CardTitle>
-          <CardDescription>Tabular profit-and-loss summary per month</CardDescription>
+        <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0 pb-3">
+          <div>
+            <CardTitle>Monthly Performance Ledger</CardTitle>
+            <CardDescription>Tabular profit-and-loss summary per month</CardDescription>
+          </div>
+          <PageSizeSelect
+            value={ledgerPagination.pageSize}
+            onChange={ledgerPagination.setPageSize}
+            options={ledgerPagination.pageSizeOptions}
+          />
         </CardHeader>
         <CardContent>
           {/* Desktop Table */}
@@ -228,7 +243,7 @@ export default function ReportsView({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {[...rows].reverse().map((r) => (
+                {ledgerPagination.visibleItems.map((r) => (
                   <TableRow key={r.key}>
                     <TableCell className="font-medium">{r.fullLabel}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">{formatPeso(r.income, fakeMode)}</TableCell>
@@ -255,7 +270,7 @@ export default function ReportsView({
 
           {/* Mobile Cards */}
           <div className="md:hidden divide-y divide-border">
-            {[...rows].reverse().map((r) => (
+            {ledgerPagination.visibleItems.map((r) => (
               <div key={r.key} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-semibold text-foreground">{r.fullLabel}</span>
@@ -275,6 +290,7 @@ export default function ReportsView({
               </div>
             ))}
           </div>
+          <DataPagination pagination={ledgerPagination} itemLabel="months" />
         </CardContent>
       </Card>
     </div>

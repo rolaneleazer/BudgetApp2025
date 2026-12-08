@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Landmark,
@@ -37,6 +37,8 @@ import {
   UserCog,
   X,
   AlertTriangle,
+  Pin,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { Button } from '@/components/ui/button';
@@ -44,6 +46,13 @@ import { Input, NativeSelect } from '@/components/ui/input';
 import { Dialog, SheetContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
+import NavCustomizerModal, {
+  DEFAULT_DESKTOP_PINS,
+  DEFAULT_MOBILE_PINS,
+  MAX_MOBILE_PINS,
+} from './NavCustomizerModal';
+
+const NAV_CONFIG_STORAGE_KEY = 'budgetapp-nav-config-v1';
 
 const MODULE_ICONS = {
   dashboard: LayoutDashboard,
@@ -73,18 +82,24 @@ const MODULE_ICONS = {
   admin: Settings,
 };
 
-const PRIMARY_MOBILE_TABS = [
-  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
-  { id: 'accounts', label: 'Accounts', icon: Wallet },
-  { id: 'budget', label: 'Budget', icon: CalendarRange },
-  { id: 'transactions', label: 'Activity', icon: ArrowLeftRight },
-];
+function loadLocalNavConfig() {
+  try {
+    const raw = window.localStorage.getItem(NAV_CONFIG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function AppShell({
   tab,
   setTab,
   navTabs = [],
   navGroups = [],
+  navConfig,
+  onSaveNavConfig,
   tabTitle,
   isSupabaseConfigured,
   loaded,
@@ -119,6 +134,106 @@ export default function AppShell({
   });
   const [moreOpen, setMoreOpen] = useState(false);
   const [drawerQuery, setDrawerQuery] = useState('');
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [localNavConfig, setLocalNavConfig] = useState(() => loadLocalNavConfig());
+
+  // Keep localStorage synced when cloud navConfig loads
+  useEffect(() => {
+    if (navConfig && typeof navConfig === 'object' && Object.keys(navConfig).length > 0) {
+      setLocalNavConfig(navConfig);
+      try {
+        window.localStorage.setItem(NAV_CONFIG_STORAGE_KEY, JSON.stringify(navConfig));
+      } catch (_) {}
+    }
+  }, [navConfig]);
+
+  const activeNavConfig = useMemo(() => {
+    if (navConfig && typeof navConfig === 'object' && Object.keys(navConfig).length > 0) {
+      return navConfig;
+    }
+    return localNavConfig || {};
+  }, [navConfig, localNavConfig]);
+
+  const handleSaveNavConfig = (nextConfig) => {
+    setLocalNavConfig(nextConfig);
+    try {
+      window.localStorage.setItem(NAV_CONFIG_STORAGE_KEY, JSON.stringify(nextConfig));
+    } catch (_) {}
+    if (typeof onSaveNavConfig === 'function') {
+      onSaveNavConfig(nextConfig);
+    }
+  };
+
+  // Apply custom order, custom names, and custom section groups to permitted navTabs
+  const customizedNavTabs = useMemo(() => {
+    const customNames = activeNavConfig?.customNames || {};
+    const customGroups = activeNavConfig?.customGroups || {};
+    const savedOrder = Array.isArray(activeNavConfig?.order) ? activeNavConfig.order : [];
+
+    const mapped = navTabs.map((item) => ({
+      ...item,
+      defaultLabel: item.label,
+      label: (customNames[item.id] || '').trim() || item.label,
+      group: customGroups[item.id] || item.group,
+    }));
+
+    if (savedOrder.length === 0) return mapped;
+
+    const orderIndex = new Map();
+    savedOrder.forEach((id, idx) => orderIndex.set(id, idx));
+
+    return [...mapped].sort((a, b) => {
+      const ia = orderIndex.has(a.id) ? orderIndex.get(a.id) : Number.MAX_SAFE_INTEGER;
+      const ib = orderIndex.has(b.id) ? orderIndex.get(b.id) : Number.MAX_SAFE_INTEGER;
+      return ia - ib;
+    });
+  }, [navTabs, activeNavConfig]);
+
+  const customTabMap = useMemo(() => {
+    const map = new Map();
+    customizedNavTabs.forEach((t) => map.set(t.id, t));
+    return map;
+  }, [customizedNavTabs]);
+
+  // Pinned Desktop tabs (shown in Quick Access at top of Desktop sidebar)
+  const desktopPinnedTabs = useMemo(() => {
+    const rawPins = Array.isArray(activeNavConfig?.pinnedDesktop)
+      ? activeNavConfig.pinnedDesktop
+      : DEFAULT_DESKTOP_PINS;
+    return rawPins.map((id) => customTabMap.get(id)).filter(Boolean);
+  }, [activeNavConfig?.pinnedDesktop, customTabMap]);
+
+  // Pinned Mobile bottom tabs (up to 4 slots next to "More")
+  const mobilePinnedTabs = useMemo(() => {
+    const rawPins = Array.isArray(activeNavConfig?.pinnedMobile)
+      ? activeNavConfig.pinnedMobile
+      : DEFAULT_MOBILE_PINS;
+    const resolved = rawPins
+      .map((id) => customTabMap.get(id))
+      .filter(Boolean)
+      .slice(0, MAX_MOBILE_PINS);
+    if (resolved.length > 0) return resolved;
+    return customizedNavTabs.slice(0, MAX_MOBILE_PINS);
+  }, [activeNavConfig?.pinnedMobile, customTabMap, customizedNavTabs]);
+
+  // Ensure all groups that have items are shown (including if user moved a module to a group)
+  const effectiveNavGroups = useMemo(() => {
+    const groupLabels = new Map(navGroups);
+    if (!groupLabels.has('main')) groupLabels.set('main', '');
+    if (!groupLabels.has('manage')) groupLabels.set('manage', 'Manage');
+    if (!groupLabels.has('analytics')) groupLabels.set('analytics', 'Analytics');
+    if (!groupLabels.has('admin')) groupLabels.set('admin', 'Admin & System');
+    const orderedKeys = ['main', 'manage', 'analytics', 'admin'];
+    return orderedKeys
+      .map((key) => [key, groupLabels.get(key) ?? key])
+      .filter(([key]) => customizedNavTabs.some((t) => t.group === key));
+  }, [navGroups, customizedNavTabs]);
+
+  const effectiveTabTitle = useMemo(() => {
+    const customName = (activeNavConfig?.customNames?.[tab] || '').trim();
+    if (customName) return customName;
+    return tabTitle || customTabMap.get(tab)?.label || 'Dashboard';
+  }, [activeNavConfig?.customNames, tab, tabTitle, customTabMap]);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -148,14 +263,19 @@ export default function AppShell({
         ? 'text-emerald-600 dark:text-emerald-400'
         : 'text-rose-600 dark:text-rose-400';
 
-  const primaryIds = new Set(PRIMARY_MOBILE_TABS.map((t) => t.id));
-  const isMoreActive = !primaryIds.has(tab);
+  const mobilePinnedIds = new Set(mobilePinnedTabs.map((t) => t.id));
+  const isMoreActive = !mobilePinnedIds.has(tab);
 
   const filteredDrawerTabs = useMemo(() => {
     const q = drawerQuery.trim().toLowerCase();
-    if (!q) return navTabs;
-    return navTabs.filter((t) => t.label.toLowerCase().includes(q) || t.id.toLowerCase().includes(q));
-  }, [navTabs, drawerQuery]);
+    if (!q) return customizedNavTabs;
+    return customizedNavTabs.filter(
+      (t) =>
+        t.label.toLowerCase().includes(q) ||
+        (t.defaultLabel && t.defaultLabel.toLowerCase().includes(q)) ||
+        t.id.toLowerCase().includes(q)
+    );
+  }, [customizedNavTabs, drawerQuery]);
 
   const handleNavClick = (id) => {
     setTab(id);
@@ -226,8 +346,56 @@ export default function AppShell({
         )}
 
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
-          {navGroups.map(([group, label]) => {
-            const items = navTabs.filter((t) => t.group === group);
+          {/* Desktop Pinned Quick Access Section */}
+          {desktopPinnedTabs.length > 0 && (
+            <div className="space-y-0.5 pb-3 border-b border-border/70">
+              {!sidebarCollapsed && (
+                <div className="flex items-center justify-between px-2.5 pb-1">
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+                    <Pin className="h-3 w-3" />
+                    Pinned
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCustomizerOpen(true)}
+                    className="text-[11px] font-medium text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                    title="Customize navigation order, names & pins"
+                  >
+                    Edit
+                  </button>
+                </div>
+              )}
+              {desktopPinnedTabs.map((item) => {
+                const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={`pin-${item.id}`}
+                    type="button"
+                    onClick={() => handleNavClick(item.id)}
+                    title={sidebarCollapsed ? `${item.label} (Pinned)` : undefined}
+                    className={cn(
+                      'w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-xs font-medium transition-colors duration-150 cursor-pointer',
+                      sidebarCollapsed && 'justify-center px-0',
+                      active
+                        ? 'bg-primary/12 text-primary font-semibold'
+                        : 'text-foreground hover:bg-secondary'
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+                    {!sidebarCollapsed && (
+                      <Pin className="h-3 w-3 shrink-0 text-muted-foreground/60" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* All Module Sections (Custom Order + Custom Names) */}
+          {effectiveNavGroups.map(([group, label]) => {
+            const items = customizedNavTabs.filter((t) => t.group === group);
             if (!items.length) return null;
             return (
               <div key={group} className="space-y-0.5">
@@ -264,6 +432,18 @@ export default function AppShell({
         </nav>
 
         <div className="border-t border-border p-2.5 space-y-2 shrink-0 bg-card">
+          <Button
+            variant="outline"
+            size={sidebarCollapsed ? 'icon' : 'sm'}
+            onClick={() => setCustomizerOpen(true)}
+            title="Customize Navigation (Reorder, Rename & Pin)"
+            aria-label="Customize Navigation"
+            className={cn(!sidebarCollapsed && 'w-full h-9 justify-start gap-2')}
+          >
+            <SlidersHorizontal className="h-4 w-4 shrink-0" />
+            {!sidebarCollapsed && <span>Customize Nav</span>}
+          </Button>
+
           <button
             type="button"
             onClick={onOpenProfile}
@@ -317,7 +497,7 @@ export default function AppShell({
       >
         <div className="flex items-center gap-3 min-w-0">
           <h1 className="text-base font-semibold text-foreground truncate whitespace-nowrap">
-            {tabTitle || 'Dashboard'}
+            {effectiveTabTitle}
           </h1>
           <span className="text-border" aria-hidden="true">/</span>
           <span className={cn('text-xs font-medium whitespace-nowrap shrink-0', syncColor)}>
@@ -395,7 +575,7 @@ export default function AppShell({
             </div>
             <div className="min-w-0">
               <div className="font-display text-sm font-bold leading-tight text-foreground truncate">
-                {tabTitle || 'Dashboard'}
+                {effectiveTabTitle}
               </div>
               <div className={cn('text-[10px] font-medium leading-tight', syncColor)}>{syncLabel}</div>
             </div>
@@ -468,14 +648,17 @@ export default function AppShell({
         </div>
       </main>
 
-      {/* ─── IPHONE 15 / 15 PRO MAX FIXED BOTTOM TAB BAR (60px + Safe Area) ── */}
+      {/* ─── IPHONE 15 / 15 PRO MAX CUSTOMIZABLE BOTTOM TAB BAR (60px + Safe Area) ── */}
       <nav
         aria-label="Primary mobile navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-5 h-[60px] items-center px-1">
-          {PRIMARY_MOBILE_TABS.map((item) => {
-            const Icon = item.icon;
+        <div
+          className="grid h-[60px] items-center px-1"
+          style={{ gridTemplateColumns: `repeat(${mobilePinnedTabs.length + 1}, minmax(0, 1fr))` }}
+        >
+          {mobilePinnedTabs.map((item) => {
+            const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
             const active = tab === item.id;
             return (
               <button
@@ -483,12 +666,17 @@ export default function AppShell({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 className={cn(
-                  'flex flex-col items-center justify-center min-h-[44px] gap-1 rounded-lg transition-colors cursor-pointer',
+                  'flex flex-col items-center justify-center min-h-[44px] gap-1 rounded-lg px-1 transition-colors cursor-pointer min-w-0',
                   active ? 'text-primary' : 'text-muted-foreground'
                 )}
               >
-                <Icon className={cn('h-5 w-5', active && 'stroke-[2.25]')} />
-                <span className={cn('text-[10px] leading-none tracking-tight', active ? 'font-semibold' : 'font-medium')}>
+                <Icon className={cn('h-5 w-5 shrink-0', active && 'stroke-[2.25]')} />
+                <span
+                  className={cn(
+                    'text-[10px] leading-none tracking-tight max-w-full truncate',
+                    active ? 'font-semibold' : 'font-medium'
+                  )}
+                >
                   {item.label}
                 </span>
               </button>
@@ -511,24 +699,39 @@ export default function AppShell({
         </div>
       </nav>
 
-      {/* ─── MOBILE "MORE" BOTTOM DRAWER (ALL 26 MODULES + ADMIN + LOGOUT) ─ */}
+      {/* ─── MOBILE "MORE" BOTTOM DRAWER (ALL MODULES + CUSTOMIZE + LOGOUT) ─ */}
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent side="bottom">
-          <div className="flex items-center justify-between px-5 pt-2 pb-3 border-b border-border shrink-0">
+          <div className="flex items-center justify-between gap-2 px-5 pt-2 pb-3 border-b border-border shrink-0">
             <div>
               <DialogTitle className="text-base">All Modules</DialogTitle>
               <DialogDescription className="text-xs">
-                {navTabs.length} available views · {role}
+                {customizedNavTabs.length} available views · {role}
               </DialogDescription>
             </div>
-            <button
-              type="button"
-              onClick={() => setMoreOpen(false)}
-              aria-label="Close modules menu"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setCustomizerOpen(true);
+                }}
+                className="h-9 gap-1.5 text-xs"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Customize
+              </Button>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close modules menu"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
 
           <div className="px-5 pt-3 pb-2 shrink-0 space-y-3">
@@ -538,7 +741,7 @@ export default function AppShell({
                 value={drawerQuery}
                 onChange={(e) => setDrawerQuery(e.target.value)}
                 placeholder="Search modules (debts, reports, admin...)"
-                className="pl-9"
+                className="pl-9 text-base sm:text-sm"
               />
             </div>
 
@@ -563,7 +766,40 @@ export default function AppShell({
           </div>
 
           <div className="flex-1 overflow-y-auto px-5 py-2 space-y-5">
-            {navGroups.map(([group, label]) => {
+            {!drawerQuery.trim() && mobilePinnedTabs.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                  <span className="flex items-center gap-1">
+                    <Pin className="h-3 w-3" />
+                    Pinned to Bottom Bar
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {mobilePinnedTabs.map((item) => {
+                    const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={`drawer-pin-${item.id}`}
+                        type="button"
+                        onClick={() => handleNavClick(item.id)}
+                        className={cn(
+                          'flex items-center gap-2 rounded-xl border px-3 min-h-[44px] text-xs font-medium transition-colors cursor-pointer text-left',
+                          active
+                            ? 'border-primary/40 bg-primary/12 text-primary font-semibold'
+                            : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+                        )}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {effectiveNavGroups.map(([group, label]) => {
               const items = filteredDrawerTabs.filter((t) => t.group === group);
               if (!items.length) return null;
               return (
@@ -575,20 +811,29 @@ export default function AppShell({
                     {items.map((item) => {
                       const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
                       const active = tab === item.id;
+                      const isPinnedMobile = mobilePinnedIds.has(item.id);
                       return (
                         <button
                           key={item.id}
                           type="button"
                           onClick={() => handleNavClick(item.id)}
                           className={cn(
-                            'flex items-center gap-3 rounded-xl px-3.5 min-h-[48px] text-sm font-medium transition-colors cursor-pointer text-left',
+                            'flex items-center justify-between gap-3 rounded-xl px-3.5 min-h-[48px] text-sm font-medium transition-colors cursor-pointer text-left',
                             active
                               ? 'bg-primary/12 text-primary font-semibold'
                               : 'text-foreground hover:bg-secondary'
                           )}
                         >
-                          <Icon className="h-[18px] w-[18px] shrink-0" />
-                          <span className="truncate">{item.label}</span>
+                          <span className="flex items-center gap-3 min-w-0">
+                            <Icon className="h-[18px] w-[18px] shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {isPinnedMobile && (
+                            <span className="inline-flex items-center gap-1 rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                              <Pin className="h-2.5 w-2.5" />
+                              Pinned
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -645,6 +890,16 @@ export default function AppShell({
           </div>
         </SheetContent>
       </Dialog>
+
+      {/* ─── NAVIGATION CUSTOMIZER MODAL (RENAME, REORDER & PIN) ─────────── */}
+      <NavCustomizerModal
+        open={customizerOpen}
+        onOpenChange={setCustomizerOpen}
+        baseNavTabs={navTabs}
+        navConfig={activeNavConfig}
+        moduleIcons={MODULE_ICONS}
+        onSave={handleSaveNavConfig}
+      />
     </div>
   );
 }

@@ -9,32 +9,67 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  RefreshCw,
+  Plus,
+  RotateCcw,
+  Upload,
+  Download,
+  Pencil,
+  Trash2,
+  TrendingUp,
+  Calculator,
+  X,
+  Layers,
+  Activity,
+} from "lucide-react";
+import { KpiCard } from "@/components/tremor/AnalyticsKit";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Progress,
+} from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
+import { usePaginatedList } from "@/hooks/usePaginatedList";
+import { DataPagination, PageSizeSelect } from "@/components/ui/data-pagination";
 
-/**
- * DOCTRINE Rule 2: Strictly solid colors only (Zero CSS gradients),
- * senior-friendly high contrast (>= 7:1 AAA), minimum 44px touch targets.
- */
 const PALETTE = {
-  bg: "#050b16",
-  card: "#0a1426",
-  cardElevated: "#0f1d36",
-  highContrast: "#040811",
-  border: "#1e3252",
-  text: "#ffffff",
-  soft: "#dbeafe",
-  muted: "#94a3b8",
-  red: "#f87171",
-  redBg: "#3b0a14",
-  pruRed: "#ed1b2e",
-  pruRedBg: "#3a0b12",
-  amber: "#fbbf24",
-  amberBg: "#3b2506",
-  green: "#34d399",
-  greenBg: "#062e22",
-  blue: "#38bdf8",
-  blueBg: "#082640",
-  purple: "#c084fc",
-  purpleBg: "#271042",
+  bg: "var(--background)",
+  card: "var(--card)",
+  cardElevated: "var(--secondary)",
+  highContrast: "var(--muted)",
+  border: "var(--border)",
+  text: "var(--foreground)",
+  soft: "var(--muted-foreground)",
+  muted: "var(--muted-foreground)",
+  red: "var(--chart-5)",
+  redBg: "var(--secondary)",
+  pruRed: "var(--chart-5)",
+  pruRedBg: "var(--secondary)",
+  amber: "var(--chart-4)",
+  amberBg: "var(--secondary)",
+  green: "var(--chart-1)",
+  greenBg: "var(--secondary)",
+  blue: "var(--chart-2)",
+  blueBg: "var(--secondary)",
+  purple: "var(--chart-3)",
+  purpleBg: "var(--secondary)",
 };
 
 /**
@@ -636,24 +671,6 @@ function filterSeriesByRange(series = [], rangeKey = "ALL") {
   return series.filter((pt) => pt.date >= cutoffIso);
 }
 
-function solidBtnStyle({ bg = PALETTE.cardElevated, fg = PALETTE.text, border = PALETTE.border, disabled = false }) {
-  return {
-    minHeight: 44,
-    padding: "10px 16px",
-    borderRadius: 8,
-    backgroundColor: disabled ? "#111b2e" : bg,
-    color: disabled ? PALETTE.muted : fg,
-    border: `2px solid ${disabled ? PALETTE.border : border}`,
-    fontSize: 13,
-    fontWeight: 800,
-    cursor: disabled ? "not-allowed" : "pointer",
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  };
-}
-
 export default function PruFundTrackerTab({
   budgetData = {},
   setBudgetData,
@@ -1025,6 +1042,16 @@ export default function PruFundTrackerTab({
     selectedHolding,
   ]);
 
+  const reversedFilteredSeries = useMemo(() => [...filteredSeries].reverse(), [filteredSeries]);
+  const pruHistoryPagination = usePaginatedList(reversedFilteredSeries, {
+    defaultPageSize: 10,
+    resetKey: `${selectedFundCode}|${rangeFilter}`,
+  });
+  const pruCatalogPagination = usePaginatedList(PRULINK_FUND_CATALOG, {
+    defaultPageSize: 10,
+    resetKey: "prulink-catalog",
+  });
+
   const seriesStats = useMemo(() => {
     if (filteredSeries.length === 0) {
       return { latest: 0, first: 0, high: 0, highDate: "—", low: 0, lowDate: "—", changePct: 0 };
@@ -1215,6 +1242,20 @@ export default function PruFundTrackerTab({
     simUpToDateGrowthPct,
     modalRangeFilter,
   ]);
+
+  const modalReversedSeries = useMemo(
+    () => (simulatorData ? [...simulatorData.filteredModalChartSeries].reverse() : []),
+    [simulatorData]
+  );
+  const modalHistoryPagination = usePaginatedList(modalReversedSeries, {
+    defaultPageSize: 10,
+    resetKey: `${detailModalFundCode || "none"}|${modalRangeFilter}`,
+  });
+
+  const largestHolding = useMemo(() => {
+    if (!enrichedHoldings.length) return null;
+    return [...enrichedHoldings].sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0))[0];
+  }, [enrichedHoldings]);
 
   // Record New Money Top-Up directly inside the Fund Deep-Dive Modal
   const handleRecordModalTopUp = () => {
@@ -1550,855 +1591,580 @@ export default function PruFundTrackerTab({
     URL.revokeObjectURL(url);
   };
 
-  return (
-    <div style={{ color: PALETTE.text }}>
-      {/* ── Top Module Header Card ── */}
-      <div
-        style={{
-          backgroundColor: PALETTE.card,
-          border: `2px solid ${PALETTE.pruRed}`,
-          borderRadius: 12,
-          padding: sm ? 16 : 20,
-          marginBottom: 16,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            flexWrap: "wrap",
-            gap: 14,
-          }}
-        >
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span
-                style={{
-                  backgroundColor: PALETTE.pruRedBg,
-                  color: "#ffffff",
-                  border: `2px solid ${PALETTE.pruRed}`,
-                  padding: "4px 10px",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 900,
-                }}
-              >
-                🛡️ PRU LIFE U.K. · INITIAL ACCOUNT
-              </span>
-              <span
-                style={{
-                  backgroundColor: PALETTE.greenBg,
-                  color: PALETTE.green,
-                  border: `2px solid ${PALETTE.green}`,
-                  padding: "4px 10px",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  fontWeight: 900,
-                }}
-              >
-                🟢 DAILY AUTO-FETCH ACTIVE (NO BUTTON CLICK NEEDED)
-              </span>
-              <h2 style={{ margin: 0, fontSize: sm ? 20 : 24, fontWeight: 900, color: PALETTE.text }}>
-                PRULink Day-to-Day NAVPU & Policy Fund Value Tracker
-              </h2>
-            </div>
-            <p style={{ margin: "6px 0 0", fontSize: 13, color: PALETTE.soft, lineHeight: 1.5 }}>
-              Synced with your <strong>PruServices Policy Viewing</strong> (<strong>Initial Account</strong> as of <strong>13 Nov 2026</strong> · Total Value:{" "}
-              <strong style={{ color: PALETTE.green }}>₱71,981.70</strong> · Allocation:{" "}
-              <strong style={{ color: PALETTE.amber }}>PRULINK GLOBAL EQUITYNAVIGATOR [PGEN]</strong>).{" "}
-              <span style={{ color: PALETTE.blue, fontWeight: 800 }}>
-                👉 Click any fund card below to inspect its Day-to-Day Historical NAVPU Prices, Fund Value & Top-Up Simulator!
-              </span>
-            </p>
-          </div>
+  const largestSharePct =
+    largestHolding && portfolioSummary.phpValue > 0
+      ? ((largestHolding.currentValue / portfolioSummary.phpValue) * 100).toFixed(1)
+      : "0.0";
 
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              disabled={fetchingLive}
-              onClick={() => handleFetchLatestPrices({ silent: false })}
-              style={solidBtnStyle({
-                bg: PALETTE.blueBg,
-                fg: PALETTE.text,
-                border: PALETTE.blue,
-                disabled: fetchingLive,
-              })}
-            >
-              {fetchingLive ? "⏳ Syncing prulifeuk.com.ph…" : "🔄 Force Sync Now (Optional)"}
-            </button>
-            {canUpdate && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingHoldingId(null);
-                  setHoldingForm({
-                    fundCode: isCombinedView ? "GLOBAL_EQUITY_NAVIGATOR_FUND" : selectedFundCode,
-                    policyType: POLICY_TYPES[0],
-                    policyNo: "Initial Account",
-                    units: "",
-                    totalPremiumsPaid: "",
-                    asOf: "2026-11-13",
-                  });
-                  setHoldingModalOpen(true);
-                }}
-                style={solidBtnStyle({
-                  bg: PALETTE.greenBg,
-                  fg: PALETTE.text,
-                  border: PALETTE.green,
-                })}
-              >
-                ➕ Add Fund Holding
-              </button>
-            )}
-            {canUpdate && (
-              <button
-                type="button"
-                onClick={handleSyncPortalSnapshot}
-                style={solidBtnStyle({
-                  bg: PALETTE.pruRedBg,
-                  fg: PALETTE.text,
-                  border: PALETTE.pruRed,
-                })}
-              >
-                🛡️ Restore 13 Nov 2026 Snapshot (₱71,981.70)
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setBackfillModalOpen(true)}
-              style={solidBtnStyle({
-                bg: PALETTE.cardElevated,
-                fg: PALETTE.soft,
-                border: PALETTE.border,
-              })}
-            >
-              📥 Add / Import Historical NAVPU
-            </button>
+  return (
+    <div className="space-y-5">
+      {/* ── Top Module Header ── */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+              PRULink Policy &amp; NAVPU Tracker
+            </h2>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Auto-sync active
+            </span>
           </div>
+          <p className="mt-0.5 text-xs md:text-sm text-muted-foreground">
+            Pru Life U.K. Initial Account · {enrichedHoldings.length} funds tracked · Last sync{" "}
+            <span className="font-mono tabular-nums text-foreground">
+              {pruStore.lastFetchAt
+                ? new Date(pruStore.lastFetchAt).toLocaleString()
+                : `${enrichedHoldings[0]?.totalDailyPoints || 217} trading days`}
+            </span>
+          </p>
         </div>
 
-        {/* Unattended Daily Automation Status Bar */}
-        <div
-          style={{
-            marginTop: 12,
-            padding: "10px 14px",
-            borderRadius: 8,
-            backgroundColor: PALETTE.highContrast,
-            border: `1px solid ${PALETTE.green}`,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 10,
-            fontSize: 12,
-          }}
-        >
-          <div style={{ color: PALETTE.soft }}>
-            <strong style={{ color: PALETTE.green }}>🤖 Unattended Daily Price Fetcher:</strong> Automatically fetches daily NAVPU prices from{" "}
-            <span style={{ color: PALETTE.blue }}>prulifeuk.com.ph</span> every day via{" "}
-            <strong>Vercel Cloud Cron (`0 0 * * *`)</strong> + <strong>GitHub Actions (`6:30 PM PHT Mon–Fri`)</strong> +{" "}
-            <strong>Silent Background Sync</strong> — even when you don&apos;t visit the site or click any button.
-          </div>
-          <div style={{ color: PALETTE.muted, fontWeight: 700 }}>
-            Last Auto-Sync:{" "}
-            <strong style={{ color: PALETTE.text }}>
-              {pruStore.lastFetchAt ? new Date(pruStore.lastFetchAt).toLocaleString() : "Active (217 Trading Days Tracked)"}
-            </strong>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={fetchingLive}
+            onClick={() => handleFetchLatestPrices({ silent: false })}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", fetchingLive && "animate-spin")} />
+            {fetchingLive ? "Syncing..." : "Sync Prices"}
+          </Button>
+          {canUpdate && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingHoldingId(null);
+                setHoldingForm({
+                  fundCode: isCombinedView ? "GLOBAL_EQUITY_NAVIGATOR_FUND" : selectedFundCode,
+                  policyType: POLICY_TYPES[0],
+                  policyNo: "Initial Account",
+                  units: "",
+                  totalPremiumsPaid: "",
+                  asOf: "2026-11-13",
+                });
+                setHoldingModalOpen(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Holding
+            </Button>
+          )}
+          {canUpdate && (
+            <Button variant="outline" size="sm" onClick={handleSyncPortalSnapshot}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Restore Snapshot</span>
+              <span className="sm:hidden">Restore</span>
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => setBackfillModalOpen(true)}>
+            <Upload className="h-3.5 w-3.5" />
+            Import NAVPU
+          </Button>
         </div>
       </div>
 
       {/* ── Status Feedback Banner ── */}
       {statusBanner && (
-        <div
-          style={{
-            backgroundColor: statusBanner.bg,
-            border: `2px solid ${statusBanner.tone}`,
-            borderRadius: 10,
-            padding: "12px 16px",
-            marginBottom: 16,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          <span style={{ fontSize: 13, fontWeight: 700, color: PALETTE.text }}>{statusBanner.text}</span>
-          <button
-            type="button"
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs md:text-sm">
+          <span className="font-medium text-foreground">{statusBanner.text}</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
             onClick={() => setStatusBanner(null)}
-            style={{
-              minHeight: 36,
-              padding: "4px 10px",
-              borderRadius: 6,
-              backgroundColor: PALETTE.highContrast,
-              color: PALETTE.text,
-              border: `1px solid ${statusBanner.tone}`,
-              cursor: "pointer",
-              fontWeight: 800,
-            }}
+            aria-label="Dismiss status message"
           >
-            ✕
-          </button>
+            <X className="h-3.5 w-3.5" />
+          </Button>
         </div>
       )}
 
-      {/* ── KPI Summary Row (Matching PruServices Total Value: PHP 71,981.70) ── */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: sm ? "1fr" : "repeat(4, 1fr)",
-          gap: 12,
-          marginBottom: 16,
-        }}
-      >
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `2px solid ${PALETTE.green}`,
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-            Total Value · Initial Account
-          </div>
-          <div style={{ fontSize: 28, fontWeight: 900, color: PALETTE.text, marginTop: 6 }}>
-            PHP {portfolioSummary.phpValue.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <div style={{ fontSize: 12, color: portfolioSummary.phpDayChange >= 0 ? PALETTE.green : PALETTE.red, marginTop: 4, fontWeight: 700 }}>
-            {portfolioSummary.phpDayChange >= 0 ? "▲ +" : "▼ "}
-            {fmtMoney(portfolioSummary.phpDayChange, "PHP")} 1-day change
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `2px solid ${PALETTE.blue}`,
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-            Day-to-Day History Depth
-          </div>
-          <div style={{ fontSize: 24, fontWeight: 900, color: PALETTE.text, marginTop: 6 }}>
-            {enrichedHoldings[0]?.totalDailyPoints || 217} Trading Days
-          </div>
-          <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 4 }}>
-            Across {enrichedHoldings.length} Initial Account Funds
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `2px solid ${PALETTE.amber}`,
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-            Premium Allocation
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.amber, marginTop: 8, lineHeight: 1.35 }}>
-            PRULINK GLOBAL EQUITYNAVIGATOR [PGEN]
-          </div>
-          <div style={{ fontSize: 12, color: PALETTE.muted, marginTop: 4 }}>
-            Latest Valuation: <strong style={{ color: PALETTE.soft }}>13 Nov 2026</strong>
-          </div>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `2px solid ${PALETTE.purple}`,
-            borderRadius: 10,
-            padding: 16,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-            Largest Fund Allocation
-          </div>
-          <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.text, marginTop: 6 }}>
-            ₱33,239.06 (46.2%)
-          </div>
-          <div style={{ fontSize: 12, color: PALETTE.purple, marginTop: 4, fontWeight: 700 }}>
-            PRULink Global Market Navigator Fund
-          </div>
-        </div>
+      {/* ── 4-Column Tremor KPI Summary Strip ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+        <KpiCard
+          label="Total Policy Value"
+          value={`₱${portfolioSummary.phpValue.toLocaleString("en-PH", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`}
+          subtext={`${portfolioSummary.phpDayChange >= 0 ? "+" : ""}${fmtMoney(
+            portfolioSummary.phpDayChange,
+            "PHP"
+          )} 1-day change`}
+          tone={portfolioSummary.phpDayChange >= 0 ? "positive" : "negative"}
+        />
+        <KpiCard
+          label="History Depth"
+          value={`${enrichedHoldings[0]?.totalDailyPoints || 217} Days`}
+          subtext={`Across ${enrichedHoldings.length} Initial Account funds`}
+          tone="info"
+        />
+        <KpiCard
+          label="Primary Allocation"
+          value="PGEN"
+          subtext="Global Equity Navigator · 13 Nov 2026"
+        />
+        <KpiCard
+          label="Largest Holding"
+          value={
+            largestHolding
+              ? `₱${largestHolding.currentValue.toLocaleString("en-PH", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+              : "₱0.00"
+          }
+          subtext={
+            largestHolding
+              ? `${largestSharePct}% · ${largestHolding.fundName}`
+              : "No holdings yet"
+          }
+          progress={Number(largestSharePct)}
+        />
       </div>
 
-      {/* ── PruServices Initial Account Breakdown Cards ── */}
-      <div
-        style={{
-          backgroundColor: PALETTE.card,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 12,
-          padding: 16,
-          marginBottom: 16,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 10,
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span
-              style={{
-                width: 4,
-                height: 22,
-                backgroundColor: PALETTE.pruRed,
-                display: "inline-block",
-                borderRadius: 2,
-              }}
-            />
+      {/* ── Policy Fund Holdings Cards Grid ── */}
+      <Card>
+        <CardHeader className="pb-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: PALETTE.text }}>
-                Initial Account — Consisting of 5 PRULink Funds (Total: PHP {portfolioSummary.phpValue.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
-              </h3>
-              <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 2 }}>
-                👉 <strong>Click any Fund Card</strong> to open its <strong>Day-to-Day Historical Price, Specific Fund Value & Top-Up Simulator Modal</strong>.
-              </div>
+              <CardTitle>
+                Initial Account Holdings ({enrichedHoldings.length} Funds)
+              </CardTitle>
+              <CardDescription>
+                Select any fund to inspect day-to-day historical NAVPU, performance curve, and top-up simulator
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant={isCombinedView ? "default" : "outline"}
+                size="sm"
+                onClick={() => {
+                  setSelectedFundCode("ALL_MY_HOLDINGS");
+                  setChartMode("value");
+                }}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                Combined Curve
+              </Button>
+              {holdings.length > 0 && canUpdate && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setUnitEventForm({
+                      holdingId: holdings[0].id,
+                      type: "TOP_UP",
+                      unitsDelta: "",
+                      premiumAdded: "",
+                      date: "2026-11-13",
+                      note: "",
+                    });
+                    setUnitEventModalOpen(true);
+                  }}
+                >
+                  <Activity className="h-3.5 w-3.5" />
+                  Log Unit Activity
+                </Button>
+              )}
             </div>
           </div>
+        </CardHeader>
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedFundCode("ALL_MY_HOLDINGS");
-                setChartMode("value");
-              }}
-              style={solidBtnStyle({
-                bg: isCombinedView ? PALETTE.greenBg : PALETTE.highContrast,
-                fg: PALETTE.text,
-                border: isCombinedView ? PALETTE.green : PALETTE.border,
-              })}
-            >
-              📊 View Combined Portfolio Curve (₱{portfolioSummary.phpValue.toLocaleString("en-PH", { minimumFractionDigits: 2 })})
-            </button>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {enrichedHoldings.map((h) => {
+              const active = h.fundCode === selectedFundCode;
+              const shareNum =
+                portfolioSummary.phpValue > 0
+                  ? (h.currentValue / portfolioSummary.phpValue) * 100
+                  : 0;
+              const fundTopUpCount = unitEvents.filter((ev) => ev.fundCode === h.fundCode).length;
+              const positiveDay = h.dayChangePct >= 0;
 
-            {holdings.length > 0 && canUpdate && (
-              <button
-                type="button"
-                onClick={() => {
-                  setUnitEventForm({
-                    holdingId: holdings[0].id,
-                    type: "TOP_UP",
-                    unitsDelta: "",
-                    premiumAdded: "",
-                    date: "2026-11-13",
-                    note: "",
-                  });
-                  setUnitEventModalOpen(true);
-                }}
-                style={solidBtnStyle({
-                  bg: PALETTE.amberBg,
-                  fg: PALETTE.text,
-                  border: PALETTE.amber,
-                })}
-              >
-                📝 Log Top-Up / Charge / Withdrawal
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 5 Holding Cards matching PruServices layout */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: sm ? "1fr" : "repeat(auto-fill, minmax(330px, 1fr))",
-            gap: 12,
-          }}
-        >
-          {enrichedHoldings.map((h) => {
-            const active = h.fundCode === selectedFundCode;
-            const sharePct =
-              portfolioSummary.phpValue > 0
-                ? ((h.currentValue / portfolioSummary.phpValue) * 100).toFixed(1)
-                : "0.0";
-            const fundTopUpCount = unitEvents.filter((ev) => ev.fundCode === h.fundCode).length;
-            return (
-              <div
-                key={h.id}
-                onClick={() => openFundDeepDiveModal(h.fundCode)}
-                style={{
-                  backgroundColor: active ? PALETTE.cardElevated : PALETTE.highContrast,
-                  border: `2px solid ${active ? PALETTE.blue : PALETTE.border}`,
-                  borderRadius: 10,
-                  padding: 14,
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                  <div>
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 900,
-                        padding: "2px 8px",
-                        borderRadius: 6,
-                        backgroundColor: PALETTE.pruRedBg,
-                        color: "#ffffff",
-                        border: `1px solid ${PALETTE.pruRed}`,
-                      }}
-                    >
-                      {h.accountSection || "Initial Account"} · {sharePct}% of Policy
-                    </span>
-                    <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.text, marginTop: 6 }}>
-                      {h.fundName}
-                    </div>
-                    <div style={{ fontSize: 11, color: PALETTE.muted, marginTop: 2 }}>
-                      Unit balance and price as of {h.latestDate} ({h.totalDailyPoints} daily prices)
-                    </div>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 800,
-                      padding: "3px 8px",
-                      borderRadius: 6,
-                      backgroundColor: PALETTE.card,
-                      color: PALETTE.soft,
-                      border: `1px solid ${PALETTE.border}`,
-                    }}
-                  >
-                    {h.category}
-                  </span>
-                </div>
-
-                {/* 3-Column PruServices Row: Unit balance | Unit price | Value */}
+              return (
                 <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr 1fr",
-                    gap: 8,
-                    marginTop: 12,
-                    paddingTop: 10,
-                    borderTop: `1px solid ${PALETTE.border}`,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 11, color: PALETTE.muted, fontWeight: 700 }}>Unit balance</div>
-                    <div style={{ fontSize: 14, fontWeight: 900, color: PALETTE.text, marginTop: 3 }}>
-                      {Number(h.units).toFixed(5)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, color: PALETTE.muted, fontWeight: 700 }}>Unit price</div>
-                    <div style={{ fontSize: 14, fontWeight: 900, color: PALETTE.blue, marginTop: 3 }}>
-                      PHP {Number(h.latestNavpu).toFixed(5)}
-                    </div>
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 11, color: PALETTE.muted, fontWeight: 700 }}>Value</div>
-                    <div style={{ fontSize: 15, fontWeight: 900, color: PALETTE.green, marginTop: 3 }}>
-                      PHP {h.currentValue.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginTop: 10,
-                    paddingTop: 8,
-                    borderTop: `1px dashed ${PALETTE.border}`,
-                    fontSize: 11,
-                  }}
-                >
-                  <span style={{ color: h.dayChangePct >= 0 ? PALETTE.green : PALETTE.red, fontWeight: 800 }}>
-                    1D Change: {h.dayChangePct >= 0 ? "+" : ""}
-                    {h.dayChangePct.toFixed(2)}% ({h.dayChangeVal >= 0 ? "+" : ""}
-                    {fmtMoney(h.dayChangeVal, h.currency)})
-                  </span>
-                  {fundTopUpCount > 0 ? (
-                    <span style={{ color: PALETTE.amber, fontWeight: 800 }}>
-                      💵 {fundTopUpCount} Top-Up(s)
-                    </span>
-                  ) : (
-                    <span style={{ color: PALETTE.blue, fontWeight: 800 }}>
-                      📈 View Daily Prices & Simulate
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
+                  key={h.id}
+                  onClick={() => openFundDeepDiveModal(h.fundCode)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
                       openFundDeepDiveModal(h.fundCode);
-                    }}
-                    style={{
-                      minHeight: 44,
-                      flex: 1,
-                      padding: "6px 12px",
-                      borderRadius: 6,
-                      backgroundColor: PALETTE.blueBg,
-                      color: PALETTE.text,
-                      border: `2px solid ${PALETTE.blue}`,
-                      fontSize: 12,
-                      fontWeight: 900,
-                      cursor: "pointer",
-                    }}
-                  >
-                    📈 Daily Historical Prices & Top-Up Simulator
-                  </button>
+                    }
+                  }}
+                  className={cn(
+                    "group flex flex-col justify-between rounded-xl border bg-card p-4 transition-colors cursor-pointer",
+                    active
+                      ? "border-primary/60 bg-primary/[0.02]"
+                      : "border-border hover:border-primary/40"
+                  )}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-medium text-muted-foreground">
+                          {h.accountSection || "Initial Account"} · {shareNum.toFixed(1)}% share
+                        </div>
+                        <h4 className="mt-0.5 text-sm font-semibold text-foreground leading-snug line-clamp-2">
+                          {h.fundName}
+                        </h4>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {h.category}
+                      </span>
+                    </div>
 
-                  {canUpdate && (
-                    <button
-                      type="button"
+                    <div className="mt-3">
+                      <div className="font-mono text-xl font-semibold text-foreground tabular-nums">
+                        ₱
+                        {h.currentValue.toLocaleString("en-PH", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs">
+                        <span
+                          className={cn(
+                            "font-mono font-medium tabular-nums",
+                            positiveDay
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-rose-600 dark:text-rose-400"
+                          )}
+                        >
+                          {positiveDay ? "+" : ""}
+                          {h.dayChangePct.toFixed(2)}% ({positiveDay ? "+" : ""}
+                          {fmtMoney(h.dayChangeVal, h.currency)})
+                        </span>
+                        <span className="text-muted-foreground font-mono text-[11px] tabular-nums">
+                          {h.latestDate}
+                        </span>
+                      </div>
+                    </div>
+
+                    <Progress value={Math.min(100, shareNum)} className="mt-3 h-1.5" />
+
+                    <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3 text-xs">
+                      <div>
+                        <div className="text-[11px] text-muted-foreground">Units Held</div>
+                        <div className="font-mono font-medium text-foreground tabular-nums">
+                          {Number(h.units).toFixed(5)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] text-muted-foreground">Latest NAVPU</div>
+                        <div className="font-mono font-medium text-foreground tabular-nums">
+                          {fmtMoney(h.latestNavpu, h.currency, 5)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3.5 flex items-center gap-2 border-t border-border pt-3">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 min-h-[38px]"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setEditingHoldingId(h.id);
-                        setHoldingForm({
-                          fundCode: h.fundCode,
-                          policyType: h.policyType || POLICY_TYPES[0],
-                          policyNo: h.policyNo || "Initial Account",
-                          units: String(h.units),
-                          totalPremiumsPaid: String(h.premiums || ""),
-                          asOf: h.asOf || "2026-11-13",
-                        });
-                        setHoldingModalOpen(true);
-                      }}
-                      style={{
-                        minHeight: 44,
-                        padding: "6px 12px",
-                        borderRadius: 6,
-                        backgroundColor: PALETTE.card,
-                        color: PALETTE.soft,
-                        border: `1px solid ${PALETTE.border}`,
-                        fontSize: 12,
-                        fontWeight: 800,
-                        cursor: "pointer",
+                        openFundDeepDiveModal(h.fundCode);
                       }}
                     >
-                      ✏️ Edit
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── Interactive Historical Price & Fund Value Chart (Main Tab) ── */}
-      <div
-        style={{
-          backgroundColor: PALETTE.card,
-          border: `1px solid ${PALETTE.border}`,
-          borderRadius: 12,
-          padding: 16,
-          marginBottom: 16,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ flex: "1 1 280px" }}>
-            <label
-              htmlFor="pru-fund-select"
-              style={{ fontSize: 11, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase", display: "block", marginBottom: 4 }}
-            >
-              Inspect Day-to-Day Historical Curve (Combined Initial Account or Individual PRULink Fund):
-            </label>
-            <select
-              id="pru-fund-select"
-              value={selectedFundCode}
-              onChange={(e) => setSelectedFundCode(e.target.value)}
-              style={{
-                width: "100%",
-                minHeight: 44,
-                backgroundColor: PALETTE.highContrast,
-                color: PALETTE.text,
-                border: `2px solid ${PALETTE.blue}`,
-                borderRadius: 8,
-                padding: "8px 12px",
-                fontSize: 14,
-                fontWeight: 800,
-              }}
-            >
-              <option value="ALL_MY_HOLDINGS">
-                📊 ALL 5 INITIAL ACCOUNT FUNDS (Combined Total Value: ₱{portfolioSummary.phpValue.toLocaleString("en-PH", { minimumFractionDigits: 2 })})
-              </option>
-              {PRULINK_FUND_CATALOG.map((f) => {
-                const held = holdings.find((h) => h.fundCode === f.fundCode);
-                return (
-                  <option key={f.fundCode} value={f.fundCode}>
-                    {held ? "⭐ [MY FUND] " : `[${f.currency} · ${f.category}] `}
-                    {f.fundName}
-                    {held ? ` (${Number(held.units).toFixed(5)} units)` : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-
-          {/* Chart Mode & Range Controls */}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {!isCombinedView && (
-              <button
-                type="button"
-                onClick={() => openFundDeepDiveModal(selectedFundCode)}
-                style={solidBtnStyle({
-                  bg: PALETTE.purpleBg,
-                  fg: PALETTE.text,
-                  border: PALETTE.purple,
-                })}
-              >
-                🧮 Open Fund Modal & Simulator
-              </button>
-            )}
-            {!isCombinedView && (
-              <button
-                type="button"
-                onClick={() => setChartMode("navpu")}
-                style={solidBtnStyle({
-                  bg: chartMode === "navpu" ? PALETTE.blueBg : PALETTE.highContrast,
-                  fg: PALETTE.text,
-                  border: chartMode === "navpu" ? PALETTE.blue : PALETTE.border,
-                })}
-              >
-                📈 Daily NAVPU Price
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setChartMode("value")}
-              style={solidBtnStyle({
-                bg: isCombinedView || chartMode === "value" ? PALETTE.greenBg : PALETTE.highContrast,
-                fg: PALETTE.text,
-                border: isCombinedView || chartMode === "value" ? PALETTE.green : PALETTE.border,
-              })}
-            >
-              💰 {isCombinedView ? "Combined Policy Value (₱)" : "My Fund Value (₱)"}
-            </button>
-
-            {["10D", "1M", "3M", "YTD", "ALL"].map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRangeFilter(r)}
-                style={{
-                  minHeight: 44,
-                  padding: "8px 12px",
-                  borderRadius: 8,
-                  backgroundColor: rangeFilter === r ? PALETTE.amberBg : PALETTE.highContrast,
-                  color: rangeFilter === r ? PALETTE.amber : PALETTE.soft,
-                  border: `2px solid ${rangeFilter === r ? PALETTE.amber : PALETTE.border}`,
-                  fontSize: 12,
-                  fontWeight: 900,
-                  cursor: "pointer",
-                }}
-              >
-                {r}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              style={solidBtnStyle({
-                bg: PALETTE.highContrast,
-                fg: PALETTE.soft,
-                border: PALETTE.border,
-              })}
-            >
-              ⬇️ Export CSV
-            </button>
-          </div>
-        </div>
-
-        {/* Milestone Stats Strip */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: sm ? "repeat(2, 1fr)" : "repeat(4, 1fr)",
-            gap: 10,
-            marginBottom: 14,
-          }}
-        >
-          <div style={{ backgroundColor: PALETTE.highContrast, border: `1px solid ${PALETTE.border}`, borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 11, color: PALETTE.muted }}>
-              {isCombinedView ? "Latest Total Policy Value" : "Latest Daily NAVPU"}
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: isCombinedView ? PALETTE.green : PALETTE.blue, marginTop: 2 }}>
-              {fmtMoney(seriesStats.latest, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
-            </div>
-          </div>
-          <div style={{ backgroundColor: PALETTE.highContrast, border: `1px solid ${PALETTE.border}`, borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 11, color: PALETTE.muted }}>Period Change ({rangeFilter})</div>
-            <div
-              style={{
-                fontSize: 20,
-                fontWeight: 900,
-                color: seriesStats.changePct >= 0 ? PALETTE.green : PALETTE.red,
-                marginTop: 2,
-              }}
-            >
-              {seriesStats.changePct >= 0 ? "+" : ""}
-              {seriesStats.changePct.toFixed(2)}%
-            </div>
-          </div>
-          <div style={{ backgroundColor: PALETTE.highContrast, border: `1px solid ${PALETTE.border}`, borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 11, color: PALETTE.muted }}>
-              {isCombinedView ? `Highest Value (${seriesStats.highDate})` : `Highest NAVPU (${seriesStats.highDate})`}
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: PALETTE.green, marginTop: 2 }}>
-              {fmtMoney(seriesStats.high, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
-            </div>
-          </div>
-          <div style={{ backgroundColor: PALETTE.highContrast, border: `1px solid ${PALETTE.border}`, borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 11, color: PALETTE.muted }}>
-              {isCombinedView ? `Lowest Value (${seriesStats.lowDate})` : `Lowest NAVPU (${seriesStats.lowDate})`}
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 900, color: PALETTE.amber, marginTop: 2 }}>
-              {fmtMoney(seriesStats.low, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
-            </div>
-          </div>
-        </div>
-
-        <div style={{ height: 300, width: "100%", backgroundColor: PALETTE.highContrast, borderRadius: 10, padding: "12px 8px" }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={filteredSeries}>
-              <CartesianGrid strokeDasharray="3 3" stroke={PALETTE.border} />
-              <XAxis dataKey="date" stroke={PALETTE.muted} fontSize={12} />
-              <YAxis
-                stroke={PALETTE.muted}
-                fontSize={12}
-                domain={["auto", "auto"]}
-                tickFormatter={(v) =>
-                  isCombinedView || chartMode === "value"
-                    ? fmtMoney(v, selectedFundMeta.currency, 0)
-                    : Number(v).toFixed(4)
-                }
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: PALETTE.cardElevated,
-                  border: `2px solid ${PALETTE.blue}`,
-                  borderRadius: 8,
-                  color: PALETTE.text,
-                  fontWeight: 800,
-                }}
-                formatter={(val) =>
-                  isCombinedView || chartMode === "value"
-                    ? [fmtMoney(val, selectedFundMeta.currency, 2), isCombinedView ? "Combined Policy Value" : "My Fund Value"]
-                    : [fmtMoney(val, selectedFundMeta.currency, 5), "Daily NAVPU Price"]
-                }
-              />
-              <Line
-                type="monotone"
-                dataKey={isCombinedView || chartMode === "value" ? "fundValue" : "navpu"}
-                stroke={isCombinedView || chartMode === "value" ? PALETTE.green : PALETTE.blue}
-                strokeWidth={2.5}
-                dot={filteredSeries.length <= 35 ? { r: 3, fill: isCombinedView || chartMode === "value" ? PALETTE.green : PALETTE.blue } : false}
-                activeDot={{ r: 6 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* ── Bottom Split: Historical Price Table & All 22 Daily Prices ── */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: sm ? "1fr" : "1fr 1fr",
-          gap: 16,
-        }}
-      >
-        {/* Left: Selected Fund Day-to-Day Valuation Log */}
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `1px solid ${PALETTE.border}`,
-            borderRadius: 12,
-            padding: 16,
-          }}
-        >
-          <h3 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 900, color: PALETTE.text }}>
-            📜 Day-to-Day Historical Log — {selectedFundMeta.fundName} ({filteredSeries.length} days)
-          </h3>
-          <div style={{ maxHeight: 340, overflowY: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: `2px solid ${PALETTE.border}`, textAlign: "left", color: PALETTE.muted }}>
-                  <th style={{ padding: "8px 6px" }}>Valuation Date</th>
-                  {!isCombinedView && <th style={{ padding: "8px 6px" }}>Daily NAVPU</th>}
-                  <th style={{ padding: "8px 6px" }}>
-                    {isCombinedView ? "Total Policy Value (5 Funds)" : "My Fund Value"}
-                  </th>
-                  <th style={{ padding: "8px 6px" }}>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...filteredSeries].reverse().map((row) => (
-                  <tr key={row.date} style={{ borderBottom: `1px solid ${PALETTE.border}` }}>
-                    <td style={{ padding: "8px 6px", fontWeight: 700 }}>{row.date}</td>
-                    {!isCombinedView && (
-                      <td style={{ padding: "8px 6px", color: PALETTE.blue, fontWeight: 800 }}>
-                        {fmtMoney(row.navpu, selectedFundMeta.currency, 5)}
-                      </td>
+                      <Calculator className="h-3.5 w-3.5" />
+                      {fundTopUpCount > 0 ? `Simulate (${fundTopUpCount} logs)` : "Prices & Simulator"}
+                    </Button>
+                    {canUpdate && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-9 w-9 shrink-0"
+                        aria-label={`Edit ${h.fundName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingHoldingId(h.id);
+                          setHoldingForm({
+                            fundCode: h.fundCode,
+                            policyType: h.policyType || POLICY_TYPES[0],
+                            policyNo: h.policyNo || "Initial Account",
+                            units: String(h.units),
+                            totalPremiumsPaid: String(h.premiums || ""),
+                            asOf: h.asOf || "2026-11-13",
+                          });
+                          setHoldingModalOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
                     )}
-                    <td style={{ padding: "8px 6px", color: PALETTE.green, fontWeight: 800 }}>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ── Interactive Historical Price & Fund Value Chart ── */}
+      <Card>
+        <CardHeader className="pb-4 space-y-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div className="flex-1 max-w-xl space-y-1.5">
+              <Label htmlFor="pru-fund-select">Historical Curve Focus</Label>
+              <NativeSelect
+                id="pru-fund-select"
+                value={selectedFundCode}
+                onChange={(e) => setSelectedFundCode(e.target.value)}
+              >
+                <option value="ALL_MY_HOLDINGS">
+                  All {enrichedHoldings.length} Initial Account Funds (₱
+                  {portfolioSummary.phpValue.toLocaleString("en-PH", {
+                    minimumFractionDigits: 2,
+                  })}
+                  )
+                </option>
+                {PRULINK_FUND_CATALOG.map((f) => {
+                  const held = holdings.find((h) => h.fundCode === f.fundCode);
+                  return (
+                    <option key={f.fundCode} value={f.fundCode}>
+                      {held ? "★ " : `[${f.currency}] `}
+                      {f.fundName}
+                      {held ? ` (${Number(held.units).toFixed(5)} units)` : ""}
+                    </option>
+                  );
+                })}
+              </NativeSelect>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!isCombinedView && (
+                <Tabs value={chartMode} onValueChange={setChartMode}>
+                  <TabsList>
+                    <TabsTrigger value="navpu">NAVPU</TabsTrigger>
+                    <TabsTrigger value="value">Fund Value</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              )}
+
+              <Tabs value={rangeFilter} onValueChange={setRangeFilter}>
+                <TabsList>
+                  {["10D", "1M", "3M", "YTD", "ALL"].map((r) => (
+                    <TabsTrigger key={r} value={r}>
+                      {r}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+
+              {!isCombinedView && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openFundDeepDiveModal(selectedFundCode)}
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  Simulator
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={handleExportCsv}>
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          {/* Flat Milestone Stats Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                {isCombinedView ? "Latest Policy Value" : "Latest Daily NAVPU"}
+              </div>
+              <div className="mt-0.5 font-mono text-base md:text-lg font-semibold text-foreground tabular-nums">
+                {fmtMoney(seriesStats.latest, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                Period Change ({rangeFilter})
+              </div>
+              <div
+                className={cn(
+                  "mt-0.5 font-mono text-base md:text-lg font-semibold tabular-nums",
+                  seriesStats.changePct >= 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
+                )}
+              >
+                {seriesStats.changePct >= 0 ? "+" : ""}
+                {seriesStats.changePct.toFixed(2)}%
+              </div>
+            </div>
+            <div className="rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                Period High ({seriesStats.highDate})
+              </div>
+              <div className="mt-0.5 font-mono text-base md:text-lg font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {fmtMoney(seriesStats.high, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                Period Low ({seriesStats.lowDate})
+              </div>
+              <div className="mt-0.5 font-mono text-base md:text-lg font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                {fmtMoney(seriesStats.low, selectedFundMeta.currency, isCombinedView ? 2 : 5)}
+              </div>
+            </div>
+          </div>
+
+          <div className="h-[280px] md:h-[310px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={filteredSeries} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  minTickGap={24}
+                />
+                <YAxis
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={64}
+                  domain={["auto", "auto"]}
+                  tickFormatter={(v) =>
+                    isCombinedView || chartMode === "value"
+                      ? fmtMoney(v, selectedFundMeta.currency, 0)
+                      : Number(v).toFixed(4)
+                  }
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "var(--popover)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 10,
+                    color: "var(--popover-foreground)",
+                    fontSize: 12,
+                  }}
+                  formatter={(val) =>
+                    isCombinedView || chartMode === "value"
+                      ? [
+                          fmtMoney(val, selectedFundMeta.currency, 2),
+                          isCombinedView ? "Combined Policy Value" : "Fund Value",
+                        ]
+                      : [fmtMoney(val, selectedFundMeta.currency, 5), "Daily NAVPU"]
+                  }
+                />
+                <Line
+                  type="monotone"
+                  dataKey={isCombinedView || chartMode === "value" ? "fundValue" : "navpu"}
+                  stroke={isCombinedView || chartMode === "value" ? "var(--chart-1)" : "var(--chart-2)"}
+                  strokeWidth={2.25}
+                  dot={
+                    filteredSeries.length <= 35
+                      ? {
+                          r: 2.5,
+                          fill:
+                            isCombinedView || chartMode === "value"
+                              ? "var(--chart-1)"
+                              : "var(--chart-2)",
+                        }
+                      : false
+                  }
+                  activeDot={{ r: 5 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ── Bottom Split: Historical Price Log & Official 22 PRULink Funds ── */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        {/* Left: Day-to-Day Valuation Log */}
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0 pb-3">
+            <div className="min-w-0">
+              <CardTitle className="truncate">
+                Historical Log — {selectedFundMeta.fundName}
+              </CardTitle>
+              <CardDescription>{filteredSeries.length} trading days in view</CardDescription>
+            </div>
+            <PageSizeSelect
+              value={pruHistoryPagination.pageSize}
+              onChange={pruHistoryPagination.setPageSize}
+              options={pruHistoryPagination.pageSizeOptions}
+            />
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  {!isCombinedView && <TableHead className="text-right">NAVPU</TableHead>}
+                  <TableHead className="text-right">
+                    {isCombinedView ? "Total Policy Value" : "Fund Value"}
+                  </TableHead>
+                  <TableHead className="text-right">Source</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pruHistoryPagination.visibleItems.map((row) => (
+                  <TableRow key={row.date}>
+                    <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                      {row.date}
+                    </TableCell>
+                    {!isCombinedView && (
+                      <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
+                        {fmtMoney(row.navpu, selectedFundMeta.currency, 5)}
+                      </TableCell>
+                    )}
+                    <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                       {isCombinedView || selectedHolding
                         ? fmtMoney(row.fundValue, selectedFundMeta.currency, 2)
                         : "—"}
-                    </td>
-                    <td style={{ padding: "8px 6px", fontSize: 11, color: PALETTE.muted }}>{row.source}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
+                      {row.source}
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TableBody>
+            </Table>
+            <DataPagination pagination={pruHistoryPagination} itemLabel="days" />
+          </CardContent>
+        </Card>
 
-        {/* Right: All 22 PRULink Funds Latest Daily Snapshot */}
-        <div
-          style={{
-            backgroundColor: PALETTE.card,
-            border: `1px solid ${PALETTE.border}`,
-            borderRadius: 12,
-            padding: 16,
-          }}
-        >
-          <h3 style={{ margin: "0 0 10px", fontSize: 16, fontWeight: 900, color: PALETTE.text }}>
-            📋 All 22 Official PRULink Funds (Click Any Row for Daily Prices & Simulator)
-          </h3>
-          <div style={{ maxHeight: 340, overflowY: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-              <thead>
-                <tr style={{ borderBottom: `2px solid ${PALETTE.border}`, textAlign: "left", color: PALETTE.muted }}>
-                  <th style={{ padding: "8px 6px" }}>PRULink Fund</th>
-                  <th style={{ padding: "8px 6px" }}>Curr</th>
-                  <th style={{ padding: "8px 6px" }}>Latest NAVPU</th>
-                  <th style={{ padding: "8px 6px" }}>1D Chg</th>
-                </tr>
-              </thead>
-              <tbody>
-                {PRULINK_FUND_CATALOG.map((f) => {
+        {/* Right: All 22 Official PRULink Funds */}
+        <Card>
+          <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0 pb-3">
+            <div>
+              <CardTitle>Official PRULink Fund Directory</CardTitle>
+              <CardDescription>Click any row for daily prices &amp; simulator</CardDescription>
+            </div>
+            <PageSizeSelect
+              value={pruCatalogPagination.pageSize}
+              onChange={pruCatalogPagination.setPageSize}
+              options={pruCatalogPagination.pageSizeOptions}
+            />
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Fund Name</TableHead>
+                  <TableHead>Curr</TableHead>
+                  <TableHead className="text-right">Latest NAVPU</TableHead>
+                  <TableHead className="text-right">1D Chg</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pruCatalogPagination.visibleItems.map((f) => {
                   const s = mergedPricesByFund[f.fundCode] || [];
                   const last = s[s.length - 1];
                   const prev = s[s.length - 2];
@@ -2408,1635 +2174,962 @@ export default function PruFundTrackerTab({
                       : 0;
                   const isHeld = holdings.some((h) => h.fundCode === f.fundCode);
                   return (
-                    <tr
+                    <TableRow
                       key={f.fundCode}
                       onClick={() => openFundDeepDiveModal(f.fundCode)}
-                      style={{
-                        borderBottom: `1px solid ${PALETTE.border}`,
-                        cursor: "pointer",
-                        backgroundColor: f.fundCode === selectedFundCode ? PALETTE.cardElevated : "transparent",
-                      }}
+                      className={cn(
+                        "cursor-pointer",
+                        f.fundCode === selectedFundCode && "bg-primary/5"
+                      )}
                     >
-                      <td style={{ padding: "8px 6px", fontWeight: 700, color: PALETTE.text }}>
-                        {isHeld ? "⭐ " : ""}
+                      <TableCell className="font-medium text-xs max-w-[220px] truncate">
+                        {isHeld && (
+                          <span className="mr-1.5 text-emerald-600 dark:text-emerald-400">●</span>
+                        )}
                         {f.fundName}
-                      </td>
-                      <td style={{ padding: "8px 6px", color: PALETTE.muted }}>{f.currency}</td>
-                      <td style={{ padding: "8px 6px", fontWeight: 800, color: PALETTE.blue }}>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs text-muted-foreground">
+                        {f.currency}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
                         {last ? fmtMoney(last.navpu, f.currency, 5) : "—"}
-                      </td>
-                      <td
-                        style={{
-                          padding: "8px 6px",
-                          fontWeight: 800,
-                          color: chgPct >= 0 ? PALETTE.green : PALETTE.red,
-                        }}
+                      </TableCell>
+                      <TableCell
+                        className={cn(
+                          "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+                          chgPct >= 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-rose-600 dark:text-rose-400"
+                        )}
                       >
                         {chgPct >= 0 ? "+" : ""}
                         {chgPct.toFixed(2)}%
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TableBody>
+            </Table>
+            <DataPagination pagination={pruCatalogPagination} itemLabel="funds" />
+          </CardContent>
+        </Card>
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════════════
-          MODAL 0: FUND DEEP-DIVE — DAY-TO-DAY HISTORICAL PRICE, VALUE & SIMULATOR
+          MODAL 0: FUND DEEP-DIVE — HISTORICAL PRICE, VALUE & TOP-UP SIMULATOR
          ══════════════════════════════════════════════════════════════════════════ */}
-      {detailModalFundCode && modalFundMeta && simulatorData && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setDetailModalFundCode(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99998,
-            backgroundColor: "rgba(2, 8, 20, 0.92)",
-            display: "flex",
-            alignItems: "flex-start",
-            justifyContent: "center",
-            padding: sm ? 10 : 24,
-            overflowY: "auto",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: 1120,
-              backgroundColor: PALETTE.card,
-              border: `2px solid ${PALETTE.blue}`,
-              borderRadius: 14,
-              padding: sm ? 16 : 24,
-              color: PALETTE.text,
-              marginTop: sm ? 8 : 16,
-              marginBottom: 32,
-            }}
-          >
-            {/* Modal Top Header */}
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                flexWrap: "wrap",
-                gap: 12,
-                paddingBottom: 14,
-                borderBottom: `2px solid ${PALETTE.border}`,
-              }}
-            >
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span
-                    style={{
-                      backgroundColor: PALETTE.pruRedBg,
-                      color: "#ffffff",
-                      border: `1px solid ${PALETTE.pruRed}`,
-                      padding: "3px 10px",
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 900,
-                    }}
-                  >
-                    {modalHolding ? "⭐ MY INITIAL ACCOUNT HOLDING" : `PRULINK ${modalFundMeta.currency} FUND`}
-                  </span>
-                  <span
-                    style={{
-                      backgroundColor: PALETTE.greenBg,
-                      color: PALETTE.green,
-                      border: `1px solid ${PALETTE.green}`,
-                      padding: "3px 10px",
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 900,
-                    }}
-                  >
-                    🟢 DAILY AUTO-FETCH ACTIVE ({simulatorData.fullChartSeries.length} Trading Days)
-                  </span>
-                  <span
-                    style={{
-                      backgroundColor: PALETTE.blueBg,
-                      color: PALETTE.blue,
-                      border: `1px solid ${PALETTE.blue}`,
-                      padding: "3px 10px",
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 800,
-                    }}
-                  >
-                    {modalFundMeta.category} · {modalFundMeta.currency}
-                  </span>
-                </div>
-                <h2 style={{ margin: "8px 0 4px", fontSize: sm ? 20 : 24, fontWeight: 900, color: PALETTE.text }}>
-                  {modalFundMeta.fundName}
-                </h2>
-                <div style={{ fontSize: 13, color: PALETTE.soft }}>
-                  Day-to-day historical NAVPU prices, specific fund value history, new money top-ups, and Before Date vs. Up-to-Date ({simulatorData.upToDateDate}) simulator.
-                </div>
+      <Dialog
+        open={Boolean(detailModalFundCode && modalFundMeta && simulatorData)}
+        onOpenChange={(open) => !open && setDetailModalFundCode(null)}
+      >
+        {modalFundMeta && simulatorData && (
+          <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex flex-wrap items-center gap-2">
+                <span>{modalFundMeta.fundName}</span>
+                <span className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  {modalFundMeta.category} · {modalFundMeta.currency}
+                </span>
+              </DialogTitle>
+              <DialogDescription>
+                {modalHolding ? "Initial Account holding · " : ""}
+                {simulatorData.fullChartSeries.length} trading days · Latest valuation{" "}
+                {simulatorData.upToDateDate}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-5">
+              {/* Specific Fund KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <KpiCard
+                  label={`Latest NAVPU (${simulatorData.upToDateDate})`}
+                  value={fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}
+                  subtext={`${simulatorData.oneDayNavpuDelta >= 0 ? "+" : ""}${simulatorData.oneDayNavpuDelta.toFixed(5)} (${simulatorData.oneDayNavpuPct >= 0 ? "+" : ""}${simulatorData.oneDayNavpuPct.toFixed(2)}%)`}
+                  tone={simulatorData.oneDayNavpuDelta >= 0 ? "positive" : "negative"}
+                />
+                <KpiCard
+                  label="Current Fund Value"
+                  value={fmtMoney(simulatorData.baselineValueToday, modalFundMeta.currency, 2)}
+                  subtext={`${Number(simulatorData.existingUnits).toFixed(5)} units held`}
+                  tone="info"
+                />
+                <KpiCard
+                  label="History Recorded"
+                  value={`${simulatorData.fullChartSeries.length} Days`}
+                  subtext="Daily automated sync"
+                />
+                <KpiCard
+                  label="Top-Ups Logged"
+                  value={`${modalFundEvents.length} Events`}
+                  subtext={fmtMoney(
+                    modalFundEvents.reduce(
+                      (acc, e) => acc + Number(e.amountPhp || e.premiumAdded || 0),
+                      0
+                    ),
+                    modalFundMeta.currency
+                  )}
+                />
               </div>
 
-              <button
-                type="button"
-                onClick={() => setDetailModalFundCode(null)}
-                style={solidBtnStyle({
-                  bg: PALETTE.redBg,
-                  fg: PALETTE.text,
-                  border: PALETTE.red,
-                })}
-              >
-                ✕ Close Modal
-              </button>
-            </div>
-
-            {/* Specific Fund KPI Strip */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: sm ? "1fr 1fr" : "repeat(4, 1fr)",
-                gap: 12,
-                marginTop: 16,
-                marginBottom: 16,
-              }}
-            >
-              <div
-                style={{
-                  backgroundColor: PALETTE.highContrast,
-                  border: `2px solid ${PALETTE.blue}`,
-                  borderRadius: 10,
-                  padding: 14,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-                  Latest Daily NAVPU Price ({simulatorData.upToDateDate})
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 900, color: PALETTE.blue, marginTop: 4 }}>
-                  {fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}
-                </div>
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: simulatorData.oneDayNavpuDelta >= 0 ? PALETTE.green : PALETTE.red,
-                    marginTop: 4,
-                    fontWeight: 800,
-                  }}
-                >
-                  1D Price Chg: {simulatorData.oneDayNavpuDelta >= 0 ? "+" : ""}
-                  {simulatorData.oneDayNavpuDelta.toFixed(5)} ({simulatorData.oneDayNavpuPct >= 0 ? "+" : ""}
-                  {simulatorData.oneDayNavpuPct.toFixed(2)}%)
-                </div>
+              {/* Modal View Tabs */}
+              <div className="overflow-x-auto no-scrollbar">
+                <Tabs value={detailModalTab} onValueChange={setDetailModalTab}>
+                  <TabsList>
+                    <TabsTrigger value="ALL">Complete View</TabsTrigger>
+                    <TabsTrigger value="PRICE_CHART">Price Chart</TabsTrigger>
+                    <TabsTrigger value="SIMULATOR">Top-Up Simulator</TabsTrigger>
+                    <TabsTrigger value="TOPUPS">Top-Ups ({modalFundEvents.length})</TabsTrigger>
+                    <TabsTrigger value="HISTORY">
+                      Daily Table ({simulatorData.fullChartSeries.length})
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
 
-              <div
-                style={{
-                  backgroundColor: PALETTE.highContrast,
-                  border: `2px solid ${PALETTE.green}`,
-                  borderRadius: 10,
-                  padding: 14,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-                  My Current Fund Value
-                </div>
-                <div style={{ fontSize: 24, fontWeight: 900, color: PALETTE.green, marginTop: 4 }}>
-                  {fmtMoney(simulatorData.baselineValueToday, modalFundMeta.currency, 2)}
-                </div>
-                <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 4 }}>
-                  Units: <strong>{Number(simulatorData.existingUnits).toFixed(5)}</strong>
-                </div>
-              </div>
+              {/* SECTION 0: HISTORICAL CHART */}
+              {(detailModalTab === "ALL" || detailModalTab === "PRICE_CHART") && (
+                <Card>
+                  <CardHeader className="pb-3 space-y-2">
+                    <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <CardTitle>Historical Price &amp; Value Curve</CardTitle>
+                        <CardDescription>
+                          Compare daily NAVPU, fund value, or baseline vs. simulated top-up
+                        </CardDescription>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Tabs value={modalChartMode} onValueChange={setModalChartMode}>
+                          <TabsList>
+                            <TabsTrigger value="navpu">NAVPU</TabsTrigger>
+                            <TabsTrigger value="value">Fund Value</TabsTrigger>
+                            <TabsTrigger value="simulator">Baseline vs. Top-Up</TabsTrigger>
+                          </TabsList>
+                        </Tabs>
+                        <Tabs value={modalRangeFilter} onValueChange={setModalRangeFilter}>
+                          <TabsList>
+                            {["10D", "1M", "3M", "6M", "YTD", "ALL"].map((r) => (
+                              <TabsTrigger key={r} value={r}>
+                                {r}
+                              </TabsTrigger>
+                            ))}
+                          </TabsList>
+                        </Tabs>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="h-[260px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart
+                          data={simulatorData.filteredModalChartSeries}
+                          margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                          <XAxis
+                            dataKey="date"
+                            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                            axisLine={false}
+                            tickLine={false}
+                            minTickGap={24}
+                          />
+                          <YAxis
+                            tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                            axisLine={false}
+                            tickLine={false}
+                            width={64}
+                            domain={["auto", "auto"]}
+                            tickFormatter={(v) =>
+                              modalChartMode === "navpu"
+                                ? Number(v).toFixed(4)
+                                : fmtMoney(v, modalFundMeta.currency, 0)
+                            }
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "var(--popover)",
+                              border: "1px solid var(--border)",
+                              borderRadius: 10,
+                              color: "var(--popover-foreground)",
+                              fontSize: 12,
+                            }}
+                            formatter={(val, name) => {
+                              if (modalChartMode === "navpu") {
+                                return [fmtMoney(val, modalFundMeta.currency, 5), "Daily NAVPU"];
+                              }
+                              if (name === "simulatedTotalValue") {
+                                return [
+                                  fmtMoney(val, modalFundMeta.currency, 2),
+                                  "Simulated (w/ Top-Up)",
+                                ];
+                              }
+                              return [fmtMoney(val, modalFundMeta.currency, 2), "Fund Value"];
+                            }}
+                          />
+                          <Legend wrapperStyle={{ fontSize: 12 }} />
+                          {modalChartMode === "navpu" && (
+                            <Line
+                              type="monotone"
+                              name={`Daily NAVPU (${modalFundMeta.currency})`}
+                              dataKey="navpu"
+                              stroke="var(--chart-2)"
+                              strokeWidth={2.25}
+                              dot={
+                                simulatorData.filteredModalChartSeries.length <= 35
+                                  ? { r: 2.5, fill: "var(--chart-2)" }
+                                  : false
+                              }
+                              activeDot={{ r: 5 }}
+                            />
+                          )}
+                          {modalChartMode === "value" && (
+                            <Line
+                              type="monotone"
+                              name={`Fund Value (${modalFundMeta.currency})`}
+                              dataKey="baselineValue"
+                              stroke="var(--chart-1)"
+                              strokeWidth={2.25}
+                              dot={
+                                simulatorData.filteredModalChartSeries.length <= 35
+                                  ? { r: 2.5, fill: "var(--chart-1)" }
+                                  : false
+                              }
+                              activeDot={{ r: 5 }}
+                            />
+                          )}
+                          {modalChartMode === "simulator" && (
+                            <>
+                              <Line
+                                type="monotone"
+                                name="Actual Baseline"
+                                dataKey="baselineValue"
+                                stroke="var(--chart-2)"
+                                strokeWidth={2}
+                                dot={false}
+                              />
+                              <Line
+                                type="monotone"
+                                name={`With +${fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency, 0)} Top-Up`}
+                                dataKey="simulatedTotalValue"
+                                stroke="var(--chart-1)"
+                                strokeWidth={2.5}
+                                dot={false}
+                              />
+                            </>
+                          )}
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
 
-              <div
-                style={{
-                  backgroundColor: PALETTE.highContrast,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 10,
-                  padding: 14,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-                  Day-to-Day History Recorded
-                </div>
-                <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.text, marginTop: 4 }}>
-                  {simulatorData.fullChartSeries.length} Days
-                </div>
-                <div style={{ fontSize: 12, color: PALETTE.green, marginTop: 4, fontWeight: 700 }}>
-                  Auto-fetched daily via Cloud Cron
-                </div>
-              </div>
+              {/* SECTION 1: TOP-UP SIMULATOR */}
+              {(detailModalTab === "ALL" || detailModalTab === "SIMULATOR") && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle>What-If Top-Up Simulator</CardTitle>
+                    <CardDescription>
+                      Compare topping up on an earlier trading day versus up-to-date ({simulatorData.upToDateDate})
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-border bg-secondary/30 p-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="sim-topup">
+                          Top-Up Amount ({modalFundMeta.currency})
+                        </Label>
+                        <Input
+                          id="sim-topup"
+                          type="number"
+                          step="500"
+                          value={simTopUpAmount}
+                          onChange={(e) => setSimTopUpAmount(e.target.value)}
+                          className="font-mono font-semibold"
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          {TOPUP_PRESETS.map((amt) => (
+                            <Button
+                              key={amt}
+                              variant={Number(simTopUpAmount) === amt ? "default" : "outline"}
+                              size="sm"
+                              className="h-7 px-2 text-xs font-mono"
+                              onClick={() => setSimTopUpAmount(String(amt))}
+                            >
+                              +{fmtMoney(amt, modalFundMeta.currency, 0)}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
 
-              <div
-                style={{
-                  backgroundColor: PALETTE.highContrast,
-                  border: `1px solid ${PALETTE.amber}`,
-                  borderRadius: 10,
-                  padding: 14,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 800, color: PALETTE.muted, textTransform: "uppercase" }}>
-                  New Money Top-Ups Logged
-                </div>
-                <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.amber, marginTop: 4 }}>
-                  {modalFundEvents.length} Event(s)
-                </div>
-                <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 4 }}>
-                  Total New Money:{" "}
-                  <strong>
-                    {fmtMoney(
-                      modalFundEvents.reduce((acc, e) => acc + Number(e.amountPhp || e.premiumAdded || 0), 0),
-                      modalFundMeta.currency
+                      <div className="space-y-2">
+                        <Label htmlFor="sim-before-date">Before Date (Historical Day)</Label>
+                        <NativeSelect
+                          id="sim-before-date"
+                          value={simBeforeDate}
+                          onChange={(e) => {
+                            setSimBeforeDate(e.target.value);
+                            setSimCustomBeforeNavpu("");
+                          }}
+                        >
+                          {modalSeries.map((pt) => (
+                            <option key={pt.date} value={pt.date}>
+                              {pt.date} — {fmtMoney(pt.navpu, modalFundMeta.currency, 5)}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                        <Input
+                          type="number"
+                          step="0.00001"
+                          placeholder={`Override NAVPU (${simulatorData.beforeNavpu.toFixed(5)})`}
+                          value={simCustomBeforeNavpu}
+                          onChange={(e) => setSimCustomBeforeNavpu(e.target.value)}
+                          className="font-mono text-xs"
+                        />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="sim-growth">
+                          Projected Growth:{" "}
+                          <span className="font-mono font-semibold text-foreground">
+                            {simUpToDateGrowthPct >= 0 ? "+" : ""}
+                            {simUpToDateGrowthPct}%
+                          </span>
+                        </Label>
+                        <input
+                          id="sim-growth"
+                          type="range"
+                          min="-15"
+                          max="35"
+                          step="1"
+                          value={simUpToDateGrowthPct}
+                          onChange={(e) => setSimUpToDateGrowthPct(Number(e.target.value))}
+                          className="w-full h-9 accent-primary cursor-pointer"
+                        />
+                        <div className="text-xs text-muted-foreground space-y-0.5 font-mono tabular-nums">
+                          <div>
+                            Current: {fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}
+                          </div>
+                          <div className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                            Target: {fmtMoney(simulatorData.projectedNavpu, modalFundMeta.currency, 5)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Side-by-Side Scenario Cards */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Scenario A */}
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                            Scenario A · Earlier Buy ({simulatorData.beforeDateEffective})
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            @ {fmtMoney(simulatorData.beforeNavpu, modalFundMeta.currency, 5)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <div className="text-muted-foreground">Top-Up Capital</div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
+                              {fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-muted-foreground">Units Acquired</div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
+                              +{simulatorData.unitsBoughtBefore.toFixed(5)}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground font-mono">
+                              {simulatorData.extraUnitsFromEarlierBuy >= 0 ? "+" : ""}
+                              {simulatorData.extraUnitsFromEarlierBuy.toFixed(4)} vs today
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs">
+                          <div>
+                            <div className="text-muted-foreground">Top-Up Worth Today</div>
+                            <div className="mt-0.5 font-mono text-lg font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                              {fmtMoney(simulatorData.topUpValueTodayIfBoughtBefore, modalFundMeta.currency)}
+                            </div>
+                            <div
+                              className={cn(
+                                "font-mono text-[11px] font-medium tabular-nums",
+                                simulatorData.topUpProfitBefore >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              )}
+                            >
+                              {simulatorData.topUpProfitBefore >= 0 ? "+" : ""}
+                              {fmtMoney(simulatorData.topUpProfitBefore, modalFundMeta.currency)} (
+                              {simulatorData.topUpProfitPctBefore >= 0 ? "+" : ""}
+                              {simulatorData.topUpProfitPctBefore.toFixed(2)}%)
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-muted-foreground">Combined Value Today</div>
+                            <div className="mt-0.5 font-mono text-lg font-semibold text-foreground tabular-nums">
+                              {fmtMoney(simulatorData.combinedValueTodayIfBoughtBefore, modalFundMeta.currency)}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Baseline {fmtMoney(simulatorData.baselineValueToday, modalFundMeta.currency)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Scenario B */}
+                      <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                          <span className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                            Scenario B · Buy Today ({simulatorData.upToDateDate})
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            @ {fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                          <div>
+                            <div className="text-muted-foreground">Top-Up Capital</div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
+                              {fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-muted-foreground">New Units Today</div>
+                            <div className="mt-0.5 font-mono text-base font-semibold text-foreground tabular-nums">
+                              +{simulatorData.unitsBoughtUpToDate.toFixed(5)}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground font-mono">
+                              Total {(simulatorData.existingUnits + simulatorData.unitsBoughtUpToDate).toFixed(4)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 text-xs">
+                          <div>
+                            <div className="text-muted-foreground">Immediate Combined</div>
+                            <div className="mt-0.5 font-mono text-lg font-semibold text-foreground tabular-nums">
+                              {fmtMoney(simulatorData.combinedValueImmediateUpToDate, modalFundMeta.currency)}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Baseline + Top-Up
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-muted-foreground">
+                              Projected ({simUpToDateGrowthPct >= 0 ? "+" : ""}
+                              {simUpToDateGrowthPct}%)
+                            </div>
+                            <div className="mt-0.5 font-mono text-lg font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                              {fmtMoney(simulatorData.projectedCombinedValue, modalFundMeta.currency)}
+                            </div>
+                            <div
+                              className={cn(
+                                "font-mono text-[11px] font-medium tabular-nums",
+                                simulatorData.projectedGainOnTopUp >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              )}
+                            >
+                              Top-up gain {simulatorData.projectedGainOnTopUp >= 0 ? "+" : ""}
+                              {fmtMoney(simulatorData.projectedGainOnTopUp, modalFundMeta.currency)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* SECTION 2: TOP-UP LEDGER */}
+              {(detailModalTab === "ALL" || detailModalTab === "TOPUPS") && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle>Top-Up &amp; Unit Activity Ledger</CardTitle>
+                    <CardDescription>
+                      Record actual new money allocations, charges, or withdrawals for this fund
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {canUpdate && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end rounded-xl border border-border bg-secondary/30 p-3.5">
+                        <div className="space-y-1">
+                          <Label>Type</Label>
+                          <NativeSelect
+                            value={newTopUpForm.type}
+                            onChange={(e) =>
+                              setNewTopUpForm((p) => ({ ...p, type: e.target.value }))
+                            }
+                          >
+                            <option value="TOP_UP">Top-Up (+)</option>
+                            <option value="CHARGE">Admin / COI (-)</option>
+                            <option value="WITHDRAWAL">Withdrawal (-)</option>
+                          </NativeSelect>
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Amount ({modalFundMeta.currency})</Label>
+                          <Input
+                            type="number"
+                            step="100"
+                            value={newTopUpForm.amountPhp}
+                            onChange={(e) =>
+                              setNewTopUpForm((p) => ({ ...p, amountPhp: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Date</Label>
+                          <Input
+                            type="date"
+                            value={newTopUpForm.date}
+                            onChange={(e) =>
+                              setNewTopUpForm((p) => ({ ...p, date: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>NAVPU (Opt.)</Label>
+                          <Input
+                            type="number"
+                            step="0.00001"
+                            placeholder={`Auto (${simulatorData.upToDateNavpu.toFixed(5)})`}
+                            value={newTopUpForm.customNavpu}
+                            onChange={(e) =>
+                              setNewTopUpForm((p) => ({ ...p, customNavpu: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label>Note</Label>
+                          <Input
+                            type="text"
+                            placeholder="Monthly Top-Up"
+                            value={newTopUpForm.note}
+                            onChange={(e) =>
+                              setNewTopUpForm((p) => ({ ...p, note: e.target.value }))
+                            }
+                          />
+                        </div>
+                        <Button onClick={handleRecordModalTopUp} className="w-full">
+                          <Plus className="h-3.5 w-3.5" />
+                          Record
+                        </Button>
+                      </div>
                     )}
-                  </strong>
-                </div>
-              </div>
+
+                    {modalFundEvents.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
+                        No top-ups or unit activities logged for {modalFundMeta.fundName} yet.
+                      </div>
+                    ) : (
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Date</TableHead>
+                            <TableHead>Type</TableHead>
+                            <TableHead className="text-right">Capital</TableHead>
+                            <TableHead className="text-right">NAVPU</TableHead>
+                            <TableHead className="text-right">Units Delta</TableHead>
+                            <TableHead className="text-right">Value Today</TableHead>
+                            <TableHead className="text-right">Gain / Loss</TableHead>
+                            <TableHead>Note</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {modalFundEvents.map((ev) => {
+                            const unitsAbs = Math.abs(Number(ev.unitsDelta || 0));
+                            const costBasis = Number(
+                              ev.amountPhp ||
+                                ev.premiumAdded ||
+                                unitsAbs * Number(ev.buyNavpu || simulatorData.upToDateNavpu)
+                            );
+                            const valToday = Number(
+                              (unitsAbs * simulatorData.upToDateNavpu).toFixed(2)
+                            );
+                            const diff = Number((valToday - costBasis).toFixed(2));
+                            const diffPct = costBasis > 0 ? (diff / costBasis) * 100 : 0;
+                            return (
+                              <TableRow key={ev.id}>
+                                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                  {ev.date}
+                                </TableCell>
+                                <TableCell
+                                  className={cn(
+                                    "text-xs font-semibold",
+                                    ev.unitsDelta >= 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-rose-600 dark:text-rose-400"
+                                  )}
+                                >
+                                  {ev.type}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs tabular-nums">
+                                  {fmtMoney(costBasis, modalFundMeta.currency)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                                  {ev.buyNavpu
+                                    ? fmtMoney(ev.buyNavpu, modalFundMeta.currency, 5)
+                                    : "—"}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+                                  {ev.unitsDelta >= 0 ? "+" : ""}
+                                  {Number(ev.unitsDelta).toFixed(5)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums">
+                                  {fmtMoney(valToday, modalFundMeta.currency)}
+                                </TableCell>
+                                <TableCell
+                                  className={cn(
+                                    "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+                                    diff >= 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-rose-600 dark:text-rose-400"
+                                  )}
+                                >
+                                  {diff >= 0 ? "+" : ""}
+                                  {fmtMoney(diff, modalFundMeta.currency)} ({diffPct >= 0 ? "+" : ""}
+                                  {diffPct.toFixed(2)}%)
+                                </TableCell>
+                                <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate">
+                                  {ev.note || "—"}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* SECTION 3: PAGINATED DAILY NAVPU TABLE */}
+              {(detailModalTab === "ALL" || detailModalTab === "HISTORY") && (
+                <Card>
+                  <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0 pb-3">
+                    <div>
+                      <CardTitle>Daily Historical NAVPU &amp; Value Table</CardTitle>
+                      <CardDescription>
+                        {simulatorData.filteredModalChartSeries.length} trading days ({modalRangeFilter})
+                      </CardDescription>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setBackfillModalOpen(true)}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        Backfill
+                      </Button>
+                      <PageSizeSelect
+                        value={modalHistoryPagination.pageSize}
+                        onChange={modalHistoryPagination.setPageSize}
+                        options={modalHistoryPagination.pageSizeOptions}
+                      />
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead className="text-right">NAVPU</TableHead>
+                          <TableHead className="text-right">1D Chg</TableHead>
+                          <TableHead className="text-right">Fund Value</TableHead>
+                          <TableHead className="text-right">
+                            With +{fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency, 0)}
+                          </TableHead>
+                          <TableHead className="text-right">Source</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {modalHistoryPagination.visibleItems.map((row) => (
+                          <TableRow key={row.date}>
+                            <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                              <span>{row.date}</span>
+                              {row.date === simulatorData.beforeDateEffective && (
+                                <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                  Before
+                                </span>
+                              )}
+                              {row.date === simulatorData.upToDateDate && (
+                                <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  Latest
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
+                              {fmtMoney(row.navpu, modalFundMeta.currency, 5)}
+                            </TableCell>
+                            <TableCell
+                              className={cn(
+                                "text-right font-mono text-xs font-medium tabular-nums whitespace-nowrap",
+                                row.navpuDelta >= 0
+                                  ? "text-emerald-600 dark:text-emerald-400"
+                                  : "text-rose-600 dark:text-rose-400"
+                              )}
+                            >
+                              {row.chgPct >= 0 ? "+" : ""}
+                              {row.chgPct.toFixed(2)}%
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums whitespace-nowrap">
+                              {fmtMoney(row.baselineValue, modalFundMeta.currency, 2)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                              {fmtMoney(row.simulatedTotalValue, modalFundMeta.currency, 2)}
+                            </TableCell>
+                            <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
+                              {row.source}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                    <DataPagination pagination={modalHistoryPagination} itemLabel="trading days" />
+                  </CardContent>
+                </Card>
+              )}
             </div>
-
-            {/* Modal View Filter Tabs */}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-              {[
-                { id: "ALL", label: "🌐 Complete View (Daily Prices + Simulator + Top-Ups)" },
-                { id: "PRICE_CHART", label: "📈 Day-to-Day Historical Price & Value Chart" },
-                { id: "SIMULATOR", label: "🧮 Top-Up Simulator (Before Date vs. Up-to-Date)" },
-                { id: "TOPUPS", label: `💵 New Money Top-Ups (${modalFundEvents.length})` },
-                { id: "HISTORY", label: `📜 Day-to-Day Price Table (${simulatorData.fullChartSeries.length} days)` },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDetailModalTab(t.id)}
-                  style={solidBtnStyle({
-                    bg: detailModalTab === t.id ? PALETTE.blueBg : PALETTE.highContrast,
-                    fg: PALETTE.text,
-                    border: detailModalTab === t.id ? PALETTE.blue : PALETTE.border,
-                  })}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* ── SECTION 0: DAY-TO-DAY HISTORICAL NAVPU PRICE & SPECIFIC FUND VALUE CHART ── */}
-            {(detailModalTab === "ALL" || detailModalTab === "PRICE_CHART") && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.cardElevated,
-                  border: `2px solid ${PALETTE.blue}`,
-                  borderRadius: 12,
-                  padding: 16,
-                  marginBottom: 18,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 10,
-                    marginBottom: 12,
-                  }}
-                >
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 18, fontWeight: 900, color: PALETTE.text }}>
-                      📈 Day-to-Day Historical Price & Value Curve — {modalFundMeta.fundName}
-                    </h3>
-                    <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 2 }}>
-                      Switch between <strong>Daily NAVPU Unit Price</strong>, <strong>Your Daily Fund Value (₱)</strong>, or <strong>Simulated Top-Up Comparison</strong> across any day-to-day range.
-                    </div>
-                  </div>
-
-                  {/* Chart Metric & Range Controls inside Modal */}
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <button
-                      type="button"
-                      onClick={() => setModalChartMode("navpu")}
-                      style={solidBtnStyle({
-                        bg: modalChartMode === "navpu" ? PALETTE.blueBg : PALETTE.highContrast,
-                        fg: PALETTE.text,
-                        border: modalChartMode === "navpu" ? PALETTE.blue : PALETTE.border,
-                      })}
-                    >
-                      📈 Daily NAVPU Price ({modalFundMeta.currency})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModalChartMode("value")}
-                      style={solidBtnStyle({
-                        bg: modalChartMode === "value" ? PALETTE.greenBg : PALETTE.highContrast,
-                        fg: PALETTE.text,
-                        border: modalChartMode === "value" ? PALETTE.green : PALETTE.border,
-                      })}
-                    >
-                      💰 My Daily Fund Value (₱)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setModalChartMode("simulator")}
-                      style={solidBtnStyle({
-                        bg: modalChartMode === "simulator" ? PALETTE.purpleBg : PALETTE.highContrast,
-                        fg: PALETTE.text,
-                        border: modalChartMode === "simulator" ? PALETTE.purple : PALETTE.border,
-                      })}
-                    >
-                      🧮 Baseline vs. Top-Up Curve
-                    </button>
-
-                    {["10D", "1M", "3M", "6M", "YTD", "ALL"].map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setModalRangeFilter(r)}
-                        style={{
-                          minHeight: 44,
-                          padding: "6px 10px",
-                          borderRadius: 8,
-                          backgroundColor: modalRangeFilter === r ? PALETTE.amberBg : PALETTE.highContrast,
-                          color: modalRangeFilter === r ? PALETTE.amber : PALETTE.soft,
-                          border: `2px solid ${modalRangeFilter === r ? PALETTE.amber : PALETTE.border}`,
-                          fontSize: 12,
-                          fontWeight: 900,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div style={{ height: 290, width: "100%", backgroundColor: PALETTE.highContrast, borderRadius: 10, padding: "12px 8px" }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={simulatorData.filteredModalChartSeries}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={PALETTE.border} />
-                      <XAxis dataKey="date" stroke={PALETTE.muted} fontSize={12} />
-                      <YAxis
-                        stroke={PALETTE.muted}
-                        fontSize={12}
-                        domain={["auto", "auto"]}
-                        tickFormatter={(v) =>
-                          modalChartMode === "navpu"
-                            ? Number(v).toFixed(4)
-                            : fmtMoney(v, modalFundMeta.currency, 0)
-                        }
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: PALETTE.cardElevated,
-                          border: `2px solid ${PALETTE.blue}`,
-                          borderRadius: 8,
-                          color: PALETTE.text,
-                          fontWeight: 800,
-                        }}
-                        formatter={(val, name) => {
-                          if (modalChartMode === "navpu") {
-                            return [fmtMoney(val, modalFundMeta.currency, 5), "Daily NAVPU Price"];
-                          }
-                          if (name === "simulatedTotalValue") {
-                            return [fmtMoney(val, modalFundMeta.currency, 2), "Simulated Value (w/ Top-Up)"];
-                          }
-                          return [fmtMoney(val, modalFundMeta.currency, 2), "My Daily Fund Value"];
-                        }}
-                      />
-                      <Legend />
-                      {modalChartMode === "navpu" && (
-                        <Line
-                          type="monotone"
-                          name={`Daily NAVPU Unit Price (${modalFundMeta.currency})`}
-                          dataKey="navpu"
-                          stroke={PALETTE.blue}
-                          strokeWidth={3}
-                          dot={
-                            simulatorData.filteredModalChartSeries.length <= 35
-                              ? { r: 4, fill: PALETTE.blue }
-                              : false
-                          }
-                          activeDot={{ r: 6 }}
-                        />
-                      )}
-                      {modalChartMode === "value" && (
-                        <Line
-                          type="monotone"
-                          name={`My Historical Fund Value (${modalFundMeta.currency})`}
-                          dataKey="baselineValue"
-                          stroke={PALETTE.green}
-                          strokeWidth={3}
-                          dot={
-                            simulatorData.filteredModalChartSeries.length <= 35
-                              ? { r: 4, fill: PALETTE.green }
-                              : false
-                          }
-                          activeDot={{ r: 6 }}
-                        />
-                      )}
-                      {modalChartMode === "simulator" && (
-                        <>
-                          <Line
-                            type="monotone"
-                            name="Actual Baseline Fund Value"
-                            dataKey="baselineValue"
-                            stroke={PALETTE.blue}
-                            strokeWidth={2.5}
-                            dot={false}
-                          />
-                          <Line
-                            type="monotone"
-                            name={`Simulated Value (w/ +${fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency, 0)} Top-Up)`}
-                            dataKey="simulatedTotalValue"
-                            stroke={PALETTE.green}
-                            strokeWidth={3}
-                            dot={false}
-                          />
-                        </>
-                      )}
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            )}
-
-            {/* ── SECTION 1: INTERACTIVE TOP-UP SIMULATOR (Before Date vs. Up-to-Date) ── */}
-            {(detailModalTab === "ALL" || detailModalTab === "SIMULATOR") && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.cardElevated,
-                  border: `2px solid ${PALETTE.green}`,
-                  borderRadius: 12,
-                  padding: 16,
-                  marginBottom: 18,
-                }}
-              >
-                <h3 style={{ margin: "0 0 6px", fontSize: 18, fontWeight: 900, color: PALETTE.text }}>
-                  🧮 What-If Top-Up Simulator: Before Date vs. Up-to-Date Visualizer
-                </h3>
-                <p style={{ margin: "0 0 14px", fontSize: 13, color: PALETTE.soft }}>
-                  Simulate how much your money would be worth if you topped up on any <strong>Before Date</strong> (day-to-day historical buy-in price) compared to topping up <strong>Up-to-Date ({simulatorData.upToDateDate})</strong>.
-                </p>
-
-                {/* Simulator Input Controls */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: sm ? "1fr" : "1.2fr 1fr 1fr",
-                    gap: 12,
-                    backgroundColor: PALETTE.highContrast,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderRadius: 10,
-                    padding: 14,
-                    marginBottom: 14,
-                  }}
-                >
-                  {/* 1. Top-Up Money Input + Quick Presets */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.amber, display: "block", marginBottom: 6 }}>
-                      1. Simulated Top-Up Money ({modalFundMeta.currency})
-                    </label>
-                    <input
-                      type="number"
-                      step="500"
-                      value={simTopUpAmount}
-                      onChange={(e) => setSimTopUpAmount(e.target.value)}
-                      style={{
-                        width: "100%",
-                        minHeight: 44,
-                        backgroundColor: PALETTE.card,
-                        color: PALETTE.text,
-                        border: `2px solid ${PALETTE.amber}`,
-                        borderRadius: 8,
-                        padding: "8px 12px",
-                        fontSize: 16,
-                        fontWeight: 900,
-                      }}
-                    />
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-                      {TOPUP_PRESETS.map((amt) => (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => setSimTopUpAmount(String(amt))}
-                          style={{
-                            minHeight: 44,
-                            padding: "6px 10px",
-                            borderRadius: 6,
-                            backgroundColor:
-                              Number(simTopUpAmount) === amt ? PALETTE.amberBg : PALETTE.card,
-                            color: Number(simTopUpAmount) === amt ? PALETTE.amber : PALETTE.soft,
-                            border: `1px solid ${
-                              Number(simTopUpAmount) === amt ? PALETTE.amber : PALETTE.border
-                            }`,
-                            fontSize: 12,
-                            fontWeight: 800,
-                            cursor: "pointer",
-                          }}
-                        >
-                          +{fmtMoney(amt, modalFundMeta.currency, 0)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 2. Before Date Selector & Optional Custom NAVPU */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.blue, display: "block", marginBottom: 6 }}>
-                      2. Select &ldquo;Before Date&rdquo; (Any Historical Day)
-                    </label>
-                    <select
-                      value={simBeforeDate}
-                      onChange={(e) => {
-                        setSimBeforeDate(e.target.value);
-                        setSimCustomBeforeNavpu("");
-                      }}
-                      style={{
-                        width: "100%",
-                        minHeight: 44,
-                        backgroundColor: PALETTE.card,
-                        color: PALETTE.text,
-                        border: `2px solid ${PALETTE.blue}`,
-                        borderRadius: 8,
-                        padding: "8px 12px",
-                        fontSize: 14,
-                        fontWeight: 800,
-                      }}
-                    >
-                      {modalSeries.map((pt) => (
-                        <option key={pt.date} value={pt.date}>
-                          {pt.date} — NAVPU: {fmtMoney(pt.navpu, modalFundMeta.currency, 5)}
-                        </option>
-                      ))}
-                    </select>
-                    <div style={{ marginTop: 8 }}>
-                      <label style={{ fontSize: 11, color: PALETTE.muted, display: "block", marginBottom: 4 }}>
-                        Or override custom Before Date NAVPU:
-                      </label>
-                      <input
-                        type="number"
-                        step="0.00001"
-                        placeholder={`Default: ${simulatorData.beforeNavpu.toFixed(5)}`}
-                        value={simCustomBeforeNavpu}
-                        onChange={(e) => setSimCustomBeforeNavpu(e.target.value)}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.border}`,
-                          borderRadius: 8,
-                          padding: "6px 10px",
-                          fontSize: 13,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 3. Up-to-Date Future Target Growth Slider */}
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.green, display: "block", marginBottom: 6 }}>
-                      3. Up-to-Date ({simulatorData.upToDateDate}) Future Target Growth:{" "}
-                      <span style={{ color: PALETTE.text }}>
-                        {simUpToDateGrowthPct >= 0 ? "+" : ""}
-                        {simUpToDateGrowthPct}%
-                      </span>
-                    </label>
-                    <input
-                      type="range"
-                      min="-15"
-                      max="35"
-                      step="1"
-                      value={simUpToDateGrowthPct}
-                      onChange={(e) => setSimUpToDateGrowthPct(Number(e.target.value))}
-                      style={{
-                        width: "100%",
-                        minHeight: 44,
-                        cursor: "pointer",
-                      }}
-                    />
-                    <div style={{ fontSize: 12, color: PALETTE.soft, marginTop: 4, lineHeight: 1.4 }}>
-                      Up-to-Date NAVPU: <strong>{fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}</strong>
-                      <br />
-                      Projected Target NAVPU:{" "}
-                      <strong style={{ color: PALETTE.green }}>
-                        {fmtMoney(simulatorData.projectedNavpu, modalFundMeta.currency, 5)}
-                      </strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Side-by-Side Scenario Comparison Cards */}
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: sm ? "1fr" : "1fr 1fr",
-                    gap: 14,
-                  }}
-                >
-                  {/* Scenario A: Topped Up on Before Date */}
-                  <div
-                    style={{
-                      backgroundColor: PALETTE.highContrast,
-                      border: `2px solid ${PALETTE.green}`,
-                      borderRadius: 10,
-                      padding: 16,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <span
-                        style={{
-                          backgroundColor: PALETTE.greenBg,
-                          color: PALETTE.green,
-                          border: `1px solid ${PALETTE.green}`,
-                          padding: "3px 10px",
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 900,
-                        }}
-                      >
-                        ⏪ SCENARIO A · TOP-UP ON BEFORE DATE ({simulatorData.beforeDateEffective})
-                      </span>
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>New Money Put In</div>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: PALETTE.text }}>
-                          {fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency)}
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.blue, fontWeight: 700 }}>
-                          @ NAVPU {fmtMoney(simulatorData.beforeNavpu, modalFundMeta.currency, 5)}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>Units Bought on {simulatorData.beforeDateEffective}</div>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: PALETTE.amber }}>
-                          +{simulatorData.unitsBoughtBefore.toFixed(5)} units
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.soft }}>
-                          ({simulatorData.extraUnitsFromEarlierBuy >= 0 ? "+" : ""}
-                          {simulatorData.extraUnitsFromEarlierBuy.toFixed(5)} vs. buying today)
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 12,
-                        paddingTop: 12,
-                        borderTop: `1px solid ${PALETTE.border}`,
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 10,
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>
-                          Top-Up Money Worth Today ({simulatorData.upToDateDate})
-                        </div>
-                        <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.green }}>
-                          {fmtMoney(simulatorData.topUpValueTodayIfBoughtBefore, modalFundMeta.currency)}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 800,
-                            color: simulatorData.topUpProfitBefore >= 0 ? PALETTE.green : PALETTE.red,
-                          }}
-                        >
-                          {simulatorData.topUpProfitBefore >= 0 ? "▲ Profit: +" : "▼ Loss: "}
-                          {fmtMoney(simulatorData.topUpProfitBefore, modalFundMeta.currency)} (
-                          {simulatorData.topUpProfitPctBefore >= 0 ? "+" : ""}
-                          {simulatorData.topUpProfitPctBefore.toFixed(2)}%)
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>
-                          Total Fund Value Today (Existing + Top-Up)
-                        </div>
-                        <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.text }}>
-                          {fmtMoney(simulatorData.combinedValueTodayIfBoughtBefore, modalFundMeta.currency)}
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.soft }}>
-                          Baseline without Top-Up:{" "}
-                          <strong>{fmtMoney(simulatorData.baselineValueToday, modalFundMeta.currency)}</strong>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Scenario B: Top-Up Up-to-Date (Today) & Projected Forward */}
-                  <div
-                    style={{
-                      backgroundColor: PALETTE.highContrast,
-                      border: `2px solid ${PALETTE.blue}`,
-                      borderRadius: 10,
-                      padding: 16,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                      <span
-                        style={{
-                          backgroundColor: PALETTE.blueBg,
-                          color: PALETTE.blue,
-                          border: `1px solid ${PALETTE.blue}`,
-                          padding: "3px 10px",
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 900,
-                        }}
-                      >
-                        ⏩ SCENARIO B · TOP-UP UP-TO-DATE ({simulatorData.upToDateDate})
-                      </span>
-                    </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>New Money Top-Up Today</div>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: PALETTE.text }}>
-                          {fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency)}
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.blue, fontWeight: 700 }}>
-                          @ Up-to-Date NAVPU {fmtMoney(simulatorData.upToDateNavpu, modalFundMeta.currency, 5)}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>New Units Bought Today</div>
-                        <div style={{ fontSize: 18, fontWeight: 900, color: PALETTE.blue }}>
-                          +{simulatorData.unitsBoughtUpToDate.toFixed(5)} units
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.soft }}>
-                          New Total Units:{" "}
-                          <strong>{(simulatorData.existingUnits + simulatorData.unitsBoughtUpToDate).toFixed(5)}</strong>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        marginTop: 12,
-                        paddingTop: 12,
-                        borderTop: `1px solid ${PALETTE.border}`,
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr",
-                        gap: 10,
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>
-                          Immediate Combined Fund Value Today
-                        </div>
-                        <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.text }}>
-                          {fmtMoney(simulatorData.combinedValueImmediateUpToDate, modalFundMeta.currency)}
-                        </div>
-                        <div style={{ fontSize: 11, color: PALETTE.soft }}>
-                          ({fmtMoney(simulatorData.baselineValueToday, modalFundMeta.currency)} +{" "}
-                          {fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency)})
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ fontSize: 11, color: PALETTE.muted }}>
-                          Projected Total Value at {simUpToDateGrowthPct >= 0 ? "+" : ""}
-                          {simUpToDateGrowthPct}% NAVPU
-                        </div>
-                        <div style={{ fontSize: 22, fontWeight: 900, color: PALETTE.green }}>
-                          {fmtMoney(simulatorData.projectedCombinedValue, modalFundMeta.currency)}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 800,
-                            color: simulatorData.projectedGainOnTopUp >= 0 ? PALETTE.green : PALETTE.red,
-                          }}
-                        >
-                          Top-Up becomes {fmtMoney(simulatorData.projectedTopUpValue, modalFundMeta.currency)} (
-                          {simulatorData.projectedGainOnTopUp >= 0 ? "+" : ""}
-                          {fmtMoney(simulatorData.projectedGainOnTopUp, modalFundMeta.currency)})
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ── SECTION 2: NEW MONEY / TOP-UP LEDGER FOR THIS FUND ── */}
-            {(detailModalTab === "ALL" || detailModalTab === "TOPUPS") && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.cardElevated,
-                  border: `1px solid ${PALETTE.amber}`,
-                  borderRadius: 12,
-                  padding: 16,
-                  marginBottom: 18,
-                }}
-              >
-                <h3 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 900, color: PALETTE.text }}>
-                  💵 New Money / Top-Up Ledger — {modalFundMeta.fundName}
-                </h3>
-                <p style={{ margin: "0 0 12px", fontSize: 12, color: PALETTE.soft }}>
-                  Record actual new money top-ups (or monthly premium allocations) for this fund. We automatically compute the units bought using that date&apos;s NAVPU and track how much that top-up is worth today.
-                </p>
-
-                {canUpdate && (
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: sm ? "1fr" : "1fr 1fr 1fr 1fr 1.2fr auto",
-                      gap: 10,
-                      backgroundColor: PALETTE.highContrast,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 10,
-                      padding: 12,
-                      marginBottom: 14,
-                      alignItems: "end",
-                    }}
-                  >
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                        Transaction Type
-                      </label>
-                      <select
-                        value={newTopUpForm.type}
-                        onChange={(e) => setNewTopUpForm((p) => ({ ...p, type: e.target.value }))}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.border}`,
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          fontSize: 13,
-                        }}
-                      >
-                        <option value="TOP_UP">➕ Top-Up / New Money</option>
-                        <option value="CHARGE">➖ Admin / COI Charge</option>
-                        <option value="WITHDRAWAL">➖ Partial Withdrawal</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 800, color: PALETTE.amber, display: "block", marginBottom: 4 }}>
-                        New Money Amount ({modalFundMeta.currency})
-                      </label>
-                      <input
-                        type="number"
-                        step="100"
-                        value={newTopUpForm.amountPhp}
-                        onChange={(e) => setNewTopUpForm((p) => ({ ...p, amountPhp: e.target.value }))}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.amber}`,
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          fontSize: 13,
-                          fontWeight: 800,
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                        Top-Up Date
-                      </label>
-                      <input
-                        type="date"
-                        value={newTopUpForm.date}
-                        onChange={(e) => setNewTopUpForm((p) => ({ ...p, date: e.target.value }))}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.border}`,
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          fontSize: 13,
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                        Buy-In NAVPU (Optional)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.00001"
-                        placeholder={`Auto (${simulatorData.upToDateNavpu.toFixed(5)})`}
-                        value={newTopUpForm.customNavpu}
-                        onChange={(e) => setNewTopUpForm((p) => ({ ...p, customNavpu: e.target.value }))}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.border}`,
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          fontSize: 13,
-                        }}
-                      />
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 11, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                        Note / Reference
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Monthly Top-Up"
-                        value={newTopUpForm.note}
-                        onChange={(e) => setNewTopUpForm((p) => ({ ...p, note: e.target.value }))}
-                        style={{
-                          width: "100%",
-                          minHeight: 44,
-                          backgroundColor: PALETTE.card,
-                          color: PALETTE.text,
-                          border: `1px solid ${PALETTE.border}`,
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          fontSize: 13,
-                        }}
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleRecordModalTopUp}
-                      style={solidBtnStyle({
-                        bg: PALETTE.greenBg,
-                        fg: PALETTE.text,
-                        border: PALETTE.green,
-                      })}
-                    >
-                      ➕ Record Top-Up
-                    </button>
-                  </div>
-                )}
-
-                {modalFundEvents.length === 0 ? (
-                  <div
-                    style={{
-                      backgroundColor: PALETTE.highContrast,
-                      border: `1px dashed ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: 14,
-                      fontSize: 13,
-                      color: PALETTE.muted,
-                      textAlign: "center",
-                    }}
-                  >
-                    No new money top-ups recorded yet for <strong>{modalFundMeta.fundName}</strong>. Use the form above to log a real top-up or use the simulator above to test &ldquo;What-If&rdquo; scenarios!
-                  </div>
-                ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                      <thead>
-                        <tr style={{ borderBottom: `2px solid ${PALETTE.border}`, textAlign: "left", color: PALETTE.muted }}>
-                          <th style={{ padding: "8px 6px" }}>Date</th>
-                          <th style={{ padding: "8px 6px" }}>Type</th>
-                          <th style={{ padding: "8px 6px" }}>New Money Put In</th>
-                          <th style={{ padding: "8px 6px" }}>Buy-In NAVPU</th>
-                          <th style={{ padding: "8px 6px" }}>Units Delta</th>
-                          <th style={{ padding: "8px 6px" }}>Value Up-to-Date</th>
-                          <th style={{ padding: "8px 6px" }}>Gain / Loss</th>
-                          <th style={{ padding: "8px 6px" }}>Note</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {modalFundEvents.map((ev) => {
-                          const unitsAbs = Math.abs(Number(ev.unitsDelta || 0));
-                          const costBasis = Number(ev.amountPhp || ev.premiumAdded || unitsAbs * Number(ev.buyNavpu || simulatorData.upToDateNavpu));
-                          const valToday = Number((unitsAbs * simulatorData.upToDateNavpu).toFixed(2));
-                          const diff = Number((valToday - costBasis).toFixed(2));
-                          const diffPct = costBasis > 0 ? (diff / costBasis) * 100 : 0;
-                          return (
-                            <tr key={ev.id} style={{ borderBottom: `1px solid ${PALETTE.border}` }}>
-                              <td style={{ padding: "8px 6px", fontWeight: 700 }}>{ev.date}</td>
-                              <td style={{ padding: "8px 6px", fontWeight: 800, color: ev.unitsDelta >= 0 ? PALETTE.green : PALETTE.red }}>
-                                {ev.type}
-                              </td>
-                              <td style={{ padding: "8px 6px", fontWeight: 800 }}>
-                                {fmtMoney(costBasis, modalFundMeta.currency)}
-                              </td>
-                              <td style={{ padding: "8px 6px", color: PALETTE.blue, fontWeight: 700 }}>
-                                {ev.buyNavpu ? fmtMoney(ev.buyNavpu, modalFundMeta.currency, 5) : "—"}
-                              </td>
-                              <td style={{ padding: "8px 6px", fontWeight: 800, color: ev.unitsDelta >= 0 ? PALETTE.amber : PALETTE.red }}>
-                                {ev.unitsDelta >= 0 ? "+" : ""}
-                                {Number(ev.unitsDelta).toFixed(5)}
-                              </td>
-                              <td style={{ padding: "8px 6px", fontWeight: 900, color: PALETTE.green }}>
-                                {fmtMoney(valToday, modalFundMeta.currency)}
-                              </td>
-                              <td style={{ padding: "8px 6px", fontWeight: 800, color: diff >= 0 ? PALETTE.green : PALETTE.red }}>
-                                {diff >= 0 ? "+" : ""}
-                                {fmtMoney(diff, modalFundMeta.currency)} ({diffPct >= 0 ? "+" : ""}
-                                {diffPct.toFixed(2)}%)
-                              </td>
-                              <td style={{ padding: "8px 6px", color: PALETTE.soft }}>{ev.note || "—"}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* ── SECTION 3: SPECIFIC FUND DAY-TO-DAY HISTORICAL PRICE & VALUE TABLE ── */}
-            {(detailModalTab === "ALL" || detailModalTab === "HISTORY") && (
-              <div
-                style={{
-                  backgroundColor: PALETTE.cardElevated,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 12,
-                  padding: 16,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 10,
-                    marginBottom: 10,
-                  }}
-                >
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 900, color: PALETTE.text }}>
-                      📜 Day-to-Day Historical NAVPU Price & Fund Value Table — {modalFundMeta.fundName}
-                    </h3>
-                    <div style={{ fontSize: 12, color: PALETTE.muted, marginTop: 2 }}>
-                      Showing {simulatorData.filteredModalChartSeries.length} trading days ({modalRangeFilter} view) · Daily NAVPU price, 1-day price change, your actual fund value ({Number(simulatorData.existingUnits).toFixed(5)} units), and simulated top-up value.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setBackfillModalOpen(true)}
-                    style={solidBtnStyle({
-                      bg: PALETTE.highContrast,
-                      fg: PALETTE.soft,
-                      border: PALETTE.blue,
-                    })}
-                  >
-                    📥 Add / Backfill Historical NAVPU
-                  </button>
-                </div>
-
-                <div style={{ maxHeight: 380, overflowY: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                    <thead>
-                      <tr style={{ borderBottom: `2px solid ${PALETTE.border}`, textAlign: "left", color: PALETTE.muted }}>
-                        <th style={{ padding: "8px 6px" }}>Trading Date</th>
-                        <th style={{ padding: "8px 6px" }}>Daily NAVPU Price</th>
-                        <th style={{ padding: "8px 6px" }}>1D Price Change</th>
-                        <th style={{ padding: "8px 6px" }}>My Fund Value</th>
-                        <th style={{ padding: "8px 6px" }}>1D Value Chg</th>
-                        <th style={{ padding: "8px 6px" }}>
-                          Simulated w/ +{fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency, 0)}
-                        </th>
-                        <th style={{ padding: "8px 6px" }}>Source</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...simulatorData.filteredModalChartSeries].reverse().map((row) => (
-                        <tr key={row.date} style={{ borderBottom: `1px solid ${PALETTE.border}` }}>
-                          <td style={{ padding: "8px 6px", fontWeight: 800 }}>
-                            {row.date}
-                            {row.date === simulatorData.beforeDateEffective && (
-                              <span
-                                style={{
-                                  marginLeft: 6,
-                                  fontSize: 10,
-                                  padding: "2px 6px",
-                                  borderRadius: 4,
-                                  backgroundColor: PALETTE.amberBg,
-                                  color: PALETTE.amber,
-                                  fontWeight: 900,
-                                }}
-                              >
-                                BEFORE DATE
-                              </span>
-                            )}
-                            {row.date === simulatorData.upToDateDate && (
-                              <span
-                                style={{
-                                  marginLeft: 6,
-                                  fontSize: 10,
-                                  padding: "2px 6px",
-                                  borderRadius: 4,
-                                  backgroundColor: PALETTE.greenBg,
-                                  color: PALETTE.green,
-                                  fontWeight: 900,
-                                }}
-                              >
-                                UP-TO-DATE
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ padding: "8px 6px", color: PALETTE.blue, fontWeight: 900 }}>
-                            {fmtMoney(row.navpu, modalFundMeta.currency, 5)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "8px 6px",
-                              fontWeight: 800,
-                              color: row.navpuDelta >= 0 ? PALETTE.green : PALETTE.red,
-                            }}
-                          >
-                            {row.navpuDelta >= 0 ? "+" : ""}
-                            {row.navpuDelta.toFixed(5)} ({row.chgPct >= 0 ? "+" : ""}
-                            {row.chgPct.toFixed(2)}%)
-                          </td>
-                          <td style={{ padding: "8px 6px", color: PALETTE.text, fontWeight: 900 }}>
-                            {fmtMoney(row.baselineValue, modalFundMeta.currency, 2)}
-                          </td>
-                          <td
-                            style={{
-                              padding: "8px 6px",
-                              fontWeight: 800,
-                              color: row.valueDelta >= 0 ? PALETTE.green : PALETTE.red,
-                            }}
-                          >
-                            {row.valueDelta >= 0 ? "+" : ""}
-                            {fmtMoney(row.valueDelta, modalFundMeta.currency, 2)}
-                          </td>
-                          <td style={{ padding: "8px 6px", color: PALETTE.green, fontWeight: 900 }}>
-                            {fmtMoney(row.simulatedTotalValue, modalFundMeta.currency, 2)}
-                          </td>
-                          <td style={{ padding: "8px 6px", fontSize: 11, color: PALETTE.muted }}>{row.source}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+          </DialogContent>
+        )}
+      </Dialog>
 
       {/* ── Modal 1: Add / Edit Policy Fund Holding ── */}
-      {holdingModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99999,
-            backgroundColor: "rgba(2, 8, 20, 0.88)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 540,
-              backgroundColor: PALETTE.card,
-              border: `2px solid ${PALETTE.green}`,
-              borderRadius: 14,
-              padding: 22,
-              color: PALETTE.text,
-            }}
-          >
-            <h3 style={{ margin: "0 0 14px", fontSize: 19, fontWeight: 900 }}>
-              {editingHoldingId ? "✏️ Edit Policy Fund Units" : "➕ Add My PRULink Policy Holding"}
-            </h3>
+      <Dialog open={holdingModalOpen} onOpenChange={setHoldingModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {editingHoldingId ? "Edit Policy Fund Holding" : "Add PRULink Fund Holding"}
+            </DialogTitle>
+            <DialogDescription>
+              Update unit balance and statement date from your PruServices portal.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="hold-fund">PRULink Fund</Label>
+              <NativeSelect
+                id="hold-fund"
+                value={holdingForm.fundCode}
+                onChange={(e) => setHoldingForm((p) => ({ ...p, fundCode: e.target.value }))}
+              >
+                {PRULINK_FUND_CATALOG.map((f) => (
+                  <option key={f.fundCode} value={f.fundCode}>
+                    [{f.currency}] {f.fundName}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                  PRULink Fund
-                </label>
-                <select
-                  value={holdingForm.fundCode}
-                  onChange={(e) => setHoldingForm((p) => ({ ...p, fundCode: e.target.value }))}
-                  style={{
-                    width: "100%",
-                    minHeight: 44,
-                    backgroundColor: PALETTE.highContrast,
-                    color: PALETTE.text,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderRadius: 8,
-                    padding: "8px 12px",
-                    fontSize: 14,
-                  }}
-                >
-                  {PRULINK_FUND_CATALOG.map((f) => (
-                    <option key={f.fundCode} value={f.fundCode}>
-                      [{f.currency}] {f.fundName}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-1.5">
+              <Label htmlFor="hold-policy">Policy Plan Type</Label>
+              <NativeSelect
+                id="hold-policy"
+                value={holdingForm.policyType}
+                onChange={(e) => setHoldingForm((p) => ({ ...p, policyType: e.target.value }))}
+              >
+                {POLICY_TYPES.map((pt) => (
+                  <option key={pt} value={pt}>
+                    {pt}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="hold-units">Units Held</Label>
+                <Input
+                  id="hold-units"
+                  type="number"
+                  step="0.00001"
+                  placeholder="e.g. 9805.25945"
+                  value={holdingForm.units}
+                  onChange={(e) => setHoldingForm((p) => ({ ...p, units: e.target.value }))}
+                />
               </div>
-
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                  Policy Plan Type
-                </label>
-                <select
-                  value={holdingForm.policyType}
-                  onChange={(e) => setHoldingForm((p) => ({ ...p, policyType: e.target.value }))}
-                  style={{
-                    width: "100%",
-                    minHeight: 44,
-                    backgroundColor: PALETTE.highContrast,
-                    color: PALETTE.text,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderRadius: 8,
-                    padding: "8px 12px",
-                    fontSize: 14,
-                  }}
-                >
-                  {POLICY_TYPES.map((pt) => (
-                    <option key={pt} value={pt}>
-                      {pt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                    Number of Units Held *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.00001"
-                    placeholder="e.g. 9805.25945"
-                    value={holdingForm.units}
-                    onChange={(e) => setHoldingForm((p) => ({ ...p, units: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      minHeight: 44,
-                      backgroundColor: PALETTE.highContrast,
-                      color: PALETTE.text,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: "8px 12px",
-                      fontSize: 14,
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                    Total Premiums Paid (Optional)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="e.g. 60000"
-                    value={holdingForm.totalPremiumsPaid}
-                    onChange={(e) => setHoldingForm((p) => ({ ...p, totalPremiumsPaid: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      minHeight: 44,
-                      backgroundColor: PALETTE.highContrast,
-                      color: PALETTE.text,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: "8px 12px",
-                      fontSize: 14,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                    Account Section / Policy No.
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Initial Account"
-                    value={holdingForm.policyNo}
-                    onChange={(e) => setHoldingForm((p) => ({ ...p, policyNo: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      minHeight: 44,
-                      backgroundColor: PALETTE.highContrast,
-                      color: PALETTE.text,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: "8px 12px",
-                      fontSize: 14,
-                    }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, display: "block", marginBottom: 4 }}>
-                    Statement / As-Of Date
-                  </label>
-                  <input
-                    type="date"
-                    value={holdingForm.asOf}
-                    onChange={(e) => setHoldingForm((p) => ({ ...p, asOf: e.target.value }))}
-                    style={{
-                      width: "100%",
-                      minHeight: 44,
-                      backgroundColor: PALETTE.highContrast,
-                      color: PALETTE.text,
-                      border: `1px solid ${PALETTE.border}`,
-                      borderRadius: 8,
-                      padding: "8px 12px",
-                      fontSize: 14,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 8 }}>
-                {editingHoldingId ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleDeleteHolding(editingHoldingId);
-                      setHoldingModalOpen(false);
-                      setEditingHoldingId(null);
-                    }}
-                    style={solidBtnStyle({ bg: PALETTE.redBg, fg: PALETTE.red, border: PALETTE.red })}
-                  >
-                    🗑️ Remove Holding
-                  </button>
-                ) : (
-                  <span />
-                )}
-                <div style={{ display: "flex", gap: 10 }}>
-                  <button
-                    type="button"
-                    onClick={() => setHoldingModalOpen(false)}
-                    style={solidBtnStyle({ bg: PALETTE.highContrast, fg: PALETTE.soft, border: PALETTE.border })}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveHolding}
-                    style={solidBtnStyle({ bg: PALETTE.greenBg, fg: PALETTE.text, border: PALETTE.green })}
-                  >
-                    ✓ Save Policy Holding
-                  </button>
-                </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hold-prem">Total Premiums Paid (Opt.)</Label>
+                <Input
+                  id="hold-prem"
+                  type="number"
+                  step="0.01"
+                  placeholder="e.g. 60000"
+                  value={holdingForm.totalPremiumsPaid}
+                  onChange={(e) =>
+                    setHoldingForm((p) => ({ ...p, totalPremiumsPaid: e.target.value }))
+                  }
+                />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="hold-section">Account Section / Policy No.</Label>
+                <Input
+                  id="hold-section"
+                  type="text"
+                  placeholder="Initial Account"
+                  value={holdingForm.policyNo}
+                  onChange={(e) => setHoldingForm((p) => ({ ...p, policyNo: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="hold-asof">Statement Date</Label>
+                <Input
+                  id="hold-asof"
+                  type="date"
+                  value={holdingForm.asOf}
+                  onChange={(e) => setHoldingForm((p) => ({ ...p, asOf: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              {editingHoldingId && (
+                <Button
+                  variant="destructive"
+                  className="sm:mr-auto"
+                  onClick={() => {
+                    handleDeleteHolding(editingHoldingId);
+                    setHoldingModalOpen(false);
+                    setEditingHoldingId(null);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => setHoldingModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveHolding}>Save Holding</Button>
+            </DialogFooter>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* ── Modal 2: Log Unit Event (Top-Up / Charge / Withdrawal) ── */}
-      {unitEventModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99999,
-            backgroundColor: "rgba(2, 8, 20, 0.88)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 500,
-              backgroundColor: PALETTE.card,
-              border: `2px solid ${PALETTE.amber}`,
-              borderRadius: 14,
-              padding: 22,
-              color: PALETTE.text,
-            }}
-          >
-            <h3 style={{ margin: "0 0 14px", fontSize: 18, fontWeight: 900 }}>
-              📝 Log Policy Unit Change (Top-Up / Charge / Withdrawal)
-            </h3>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              <select
+      <Dialog open={unitEventModalOpen} onOpenChange={setUnitEventModalOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Log Policy Unit Activity</DialogTitle>
+            <DialogDescription>
+              Adjust units for premium top-ups, monthly COI charges, or partial withdrawals.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="uev-holding">Fund Holding</Label>
+              <NativeSelect
+                id="uev-holding"
                 value={unitEventForm.holdingId}
                 onChange={(e) => setUnitEventForm((p) => ({ ...p, holdingId: e.target.value }))}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 12px",
-                  fontSize: 14,
-                }}
               >
                 {holdings.map((h) => (
                   <option key={h.id} value={h.id}>
                     {h.fundName} ({Number(h.units).toFixed(5)} units)
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
+            </div>
 
-              <select
+            <div className="space-y-1.5">
+              <Label htmlFor="uev-type">Activity Type</Label>
+              <NativeSelect
+                id="uev-type"
                 value={unitEventForm.type}
                 onChange={(e) => setUnitEventForm((p) => ({ ...p, type: e.target.value }))}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 12px",
-                  fontSize: 14,
-                }}
               >
-                <option value="TOP_UP">➕ Premium Allocation / Top-Up (+Units)</option>
-                <option value="CHARGE">➖ Monthly Admin / COI Charge Deduction (-Units)</option>
-                <option value="WITHDRAWAL">➖ Partial Withdrawal (-Units)</option>
-              </select>
+                <option value="TOP_UP">Premium Allocation / Top-Up (+Units)</option>
+                <option value="CHARGE">Monthly Admin / COI Deduction (-Units)</option>
+                <option value="WITHDRAWAL">Partial Withdrawal (-Units)</option>
+              </NativeSelect>
+            </div>
 
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="uev-delta">Units Added or Deducted</Label>
+              <Input
+                id="uev-delta"
                 type="number"
                 step="0.00001"
-                placeholder="Units added or deducted (e.g. 125.45000)"
+                placeholder="e.g. 125.45000"
                 value={unitEventForm.unitsDelta}
                 onChange={(e) => setUnitEventForm((p) => ({ ...p, unitsDelta: e.target.value }))}
-                style={{
-                  minHeight: 44,
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: "8px 12px",
-                  fontSize: 14,
-                }}
               />
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 8 }}>
-                <button
-                  type="button"
-                  onClick={() => setUnitEventModalOpen(false)}
-                  style={solidBtnStyle({ bg: PALETTE.highContrast, fg: PALETTE.soft, border: PALETTE.border })}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveUnitEvent}
-                  style={solidBtnStyle({ bg: PALETTE.amberBg, fg: PALETTE.text, border: PALETTE.amber })}
-                >
-                  ✓ Apply Unit Change
-                </button>
-              </div>
             </div>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setUnitEventModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={handleSaveUnitEvent}>Apply Unit Change</Button>
+            </DialogFooter>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
 
       {/* ── Modal 3: Add / Bulk Import Historical NAVPU ── */}
-      {backfillModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99999,
-            backgroundColor: "rgba(2, 8, 20, 0.88)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              maxWidth: 580,
-              backgroundColor: PALETTE.card,
-              border: `2px solid ${PALETTE.blue}`,
-              borderRadius: 14,
-              padding: 22,
-              color: PALETTE.text,
-            }}
-          >
-            <h3 style={{ margin: "0 0 8px", fontSize: 18, fontWeight: 900 }}>
-              📥 Add or Import Historical NAVPU — {modalFundMeta?.fundName || selectedFundMeta.fundName}
-            </h3>
-            <p style={{ margin: "0 0 14px", fontSize: 12, color: PALETTE.muted }}>
-              Backfill past NAVPU unit prices from your PruServices portal or monthly Fund Fact Sheets.
-            </p>
-
-            {/* Single Date Entry */}
-            <div
-              style={{
-                backgroundColor: PALETTE.highContrast,
-                border: `1px solid ${PALETTE.border}`,
-                borderRadius: 10,
-                padding: 12,
-                marginBottom: 14,
-              }}
-            >
-              <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, marginBottom: 8 }}>
-                Quick Single Date Entry
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input
+      <Dialog open={backfillModalOpen} onOpenChange={setBackfillModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Import Historical NAVPU</DialogTitle>
+            <DialogDescription>
+              Backfill past NAVPU prices for {modalFundMeta?.fundName || selectedFundMeta.fundName}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border bg-secondary/30 p-3.5 space-y-2.5">
+              <div className="text-xs font-semibold text-foreground">Single Date Entry</div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <Input
                   type="date"
                   value={manualDate}
                   onChange={(e) => setManualDate(e.target.value)}
-                  style={{
-                    minHeight: 44,
-                    backgroundColor: PALETTE.card,
-                    color: PALETTE.text,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    fontSize: 13,
-                  }}
+                  className="sm:w-40"
                 />
-                <input
+                <Input
                   type="number"
                   step="0.00001"
                   placeholder="NAVPU (e.g. 1.61363)"
                   value={manualNavpu}
                   onChange={(e) => setManualNavpu(e.target.value)}
-                  style={{
-                    flex: 1,
-                    minHeight: 44,
-                    backgroundColor: PALETTE.card,
-                    color: PALETTE.text,
-                    border: `1px solid ${PALETTE.border}`,
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    fontSize: 13,
-                  }}
+                  className="flex-1"
                 />
-                <button
-                  type="button"
-                  onClick={handleAddManualPrice}
-                  style={solidBtnStyle({ bg: PALETTE.greenBg, fg: PALETTE.text, border: PALETTE.green })}
-                >
-                  + Add Price
-                </button>
+                <Button onClick={handleAddManualPrice} className="shrink-0">
+                  Add Price
+                </Button>
               </div>
             </div>
 
-            {/* Bulk CSV Paste */}
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 800, color: PALETTE.soft, marginBottom: 6 }}>
-                Bulk Paste (One "Date, NAVPU" per line — supports YYYY-MM-DD or DD-MMM-YY)
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="bulk-navpu">
+                Bulk Paste (One &ldquo;Date, NAVPU&rdquo; per line — YYYY-MM-DD or DD-MMM-YY)
+              </Label>
               <textarea
+                id="bulk-navpu"
                 rows={5}
                 placeholder={"2025-12-15, 1.5420\n2026-06-15, 1.6085\n13-Nov-26, 1.61363"}
                 value={bulkCsvText}
                 onChange={(e) => setBulkCsvText(e.target.value)}
-                style={{
-                  width: "100%",
-                  backgroundColor: PALETTE.highContrast,
-                  color: PALETTE.text,
-                  border: `1px solid ${PALETTE.border}`,
-                  borderRadius: 8,
-                  padding: 10,
-                  fontSize: 13,
-                  fontFamily: "monospace",
-                }}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-base md:text-xs font-mono text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 12 }}>
-              <button
-                type="button"
-                onClick={() => setBackfillModalOpen(false)}
-                style={solidBtnStyle({ bg: PALETTE.highContrast, fg: PALETTE.soft, border: PALETTE.border })}
-              >
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setBackfillModalOpen(false)}>
                 Close
-              </button>
-              <button
-                type="button"
-                onClick={handleBulkCsvImport}
-                style={solidBtnStyle({ bg: PALETTE.blueBg, fg: PALETTE.text, border: PALETTE.blue })}
-              >
-                📥 Import All Rows
-              </button>
-            </div>
+              </Button>
+              <Button onClick={handleBulkCsvImport}>
+                <Upload className="h-3.5 w-3.5" />
+                Import All Rows
+              </Button>
+            </DialogFooter>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

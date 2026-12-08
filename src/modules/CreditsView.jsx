@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/primitives';
 import { formatPeso } from '@/lib/utils';
+import { usePaginatedList } from '@/hooks/usePaginatedList';
+import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
 export default function CreditsView({
   credits = [],
@@ -39,6 +41,10 @@ export default function CreditsView({
   const collectionRate = allTotal > 0 ? (collectedTotal / allTotal) * 100 : 100;
 
   const list = view === 'pending' ? pending : paid;
+  const creditsPagination = usePaginatedList(list, {
+    defaultPageSize: 10,
+    resetKey: view,
+  });
 
   const openCreate = () => {
     setEditingId(null);
@@ -125,12 +131,19 @@ export default function CreditsView({
 
       <Card>
         <CardHeader className="pb-4">
-          <Tabs value={view} onValueChange={setView}>
-            <TabsList>
-              <TabsTrigger value="pending">Pending ({pending.length})</TabsTrigger>
-              <TabsTrigger value="paid">Collected ({paid.length})</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Tabs value={view} onValueChange={setView}>
+              <TabsList>
+                <TabsTrigger value="pending">Pending ({pending.length})</TabsTrigger>
+                <TabsTrigger value="paid">Collected ({paid.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <PageSizeSelect
+              value={creditsPagination.pageSize}
+              onChange={creditsPagination.setPageSize}
+              options={creditsPagination.pageSizeOptions}
+            />
+          </div>
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (
@@ -152,8 +165,9 @@ export default function CreditsView({
               }
             />
           ) : (
+            <>
             <div className="divide-y divide-border">
-              {list.map((item) => (
+              {creditsPagination.visibleItems.map((item) => (
                 <div
                   key={item.id}
                   className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
@@ -194,6 +208,8 @@ export default function CreditsView({
                 </div>
               ))}
             </div>
+            <DataPagination pagination={creditsPagination} itemLabel="receivables" />
+            </>
           )}
         </CardContent>
       </Card>
