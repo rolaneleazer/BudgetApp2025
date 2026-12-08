@@ -137,3 +137,76 @@ export function makeDefaultMonthData(withTemplate = false) {
     '20th': makeDefaultPeriod(withTemplate),
   };
 }
+
+export function getNextCutoff(year, monthIdx, periodKey) {
+  if (periodKey === '5th') {
+    const shortMonth = (MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3);
+    return {
+      year,
+      monthIdx,
+      monthKey: makeKey(year, monthIdx),
+      periodKey: '20th',
+      label: `${shortMonth} 20th`,
+      fullLabel: `${MONTH_NAMES[monthIdx]} ${year} (20th Payday)`,
+    };
+  }
+  const nextYear = monthIdx === 11 ? year + 1 : year;
+  const nextMonthIdx = monthIdx === 11 ? 0 : monthIdx + 1;
+  const shortMonth = (MONTH_NAMES[nextMonthIdx] || 'Jan').slice(0, 3);
+  return {
+    year: nextYear,
+    monthIdx: nextMonthIdx,
+    monthKey: makeKey(nextYear, nextMonthIdx),
+    periodKey: '5th',
+    label: `${shortMonth} 5th`,
+    fullLabel: `${MONTH_NAMES[nextMonthIdx]} ${nextYear} (5th Payday)`,
+  };
+}
+
+export function getExpenseBalanceMeta(item = {}) {
+  const category = classifyExpense(item.name);
+  const budget = Math.max(0, Number(item.budget) || 0);
+  const actual = Math.max(0, Number(item.amount) || 0);
+  const diff = budget - actual;
+  const isDebtOrRevolving =
+    category === 'Debt' ||
+    Boolean(item.linkedDebtId) ||
+    Boolean(item.carryOverFrom) ||
+    Boolean(item.carryOverTo);
+  const isObligation = isDebtOrRevolving || category === 'Fixed';
+  const remaining = isObligation && budget > 0 && actual < budget ? diff : 0;
+  const isPartial = isObligation && budget > 0 && actual > 0 && actual < budget;
+  const canCarryOver =
+    (isDebtOrRevolving && budget > 0 && actual < budget) ||
+    (category === 'Fixed' && budget > 0 && actual > 0 && actual < budget);
+
+  return {
+    category,
+    budget,
+    actual,
+    diff,
+    isDebtOrRevolving,
+    isObligation,
+    remaining,
+    isPartial,
+    canCarryOver,
+  };
+}
+
+export function matchDebtByName(expenseName = '', debts = []) {
+  const cleanExp = String(expenseName || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+  if (!cleanExp || !Array.isArray(debts) || debts.length === 0) return null;
+  const expTokens = cleanExp.split(/\s+/).filter((t) => t.length >= 2 && t !== 'cc' && t !== 'card' && t !== 'bill' && t !== 'loan');
+  for (const debt of debts) {
+    const cleanDebt = String(debt.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+    if (!cleanDebt) continue;
+    if (cleanDebt === cleanExp || cleanDebt.includes(cleanExp) || cleanExp.includes(cleanDebt)) {
+      return debt;
+    }
+    if (expTokens.some((tok) => cleanDebt.includes(tok))) {
+      return debt;
+    }
+  }
+  return null;
+}
+

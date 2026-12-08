@@ -4,12 +4,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Check,
   Trash2,
   Pencil,
   CalendarRange,
   Copy,
   X,
+  ArrowRightLeft,
+  ArrowRight,
+  CreditCard,
+  AlertCircle,
 } from 'lucide-react';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,16 +46,36 @@ import {
   classifyExpense,
   cn,
   formatPeso,
+  getExpenseBalanceMeta,
+  getNextCutoff,
   makeDefaultMonthData,
   makeDefaultPeriod,
   makeKey,
+  matchDebtByName,
+  parseKey,
 } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
+function formatCarryOverBreakdown(cf, fakeMode) {
+  if (!cf) return '';
+  const parts = [];
+  if ((Number(cf.remaining) || 0) > 0) parts.push(`${formatPeso(cf.remaining, fakeMode)} rem`);
+  if ((Number(cf.interest) || 0) > 0) {
+    const rateTxt = cf.interestRate > 0 ? ` (${cf.interestRate}%)` : '';
+    parts.push(`+${formatPeso(cf.interest, fakeMode)} int${rateTxt}`);
+  }
+  if ((Number(cf.newCharges) || 0) > 0) parts.push(`+${formatPeso(cf.newCharges, fakeMode)} new`);
+  const summary = parts.join(' ');
+  const noteTxt = cf.note ? ` · ${cf.note}` : '';
+  return `From ${cf.sourceLabel || 'prev cutoff'}${summary ? `: ${summary}` : ''}${noteTxt}`;
+}
+
 export default function BudgetView({
   budgetData = {},
   setBudgetData,
+  debts = [],
+  setDebts = () => {},
   fakeMode = false,
   readOnly = false,
   canWrite = true,
@@ -63,15 +86,56 @@ export default function BudgetView({
   const [monthIdx, setMonthIdx] = useState(now.getMonth());
   const [activeTab, setActiveTab] = useState(now.getDate() <= 15 ? '5th' : '20th');
   const [onlyUnpaid, setOnlyUnpaid] = useState(false);
+
   const [expenseDialogOpen, setExpenseDialogOpen] = useState(false);
   const [editingIdx, setEditingIdx] = useState(null);
-  const [expenseForm, setExpenseForm] = useState({ name: '', budget: '', amount: '', done: false });
+  const [expenseForm, setExpenseForm] = useState({
+    name: '',
+    budget: '',
+    amount: '',
+    done: false,
+    linkedDebtId: '',
+    syncToDebt: false,
+  });
   const [confirmDeleteIdx, setConfirmDeleteIdx] = useState(null);
+
+  const [carryOverOpen, setCarryOverOpen] = useState(false);
+  const [carryOverIdx, setCarryOverIdx] = useState(null);
+  const [carryOverForm, setCarryOverForm] = useState({
+    remaining: '0',
+    interestMode: 'percent',
+    interestRate: '0',
+    interestFlat: '0',
+    newCharges: '0',
+    note: '',
+    mergeMode: 'add',
+    markCurrentPaid: true,
+    linkedDebtId: '',
+    syncToDebt: false,
+  });
 
   const monthKey = makeKey(year, monthIdx);
   const monthData = budgetData[monthKey] || makeDefaultMonthData(false);
   const periodKey = activeTab === '20th' ? '20th' : '5th';
   const periodData = monthData[periodKey] || makeDefaultPeriod(false);
+
+  const nextCutoff = useMemo(
+    () => getNextCutoff(year, monthIdx, periodKey),
+    [year, monthIdx, periodKey]
+  );
+
+  const currentCutoffLabel = useMemo(
+    () => `${(MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3)} ${periodKey}`,
+    [monthIdx, periodKey]
+  );
+
+  const debtsById = useMemo(() => {
+    const map = {};
+    (debts || []).forEach((d) => {
+      if (d?.id) map[d.id] = d;
+    });
+    return map;
+  }, [debts]);
 
   const monthStats = useMemo(() => calcMonth(monthData), [monthData]);
   const periodStats = useMemo(() => calcSummary(periodData), [periodData]);
@@ -94,6 +158,17 @@ export default function BudgetView({
 
   const paidPct = activeStats.expenses > 0 ? Math.min(100, (activeStats.paid / activeStats.expenses) * 100) : 0;
 
+  const unrolledRemainingItems = useMemo(() => {
+    return (periodData.expenses || [])
+      .map((item, idx) => ({ item, idx, meta: getExpenseBalanceMeta(item) }))
+      .filter(({ item, meta }) => meta.canCarryOver && meta.remaining > 0 && !item.carryOverTo);
+  }, [periodData.expenses]);
+
+  const totalUnrolledRemaining = useMemo(
+    () => unrolledRemainingItems.reduce((s, r) => s + r.meta.remaining, 0),
+    [unrolledRemainingItems]
+  );
+
   const updatePeriod = (updater) => {
     if (readOnly) return;
     setBudgetData((prev) => {
@@ -108,6 +183,13 @@ export default function BudgetView({
         },
       };
     });
+  };
+
+  const jumpToCutoff = (targetMonthKey, targetPeriodKey) => {
+    const parsed = parseKey(targetMonthKey);
+    setYear(parsed.year);
+    setMonthIdx(parsed.monthIdx);
+    setActiveTab(targetPeriodKey === '20th' ? '20th' : '5th');
   };
 
   const handlePrevMonth = () => {
@@ -138,27 +220,56 @@ export default function BudgetView({
       toast.error(`No saved budget found for ${MONTH_NAMES[prevMi]} ${prevYear}.`);
       return;
     }
+    const cleanTemplateItem = (e) => {
+      const { carryOverTo, carryOverFrom, syncedDebtPaid, ...rest } = e;
+      return { ...rest, done: false };
+    };
     setBudgetData((prev) => ({
       ...prev,
       [monthKey]: {
         '5th': {
           salary: source['5th']?.salary || 0,
           ot: { weekday: 0, weekend: 0 },
-          expenses: (source['5th']?.expenses || []).map((e) => ({ ...e, done: false })),
+          expenses: (source['5th']?.expenses || []).map(cleanTemplateItem),
         },
         '20th': {
           salary: source['20th']?.salary || 0,
           ot: { weekday: 0, weekend: 0 },
-          expenses: (source['20th']?.expenses || []).map((e) => ({ ...e, done: false })),
+          expenses: (source['20th']?.expenses || []).map(cleanTemplateItem),
         },
       },
     }));
     toast.success(`Copied template from ${MONTH_NAMES[prevMi]} ${prevYear}`);
   };
 
+  const applyDebtDeltaSync = (debtId, previousSyncedPaid, newPaidAmount) => {
+    if (!debtId || !setDebts) return { synced: false, delta: 0, cardName: '' };
+    const card = debtsById[debtId];
+    if (!card) return { synced: false, delta: 0, cardName: '' };
+    const prevVal = Math.max(0, Number(previousSyncedPaid) || 0);
+    const nextVal = Math.max(0, Number(newPaidAmount) || 0);
+    const delta = nextVal - prevVal;
+    if (delta === 0) return { synced: true, delta: 0, cardName: card.name };
+    setDebts((prev) =>
+      prev.map((d) =>
+        d.id === debtId
+          ? { ...d, balance: Math.max(0, (Number(d.balance) || 0) - delta) }
+          : d
+      )
+    );
+    return { synced: true, delta, cardName: card.name };
+  };
+
   const openAddExpense = () => {
     setEditingIdx(null);
-    setExpenseForm({ name: '', budget: '', amount: '', done: false });
+    setExpenseForm({
+      name: '',
+      budget: '',
+      amount: '',
+      done: false,
+      linkedDebtId: '',
+      syncToDebt: false,
+    });
     setExpenseDialogOpen(true);
   };
 
@@ -169,34 +280,294 @@ export default function BudgetView({
       budget: String(exp.budget ?? 0),
       amount: String(exp.amount ?? 0),
       done: Boolean(exp.done),
+      linkedDebtId: exp.linkedDebtId || '',
+      syncToDebt: false,
     });
     setExpenseDialogOpen(true);
   };
 
-  const handleSaveExpense = (e) => {
-    e.preventDefault();
+  const saveExpenseItem = (openCarryAfter = false) => {
     if (readOnly) return;
     const name = expenseForm.name.trim();
     if (!name) {
       toast.error('Please enter an expense label.');
       return;
     }
-    const budget = Number(expenseForm.budget) || 0;
-    const amount = expenseForm.amount === '' ? budget : Number(expenseForm.amount) || 0;
-    const entry = { name, budget, amount, done: Boolean(expenseForm.done) };
+    const budget = Math.max(0, Number(expenseForm.budget) || 0);
+    const amount = expenseForm.amount === '' ? budget : Math.max(0, Number(expenseForm.amount) || 0);
+    const existing = editingIdx !== null ? (periodData.expenses || [])[editingIdx] : null;
+    const linkedDebtId = expenseForm.linkedDebtId || '';
 
+    const prevSyncedForCard =
+      existing && existing.linkedDebtId === linkedDebtId
+        ? Math.max(0, Number(existing.syncedDebtPaid) || 0)
+        : 0;
+
+    let nextSyncedPaid = prevSyncedForCard;
+    let syncNote = '';
+    if (expenseForm.syncToDebt && linkedDebtId && amount > 0) {
+      const res = applyDebtDeltaSync(linkedDebtId, prevSyncedForCard, amount);
+      if (res.synced) {
+        nextSyncedPaid = amount;
+        if (res.delta > 0) {
+          syncNote = ` · Deducted ${formatPeso(res.delta, fakeMode)} from ${res.cardName}`;
+        } else if (res.delta < 0) {
+          syncNote = ` · Adjusted ${res.cardName} by +${formatPeso(Math.abs(res.delta), fakeMode)}`;
+        }
+      }
+    }
+
+    const entry = {
+      ...(existing || {}),
+      name,
+      budget,
+      amount,
+      done: Boolean(expenseForm.done),
+      linkedDebtId: linkedDebtId || undefined,
+      syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
+    };
+
+    // If user paid the full budget after previously carrying over, clear stale carryOverTo marker
+    if (amount >= budget && entry.carryOverTo) {
+      delete entry.carryOverTo;
+    }
+
+    let savedIdx = editingIdx;
     updatePeriod((pd) => {
       const list = [...(pd.expenses || [])];
       if (editingIdx !== null && editingIdx >= 0 && editingIdx < list.length) {
         list[editingIdx] = entry;
       } else {
+        savedIdx = list.length;
         list.push(entry);
       }
       return { ...pd, expenses: list };
     });
 
-    toast.success(editingIdx !== null ? `Updated ${name}` : `Added ${name}`);
+    toast.success(`${editingIdx !== null ? 'Updated' : 'Added'} ${name}${syncNote}`);
     setExpenseDialogOpen(false);
+
+    if (openCarryAfter && budget > amount) {
+      openCarryOverModal(entry, savedIdx);
+    }
+  };
+
+  const handleSaveExpense = (e) => {
+    e.preventDefault();
+    saveExpenseItem(false);
+  };
+
+  const openCarryOverModal = (exp, idx) => {
+    const budget = Math.max(0, Number(exp.budget) || 0);
+    const actual = Math.max(0, Number(exp.amount) || 0);
+    const defaultRemaining = Math.max(0, budget - actual);
+    const linkedId = exp.linkedDebtId || '';
+    const linkedCard = linkedId ? debtsById[linkedId] : null;
+    const prevCarry = exp.carryOverTo;
+
+    const targetMonth = budgetData[nextCutoff.monthKey];
+    const targetExpenses = targetMonth?.[nextCutoff.periodKey]?.expenses || [];
+    const existingTarget = targetExpenses.find(
+      (e) => (e.name || '').trim().toLowerCase() === (exp.name || '').trim().toLowerCase()
+    );
+    const existingTargetHasBudget = existingTarget && (Number(existingTarget.budget) || 0) > 0;
+
+    setCarryOverIdx(idx);
+    setCarryOverForm({
+      remaining: String(defaultRemaining),
+      interestMode: prevCarry?.interestMode || 'percent',
+      interestRate:
+        prevCarry?.interestRate !== undefined
+          ? String(prevCarry.interestRate)
+          : linkedCard && Number(linkedCard.apr) > 0
+            ? String(linkedCard.apr)
+            : '0',
+      interestFlat: prevCarry?.interestFlat !== undefined ? String(prevCarry.interestFlat) : '0',
+      newCharges: prevCarry?.newCharges !== undefined ? String(prevCarry.newCharges) : '0',
+      note: prevCarry?.note || '',
+      mergeMode: prevCarry && existingTargetHasBudget ? 'replace' : 'add',
+      markCurrentPaid: actual > 0,
+      linkedDebtId: linkedId,
+      syncToDebt: false,
+    });
+    setCarryOverOpen(true);
+  };
+
+  const carryOverSourceItem =
+    carryOverIdx !== null ? (periodData.expenses || [])[carryOverIdx] || null : null;
+
+  const carryOverCalc = useMemo(() => {
+    const remaining = Math.max(0, Number(carryOverForm.remaining) || 0);
+    const interestRate = Math.max(0, Number(carryOverForm.interestRate) || 0);
+    const interestFlat = Math.max(0, Number(carryOverForm.interestFlat) || 0);
+    const interest =
+      carryOverForm.interestMode === 'percent'
+        ? Math.round((remaining * interestRate) / 100)
+        : Math.round(interestFlat);
+    const newCharges = Math.max(0, Number(carryOverForm.newCharges) || 0);
+    const carryTotal = remaining + interest + newCharges;
+
+    const targetExpenses =
+      budgetData[nextCutoff.monthKey]?.[nextCutoff.periodKey]?.expenses || [];
+    const existingTargetIdx = carryOverSourceItem
+      ? targetExpenses.findIndex(
+          (e) =>
+            (e.name || '').trim().toLowerCase() ===
+            (carryOverSourceItem.name || '').trim().toLowerCase()
+        )
+      : -1;
+    const existingTarget = existingTargetIdx >= 0 ? targetExpenses[existingTargetIdx] : null;
+    const existingTargetBudget = existingTarget ? Math.max(0, Number(existingTarget.budget) || 0) : 0;
+    const finalNextBudget =
+      existingTarget && existingTargetBudget > 0 && carryOverForm.mergeMode === 'add'
+        ? existingTargetBudget + carryTotal
+        : carryTotal;
+
+    return {
+      remaining,
+      interestRate,
+      interest,
+      newCharges,
+      carryTotal,
+      existingTargetIdx,
+      existingTarget,
+      existingTargetBudget,
+      finalNextBudget,
+    };
+  }, [carryOverForm, budgetData, nextCutoff, carryOverSourceItem]);
+
+  const handleConfirmCarryOver = (e) => {
+    e.preventDefault();
+    if (readOnly || !canUpdate || !carryOverSourceItem || carryOverIdx === null) return;
+    if (carryOverCalc.carryTotal <= 0) {
+      toast.error('Enter a remaining balance or charge greater than ₱0 to carry over.');
+      return;
+    }
+
+    const srcActual = Math.max(0, Number(carryOverSourceItem.amount) || 0);
+    const linkedDebtId = carryOverForm.linkedDebtId || '';
+    const prevSyncedForCard =
+      carryOverSourceItem.linkedDebtId === linkedDebtId
+        ? Math.max(0, Number(carryOverSourceItem.syncedDebtPaid) || 0)
+        : 0;
+
+    let nextSyncedPaid = prevSyncedForCard;
+    let debtSyncMsg = '';
+    if (carryOverForm.syncToDebt && linkedDebtId && srcActual > 0) {
+      const res = applyDebtDeltaSync(linkedDebtId, prevSyncedForCard, srcActual);
+      if (res.synced) {
+        nextSyncedPaid = srcActual;
+        if (res.delta > 0) {
+          debtSyncMsg = ` and deducted ${formatPeso(res.delta, fakeMode)} from ${res.cardName}`;
+        }
+      }
+    }
+
+    const carryMetaTo = {
+      monthKey: nextCutoff.monthKey,
+      periodKey: nextCutoff.periodKey,
+      targetLabel: nextCutoff.label,
+      amount: carryOverCalc.carryTotal,
+      remaining: carryOverCalc.remaining,
+      interestMode: carryOverForm.interestMode,
+      interestRate: carryOverForm.interestMode === 'percent' ? carryOverCalc.interestRate : 0,
+      interestFlat: carryOverForm.interestMode === 'flat' ? carryOverCalc.interest : 0,
+      interest: carryOverCalc.interest,
+      newCharges: carryOverCalc.newCharges,
+      note: carryOverForm.note.trim(),
+    };
+
+    const carryMetaFrom = {
+      monthKey,
+      periodKey,
+      sourceLabel: currentCutoffLabel,
+      remaining: carryOverCalc.remaining,
+      interest: carryOverCalc.interest,
+      interestRate: carryOverForm.interestMode === 'percent' ? carryOverCalc.interestRate : 0,
+      newCharges: carryOverCalc.newCharges,
+      note: carryOverForm.note.trim(),
+    };
+
+    setBudgetData((prev) => {
+      const srcMonth = prev[monthKey] || makeDefaultMonthData(false);
+      const srcPeriod = srcMonth[periodKey] || makeDefaultPeriod(false);
+      const srcExpenses = [...(srcPeriod.expenses || [])];
+      if (carryOverIdx >= 0 && carryOverIdx < srcExpenses.length) {
+        srcExpenses[carryOverIdx] = {
+          ...srcExpenses[carryOverIdx],
+          done: carryOverForm.markCurrentPaid ? true : Boolean(srcExpenses[carryOverIdx].done),
+          linkedDebtId: linkedDebtId || undefined,
+          syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
+          carryOverTo: carryMetaTo,
+        };
+      }
+
+      const updatedSrcMonth = {
+        ...srcMonth,
+        [periodKey]: { ...srcPeriod, expenses: srcExpenses },
+      };
+
+      const sameMonth = nextCutoff.monthKey === monthKey;
+      const tgtMonth = sameMonth
+        ? updatedSrcMonth
+        : (prev[nextCutoff.monthKey] || makeDefaultMonthData(false));
+      const tgtPeriod = tgtMonth[nextCutoff.periodKey] || makeDefaultPeriod(false);
+      const tgtExpenses = [...(tgtPeriod.expenses || [])];
+
+      const matchIdx = tgtExpenses.findIndex(
+        (item) =>
+          (item.name || '').trim().toLowerCase() ===
+          (carryOverSourceItem.name || '').trim().toLowerCase()
+      );
+
+      if (matchIdx >= 0) {
+        const existingTgt = tgtExpenses[matchIdx];
+        const prevBudget = Math.max(0, Number(existingTgt.budget) || 0);
+        const prevAmount = Math.max(0, Number(existingTgt.amount) || 0);
+        const shouldAdd = prevBudget > 0 && carryOverForm.mergeMode === 'add';
+        const nextBudget = shouldAdd ? prevBudget + carryOverCalc.carryTotal : carryOverCalc.carryTotal;
+        const nextAmount = shouldAdd
+          ? (prevAmount > 0 ? prevAmount + carryOverCalc.carryTotal : nextBudget)
+          : nextBudget;
+
+        tgtExpenses[matchIdx] = {
+          ...existingTgt,
+          budget: nextBudget,
+          amount: nextAmount,
+          done: false,
+          linkedDebtId: linkedDebtId || existingTgt.linkedDebtId || undefined,
+          carryOverFrom: carryMetaFrom,
+        };
+      } else {
+        tgtExpenses.push({
+          name: carryOverSourceItem.name,
+          budget: carryOverCalc.carryTotal,
+          amount: carryOverCalc.carryTotal,
+          done: false,
+          linkedDebtId: linkedDebtId || undefined,
+          carryOverFrom: carryMetaFrom,
+        });
+      }
+
+      const updatedTgtMonth = {
+        ...tgtMonth,
+        [nextCutoff.periodKey]: { ...tgtPeriod, expenses: tgtExpenses },
+      };
+
+      if (sameMonth) {
+        return { ...prev, [monthKey]: updatedTgtMonth };
+      }
+      return {
+        ...prev,
+        [monthKey]: updatedSrcMonth,
+        [nextCutoff.monthKey]: updatedTgtMonth,
+      };
+    });
+
+    toast.success(
+      `Carried ${formatPeso(carryOverCalc.carryTotal, fakeMode)} for ${carryOverSourceItem.name} to ${nextCutoff.label}${debtSyncMsg}`
+    );
+    setCarryOverOpen(false);
   };
 
   const toggleExpensePaid = (idx) => {
@@ -219,7 +590,7 @@ export default function BudgetView({
 
   const visibleExpenses = useMemo(() => {
     return (periodData.expenses || [])
-      .map((item, idx) => ({ item, idx }))
+      .map((item, idx) => ({ item, idx, meta: getExpenseBalanceMeta(item) }))
       .filter(({ item }) => !onlyUnpaid || !item.done);
   }, [periodData.expenses, onlyUnpaid]);
 
@@ -243,6 +614,37 @@ export default function BudgetView({
       actual: Math.round(v.a),
     }));
   }, [monthData]);
+
+  // Live edit form helpers
+  const editBudgetNum = Math.max(0, Number(expenseForm.budget) || 0);
+  const editActualNum = expenseForm.amount === '' ? editBudgetNum : Math.max(0, Number(expenseForm.amount) || 0);
+  const editRemainingNum = editBudgetNum > editActualNum ? editBudgetNum - editActualNum : 0;
+  const editSuggestedDebt = useMemo(
+    () => (!expenseForm.linkedDebtId ? matchDebtByName(expenseForm.name, debts) : null),
+    [expenseForm.name, expenseForm.linkedDebtId, debts]
+  );
+  const editLinkedCard = expenseForm.linkedDebtId ? debtsById[expenseForm.linkedDebtId] : null;
+  const editExistingItem = editingIdx !== null ? (periodData.expenses || [])[editingIdx] : null;
+  const editPrevSynced =
+    editExistingItem && editExistingItem.linkedDebtId === expenseForm.linkedDebtId
+      ? Math.max(0, Number(editExistingItem.syncedDebtPaid) || 0)
+      : 0;
+  const editSyncDelta = editActualNum - editPrevSynced;
+
+  const carryLinkedCard = carryOverForm.linkedDebtId ? debtsById[carryOverForm.linkedDebtId] : null;
+  const carrySuggestedDebt = useMemo(
+    () =>
+      !carryOverForm.linkedDebtId && carryOverSourceItem
+        ? matchDebtByName(carryOverSourceItem.name, debts)
+        : null,
+    [carryOverForm.linkedDebtId, carryOverSourceItem, debts]
+  );
+  const carrySrcActual = carryOverSourceItem ? Math.max(0, Number(carryOverSourceItem.amount) || 0) : 0;
+  const carryPrevSynced =
+    carryOverSourceItem && carryOverSourceItem.linkedDebtId === carryOverForm.linkedDebtId
+      ? Math.max(0, Number(carryOverSourceItem.syncedDebtPaid) || 0)
+      : 0;
+  const carrySyncDelta = carrySrcActual - carryPrevSynced;
 
   return (
     <div className="space-y-5">
@@ -448,7 +850,42 @@ export default function BudgetView({
                   />
                 </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-3">
+                {/* Unrolled Partial Debt / Bill Callout */}
+                {unrolledRemainingItems.length > 0 && canUpdate && !readOnly && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5">
+                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                      <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+                      <div className="text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                        <span className="font-semibold font-mono tabular-nums">
+                          {formatPeso(totalUnrolledRemaining, fakeMode)}
+                        </span>{' '}
+                        unpaid remaining across{' '}
+                        <span className="font-semibold">
+                          {unrolledRemainingItems.length === 1
+                            ? unrolledRemainingItems[0].item.name
+                            : `${unrolledRemainingItems.length} bills`}
+                        </span>
+                        . Roll unpaid balances to <span className="font-semibold">{nextCutoff.label}</span> with optional interest &amp; new charges.
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      className="shrink-0 border-amber-500/40 bg-background/80 text-amber-700 hover:bg-amber-500/15 hover:text-amber-800 dark:text-amber-300 dark:hover:text-amber-200 w-full sm:w-auto"
+                      onClick={() =>
+                        openCarryOverModal(
+                          unrolledRemainingItems[0].item,
+                          unrolledRemainingItems[0].idx
+                        )
+                      }
+                    >
+                      <ArrowRightLeft className="h-3.5 w-3.5" />
+                      Carry Over {unrolledRemainingItems.length === 1 ? '' : unrolledRemainingItems[0].item.name} → {nextCutoff.label}
+                    </Button>
+                  </div>
+                )}
+
                 {visibleExpenses.length === 0 ? (
                   <EmptyState
                     icon={CalendarRange}
@@ -479,16 +916,22 @@ export default function BudgetView({
                             <TableHead>Category</TableHead>
                             <TableHead className="text-right">Budget</TableHead>
                             <TableHead className="text-right">Actual</TableHead>
-                            <TableHead className="text-right">Variance</TableHead>
+                            <TableHead className="text-right">Status / Variance</TableHead>
                             {canUpdate && !readOnly && <TableHead className="text-right">Actions</TableHead>}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {expensesPagination.visibleItems.map(({ item, idx }) => {
-                            const diff = (Number(item.budget) || 0) - (Number(item.amount) || 0);
+                          {expensesPagination.visibleItems.map(({ item, idx, meta }) => {
                             const isConfirming = confirmDeleteIdx === idx;
+                            const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
+                            const rolledInfo = item.carryOverTo;
+                            const carriedFromInfo = item.carryOverFrom;
+
                             return (
-                              <TableRow key={`${item.name}-${idx}`} className={cn(item.done && 'opacity-65')}>
+                              <TableRow
+                                key={`${item.name}-${idx}`}
+                                className={cn(item.done && !meta.isPartial && 'opacity-65')}
+                              >
                                 <TableCell className="w-12">
                                   <Checkbox
                                     checked={Boolean(item.done)}
@@ -497,29 +940,72 @@ export default function BudgetView({
                                     aria-label={`Mark ${item.name} as ${item.done ? 'unpaid' : 'paid'}`}
                                   />
                                 </TableCell>
-                                <TableCell className={cn('font-medium', item.done && 'line-through')}>
-                                  {item.name}
+                                <TableCell className="max-w-[280px]">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span
+                                      className={cn(
+                                        'font-medium text-foreground',
+                                        item.done && !meta.isPartial && 'line-through text-muted-foreground'
+                                      )}
+                                    >
+                                      {item.name}
+                                    </span>
+                                    {linkedCard && (
+                                      <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                        <CreditCard className="h-2.5 w-2.5" />
+                                        {linkedCard.name}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {carriedFromInfo && (
+                                    <div className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400/90 leading-snug">
+                                      {formatCarryOverBreakdown(carriedFromInfo, fakeMode)}
+                                    </div>
+                                  )}
+                                  {rolledInfo && (
+                                    <button
+                                      type="button"
+                                      onClick={() => jumpToCutoff(rolledInfo.monthKey, rolledInfo.periodKey)}
+                                      className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 hover:underline cursor-pointer"
+                                    >
+                                      <span>
+                                        Rolled {formatPeso(rolledInfo.amount, fakeMode)} → {rolledInfo.targetLabel}
+                                      </span>
+                                      <ArrowRight className="h-3 w-3" />
+                                    </button>
+                                  )}
                                 </TableCell>
                                 <TableCell className="text-xs text-muted-foreground">
-                                  {classifyExpense(item.name)}
+                                  {meta.category}
                                 </TableCell>
                                 <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                                  {formatPeso(item.budget, fakeMode)}
+                                  {formatPeso(meta.budget, fakeMode)}
                                 </TableCell>
                                 <TableCell className="text-right font-mono font-semibold tabular-nums">
-                                  {formatPeso(item.amount, fakeMode)}
+                                  {formatPeso(meta.actual, fakeMode)}
                                 </TableCell>
-                                <TableCell
-                                  className={cn(
-                                    'text-right font-mono text-xs font-medium tabular-nums',
-                                    diff < 0
-                                      ? 'text-rose-600 dark:text-rose-400'
-                                      : diff > 0
-                                        ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-muted-foreground'
+                                <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+                                  {meta.diff < 0 ? (
+                                    <span className="text-rose-600 dark:text-rose-400">
+                                      {formatPeso(meta.diff, fakeMode)}
+                                    </span>
+                                  ) : meta.remaining > 0 ? (
+                                    rolledInfo ? (
+                                      <span className="text-sky-600 dark:text-sky-400">
+                                        Partial · {formatPeso(meta.remaining, fakeMode)} rolled
+                                      </span>
+                                    ) : (
+                                      <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                        {formatPeso(meta.remaining, fakeMode)} left
+                                      </span>
+                                    )
+                                  ) : meta.diff > 0 ? (
+                                    <span className="text-emerald-600 dark:text-emerald-400">
+                                      +{formatPeso(meta.diff, fakeMode)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-muted-foreground">On target</span>
                                   )}
-                                >
-                                  {diff === 0 ? 'On target' : `${diff > 0 ? '+' : ''}${formatPeso(diff, fakeMode)}`}
                                 </TableCell>
                                 {canUpdate && !readOnly && (
                                   <TableCell className="text-right">
@@ -535,6 +1021,23 @@ export default function BudgetView({
                                         </>
                                       ) : (
                                         <>
+                                          {meta.canCarryOver && (
+                                            <Button
+                                              variant="outline"
+                                              size="xs"
+                                              className={cn(
+                                                'mr-0.5',
+                                                rolledInfo
+                                                  ? 'border-sky-500/35 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
+                                                  : 'border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
+                                              )}
+                                              onClick={() => openCarryOverModal(item, idx)}
+                                              title={`Carry over remaining balance to ${nextCutoff.label}`}
+                                            >
+                                              <ArrowRightLeft className="h-3 w-3" />
+                                              {rolledInfo ? 'Adjust' : 'Carry Over'}
+                                            </Button>
+                                          )}
                                           <Button variant="ghost" size="iconSm" onClick={() => openEditExpense(item, idx)} aria-label={`Edit ${item.name}`}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
@@ -561,11 +1064,15 @@ export default function BudgetView({
 
                     {/* Mobile iPhone Tap Cards */}
                     <div className="md:hidden divide-y divide-border">
-                      {expensesPagination.visibleItems.map(({ item, idx }) => {
+                      {expensesPagination.visibleItems.map(({ item, idx, meta }) => {
                         const isConfirming = confirmDeleteIdx === idx;
+                        const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
+                        const rolledInfo = item.carryOverTo;
+                        const carriedFromInfo = item.carryOverFrom;
+
                         return (
                           <div key={`${item.name}-${idx}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-start gap-2.5">
                               <Checkbox
                                 checked={Boolean(item.done)}
                                 touchWrapper
@@ -578,25 +1085,94 @@ export default function BudgetView({
                                 onClick={() => canUpdate && !readOnly && openEditExpense(item, idx)}
                                 className="min-w-0 flex-1 py-1 text-left cursor-pointer"
                               >
-                                <div className={cn('text-sm font-semibold text-foreground truncate', item.done && 'line-through text-muted-foreground')}>
-                                  {item.name}
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      'text-sm font-semibold text-foreground truncate',
+                                      item.done && !meta.isPartial && 'line-through text-muted-foreground'
+                                    )}
+                                  >
+                                    {item.name}
+                                  </span>
+                                  {linkedCard && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                                      <CreditCard className="h-2.5 w-2.5" />
+                                      {linkedCard.name}
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-muted-foreground">
-                                  {classifyExpense(item.name)} · Budget {formatPeso(item.budget, fakeMode)}
+                                  {meta.category} · Budget {formatPeso(meta.budget, fakeMode)}
                                 </div>
+                                {carriedFromInfo && (
+                                  <div className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400/90 leading-snug">
+                                    {formatCarryOverBreakdown(carriedFromInfo, fakeMode)}
+                                  </div>
+                                )}
                               </button>
-                              <div className="text-right shrink-0">
+                              <div className="text-right shrink-0 pt-1">
                                 <div className="font-mono text-sm font-semibold text-foreground tabular-nums">
-                                  {formatPeso(item.amount, fakeMode)}
+                                  {formatPeso(meta.actual, fakeMode)}
                                 </div>
-                                <div className="text-[11px] text-muted-foreground">
-                                  {item.done ? 'Paid' : 'Pending'}
-                                </div>
+                                {meta.remaining > 0 ? (
+                                  <div
+                                    className={cn(
+                                      'text-[11px] font-mono font-medium tabular-nums',
+                                      rolledInfo
+                                        ? 'text-sky-600 dark:text-sky-400'
+                                        : 'text-amber-600 dark:text-amber-400'
+                                    )}
+                                  >
+                                    {rolledInfo
+                                      ? `Rolled → ${rolledInfo.targetLabel}`
+                                      : `${formatPeso(meta.remaining, fakeMode)} left`}
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] text-muted-foreground">
+                                    {item.done ? 'Paid' : 'Pending'}
+                                  </div>
+                                )}
                               </div>
                             </div>
 
+                            {canUpdate && !readOnly && !isConfirming && meta.canCarryOver && (
+                              <div className="pl-11 flex items-center gap-2">
+                                {rolledInfo ? (
+                                  <>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="flex-1 min-h-[36px] text-xs border-sky-500/35 text-sky-700 dark:text-sky-300"
+                                      onClick={() => jumpToCutoff(rolledInfo.monthKey, rolledInfo.periodKey)}
+                                    >
+                                      <span>View {formatPeso(rolledInfo.amount, fakeMode)} in {rolledInfo.targetLabel}</span>
+                                      <ArrowRight className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="min-h-[36px] text-xs"
+                                      onClick={() => openCarryOverModal(item, idx)}
+                                    >
+                                      Adjust
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="w-full min-h-[36px] text-xs border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+                                    onClick={() => openCarryOverModal(item, idx)}
+                                  >
+                                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                                    Carry Over {formatPeso(meta.remaining, fakeMode)} → {nextCutoff.label}
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+
                             {canUpdate && !readOnly && isConfirming && (
-                              <div className="flex items-center gap-2 pl-14">
+                              <div className="flex items-center gap-2 pl-11">
                                 <Button
                                   variant="destructiveSolid"
                                   size="sm"
@@ -673,7 +1249,7 @@ export default function BudgetView({
         </TabsContent>
       </Tabs>
 
-      {/* Add / Edit Expense Dialog */}
+      {/* ─── ADD / EDIT EXPENSE DIALOG ───────────────────────────────────── */}
       <Dialog open={expenseDialogOpen} onOpenChange={setExpenseDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -696,7 +1272,7 @@ export default function BudgetView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="exp-budget">Budgeted (₱)</Label>
+                <Label htmlFor="exp-budget">Budgeted / Bill Due (₱)</Label>
                 <Input
                   id="exp-budget"
                   type="number"
@@ -707,7 +1283,7 @@ export default function BudgetView({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="exp-actual">Actual Amount (₱)</Label>
+                <Label htmlFor="exp-actual">Actual Paid (₱)</Label>
                 <Input
                   id="exp-actual"
                   type="number"
@@ -718,6 +1294,96 @@ export default function BudgetView({
                 />
               </div>
             </div>
+
+            {/* Live Partial Payment Hint inside Edit Modal */}
+            {editRemainingNum > 0 && (
+              <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-amber-900 dark:text-amber-200">
+                    Unpaid remaining balance
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                    {formatPeso(editRemainingNum, fakeMode)}
+                  </span>
+                </div>
+                {canUpdate && !readOnly && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="w-full border-amber-500/40 bg-background/80 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+                    onClick={() => saveExpenseItem(true)}
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    Save &amp; Carry Over to {nextCutoff.label}
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {/* Optional Link to Debt / Credit Card */}
+            {debts.length > 0 && (
+              <div className="space-y-2 rounded-lg border border-border bg-secondary/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="exp-debt-link" className="text-xs font-medium flex items-center gap-1.5">
+                    <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
+                    Link to Debt / Credit Card (Optional)
+                  </Label>
+                  {editSuggestedDebt && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpenseForm((f) => ({ ...f, linkedDebtId: editSuggestedDebt.id }))
+                      }
+                      className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                    >
+                      Match “{editSuggestedDebt.name}”
+                    </button>
+                  )}
+                </div>
+                <NativeSelect
+                  id="exp-debt-link"
+                  value={expenseForm.linkedDebtId}
+                  onChange={(e) =>
+                    setExpenseForm((f) => ({ ...f, linkedDebtId: e.target.value, syncToDebt: false }))
+                  }
+                >
+                  <option value="">Not linked to a card</option>
+                  {debts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} · Bal {formatPeso(d.balance, fakeMode)} · {Number(d.apr) || 0}%/mo
+                    </option>
+                  ))}
+                </NativeSelect>
+
+                {editLinkedCard && editActualNum > 0 && (
+                  <label className="flex items-center justify-between gap-3 pt-1 text-xs cursor-pointer select-none">
+                    <div className="min-w-0">
+                      <div className="font-medium text-foreground">
+                        {editSyncDelta === 0
+                          ? `Already synced ${formatPeso(editPrevSynced, fakeMode)} to ${editLinkedCard.name}`
+                          : editSyncDelta > 0
+                            ? `Deduct ${formatPeso(editSyncDelta, fakeMode)} from ${editLinkedCard.name}`
+                            : `Adjust ${editLinkedCard.name} balance by +${formatPeso(Math.abs(editSyncDelta), fakeMode)}`}
+                      </div>
+                      {editSyncDelta !== 0 && (
+                        <div className="text-[11px] text-muted-foreground font-mono tabular-nums">
+                          Card balance: {formatPeso(editLinkedCard.balance, fakeMode)} →{' '}
+                          {formatPeso(Math.max(0, (Number(editLinkedCard.balance) || 0) - editSyncDelta), fakeMode)}
+                        </div>
+                      )}
+                    </div>
+                    <Switch
+                      checked={expenseForm.syncToDebt}
+                      disabled={editSyncDelta === 0}
+                      onCheckedChange={(checked) =>
+                        setExpenseForm((f) => ({ ...f, syncToDebt: checked }))
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+            )}
 
             <label className="flex items-center justify-between rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-sm cursor-pointer select-none">
               <span className="font-medium text-foreground">Mark as paid</span>
@@ -749,6 +1415,366 @@ export default function BudgetView({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── CARRY OVER TO NEXT CUTOFF DIALOG ────────────────────────────── */}
+      <Dialog open={carryOverOpen} onOpenChange={setCarryOverOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ArrowRightLeft className="h-4 w-4 text-amber-500" />
+              Carry Over to {nextCutoff.label}
+            </DialogTitle>
+            <DialogDescription>
+              Roll the unpaid balance of{' '}
+              <span className="font-semibold text-foreground">{carryOverSourceItem?.name}</span> from{' '}
+              {currentCutoffLabel} into {nextCutoff.fullLabel}.
+            </DialogDescription>
+          </DialogHeader>
+
+          {carryOverSourceItem && (
+            <form onSubmit={handleConfirmCarryOver} className="space-y-4">
+              {/* Source Cutoff Context Strip */}
+              <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-secondary/35 p-3 text-center">
+                <div>
+                  <div className="text-[11px] text-muted-foreground">Budget Due</div>
+                  <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
+                    {formatPeso(carryOverSourceItem.budget, fakeMode)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-muted-foreground">Paid ({periodKey})</div>
+                  <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {formatPeso(carryOverSourceItem.amount, fakeMode)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-muted-foreground">Unpaid Left</div>
+                  <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                    {formatPeso(
+                      Math.max(0, (Number(carryOverSourceItem.budget) || 0) - (Number(carryOverSourceItem.amount) || 0)),
+                      fakeMode
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Remaining Amount */}
+              <div className="space-y-1.5">
+                <Label htmlFor="co-remaining">Unpaid Remaining to Carry Over (₱)</Label>
+                <Input
+                  id="co-remaining"
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={carryOverForm.remaining}
+                  onChange={(e) => setCarryOverForm((f) => ({ ...f, remaining: e.target.value }))}
+                  required
+                />
+              </div>
+
+              {/* Optional Linked Card (pulls APR & allows sync) */}
+              {debts.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="co-debt-link" className="text-xs font-medium">
+                      Linked Card in Debts (Optional — pulls monthly APR)
+                    </Label>
+                    {carrySuggestedDebt && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCarryOverForm((f) => ({
+                            ...f,
+                            linkedDebtId: carrySuggestedDebt.id,
+                            interestMode: 'percent',
+                            interestRate: String(Number(carrySuggestedDebt.apr) || 0),
+                          }))
+                        }
+                        className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        Match “{carrySuggestedDebt.name}” ({Number(carrySuggestedDebt.apr) || 0}%)
+                      </button>
+                    )}
+                  </div>
+                  <NativeSelect
+                    id="co-debt-link"
+                    value={carryOverForm.linkedDebtId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const card = nextId ? debtsById[nextId] : null;
+                      setCarryOverForm((f) => ({
+                        ...f,
+                        linkedDebtId: nextId,
+                        syncToDebt: false,
+                        interestRate:
+                          card && Number(card.apr) > 0 && f.interestMode === 'percent'
+                            ? String(card.apr)
+                            : f.interestRate,
+                      }));
+                    }}
+                  >
+                    <option value="">No linked card</option>
+                    {debts.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} · Bal {formatPeso(d.balance, fakeMode)} · {Number(d.apr) || 0}%/mo
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+
+              {/* Optional Interest / Finance Charge */}
+              <div className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-foreground">
+                    Estimated Interest / Finance Charge (Optional)
+                  </Label>
+                  <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, interestMode: 'percent' }))}
+                      className={cn(
+                        'rounded px-2 py-0.5 font-medium transition-colors cursor-pointer',
+                        carryOverForm.interestMode === 'percent'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Rate (%)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, interestMode: 'flat' }))}
+                      className={cn(
+                        'rounded px-2 py-0.5 font-medium transition-colors cursor-pointer',
+                        carryOverForm.interestMode === 'flat'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      Flat (₱)
+                    </button>
+                  </div>
+                </div>
+
+                {carryOverForm.interestMode === 'percent' ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { label: '0%', val: '0' },
+                        { label: '1.5%', val: '1.5' },
+                        { label: '3%', val: '3' },
+                        ...(carryLinkedCard && Number(carryLinkedCard.apr) > 0
+                          ? [{ label: `Card ${carryLinkedCard.apr}%`, val: String(carryLinkedCard.apr) }]
+                          : []),
+                      ].map((preset) => (
+                        <Button
+                          key={preset.label}
+                          type="button"
+                          variant={carryOverForm.interestRate === preset.val ? 'secondary' : 'outline'}
+                          size="xs"
+                          onClick={() => setCarryOverForm((f) => ({ ...f, interestRate: preset.val }))}
+                        >
+                          {preset.label}
+                        </Button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id="co-interest-rate"
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        value={carryOverForm.interestRate}
+                        onChange={(e) => setCarryOverForm((f) => ({ ...f, interestRate: e.target.value }))}
+                        placeholder="0"
+                        className="flex-1"
+                      />
+                      <span className="text-xs font-mono font-medium tabular-nums text-muted-foreground shrink-0">
+                        = +{formatPeso(carryOverCalc.interest, fakeMode)}
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <Input
+                    id="co-interest-flat"
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={carryOverForm.interestFlat}
+                    onChange={(e) => setCarryOverForm((f) => ({ ...f, interestFlat: e.target.value }))}
+                    placeholder="0"
+                  />
+                )}
+              </div>
+
+              {/* Optional New Charges / Additional Bill */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="co-new-charges">New Bill / Extra Charges (₱)</Label>
+                  <Input
+                    id="co-new-charges"
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={carryOverForm.newCharges}
+                    onChange={(e) => setCarryOverForm((f) => ({ ...f, newCharges: e.target.value }))}
+                    placeholder="0"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="co-note">Note (Optional)</Label>
+                  <Input
+                    id="co-note"
+                    value={carryOverForm.note}
+                    onChange={(e) => setCarryOverForm((f) => ({ ...f, note: e.target.value }))}
+                    placeholder="e.g. Installment, grocery swipe"
+                  />
+                </div>
+              </div>
+
+              {/* Existing Target Row Merge Option */}
+              {carryOverCalc.existingTarget && carryOverCalc.existingTargetBudget > 0 && (
+                <div className="rounded-lg border border-border bg-secondary/25 p-3 space-y-2 text-xs">
+                  <div className="font-medium text-foreground">
+                    {nextCutoff.label} already has <span className="font-semibold">{carryOverCalc.existingTarget.name}</span>{' '}
+                    with budget <span className="font-mono tabular-nums">{formatPeso(carryOverCalc.existingTargetBudget, fakeMode)}</span>:
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, mergeMode: 'add' }))}
+                      className={cn(
+                        'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        carryOverForm.mergeMode === 'add'
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <div className="font-semibold">Add to existing</div>
+                      <div className="font-mono text-[11px] tabular-nums">
+                        New total: {formatPeso(carryOverCalc.existingTargetBudget + carryOverCalc.carryTotal, fakeMode)}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, mergeMode: 'replace' }))}
+                      className={cn(
+                        'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        carryOverForm.mergeMode === 'replace'
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <div className="font-semibold">Replace existing</div>
+                      <div className="font-mono text-[11px] tabular-nums">
+                        Set to: {formatPeso(carryOverCalc.carryTotal, fakeMode)}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Breakdown Preview Card */}
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-1.5 text-xs">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-1">
+                  Breakdown Preview → {nextCutoff.label}
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Unpaid Remaining</span>
+                  <span className="font-mono tabular-nums text-foreground">
+                    {formatPeso(carryOverCalc.remaining, fakeMode)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>
+                    Estimated Interest
+                    {carryOverForm.interestMode === 'percent' && carryOverCalc.interestRate > 0
+                      ? ` (${carryOverCalc.interestRate}%)`
+                      : ''}
+                  </span>
+                  <span className="font-mono tabular-nums text-foreground">
+                    +{formatPeso(carryOverCalc.interest, fakeMode)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-muted-foreground">
+                  <span>New Charges / Extra Bill</span>
+                  <span className="font-mono tabular-nums text-foreground">
+                    +{formatPeso(carryOverCalc.newCharges, fakeMode)}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline pt-2 mt-1 border-t border-border text-sm font-bold">
+                  <span className="text-foreground">
+                    {carryOverCalc.existingTarget &&
+                    carryOverCalc.existingTargetBudget > 0 &&
+                    carryOverForm.mergeMode === 'add'
+                      ? `Updated ${nextCutoff.label} Budget`
+                      : `Next Cutoff Budget (${nextCutoff.label})`}
+                  </span>
+                  <span className="font-mono tabular-nums text-amber-700 dark:text-amber-300">
+                    {formatPeso(carryOverCalc.finalNextBudget, fakeMode)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Settlement & Optional Debt Sync Toggles */}
+              <div className="space-y-2">
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                  <div>
+                    <div className="font-medium text-foreground">
+                      Mark {currentCutoffLabel} ({formatPeso(carryOverSourceItem.amount, fakeMode)} paid) as settled
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      Keeps this cutoff&apos;s cash flow at {formatPeso(carryOverSourceItem.amount, fakeMode)} and tracks the rest in {nextCutoff.label}.
+                    </div>
+                  </div>
+                  <Switch
+                    checked={carryOverForm.markCurrentPaid}
+                    onCheckedChange={(checked) =>
+                      setCarryOverForm((f) => ({ ...f, markCurrentPaid: checked }))
+                    }
+                  />
+                </label>
+
+                {carryLinkedCard && carrySrcActual > 0 && (
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                    <div className="min-w-0">
+                      <div className="font-medium text-foreground">
+                        {carrySyncDelta === 0
+                          ? `${formatPeso(carryPrevSynced, fakeMode)} already deducted from ${carryLinkedCard.name}`
+                          : `Deduct ${formatPeso(carrySyncDelta, fakeMode)} paid from ${carryLinkedCard.name} in Debts`}
+                      </div>
+                      {carrySyncDelta > 0 && (
+                        <div className="text-[11px] text-muted-foreground font-mono tabular-nums">
+                          Card balance: {formatPeso(carryLinkedCard.balance, fakeMode)} →{' '}
+                          {formatPeso(Math.max(0, (Number(carryLinkedCard.balance) || 0) - carrySyncDelta), fakeMode)}
+                        </div>
+                      )}
+                    </div>
+                    <Switch
+                      checked={carryOverForm.syncToDebt}
+                      disabled={carrySyncDelta <= 0}
+                      onCheckedChange={(checked) =>
+                        setCarryOverForm((f) => ({ ...f, syncToDebt: checked }))
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setCarryOverOpen(false)} className="w-full sm:w-auto">
+                  Cancel
+                </Button>
+                <Button type="submit" className="w-full sm:w-auto">
+                  <ArrowRightLeft className="h-4 w-4" />
+                  Carry Over to {nextCutoff.label}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>
