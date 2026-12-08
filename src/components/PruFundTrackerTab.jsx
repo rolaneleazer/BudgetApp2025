@@ -1866,7 +1866,7 @@ export default function PruFundTrackerTab({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="flex-1 min-h-[38px]"
+                      className="flex-1"
                       onClick={(e) => {
                         e.stopPropagation();
                         openFundDeepDiveModal(h.fundCode);
@@ -1878,8 +1878,8 @@ export default function PruFundTrackerTab({
                     {canUpdate && (
                       <Button
                         variant="ghost"
-                        size="icon"
-                        className="h-9 w-9 shrink-0"
+                        size="iconSm"
+                        className="shrink-0"
                         aria-label={`Edit ${h.fundName}`}
                         onClick={(e) => {
                           e.stopPropagation();

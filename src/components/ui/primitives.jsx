@@ -1,23 +1,63 @@
 import * as React from 'react';
 import * as SwitchPrimitive from '@radix-ui/react-switch';
 import * as ProgressPrimitive from '@radix-ui/react-progress';
+import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 export const Switch = React.forwardRef(({ className, ...props }, ref) => (
   <SwitchPrimitive.Root
     ref={ref}
+    data-control="switch"
     className={cn(
-      'peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+      'peer inline-flex h-6 w-11 md:h-5 md:w-9 min-h-0 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent p-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
       className
     )}
     {...props}
   >
     <SwitchPrimitive.Thumb
-      className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0"
+      className="pointer-events-none block h-5 w-5 md:h-4 md:w-4 rounded-full bg-white shadow-xs transition-transform data-[state=checked]:translate-x-5 md:data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
     />
   </SwitchPrimitive.Root>
 ));
 Switch.displayName = 'Switch';
+
+export const Checkbox = React.forwardRef(
+  ({ className, checked = false, onCheckedChange, touchWrapper = false, disabled = false, ...props }, ref) => {
+    const visualBox = (
+      <span
+        className={cn(
+          'inline-flex h-[18px] w-[18px] md:h-[18px] md:w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition-colors',
+          checked
+            ? 'border-primary bg-primary text-primary-foreground'
+            : 'border-input bg-background group-hover:border-primary/60'
+        )}
+      >
+        {checked && <Check className="h-3 w-3 stroke-[3]" />}
+      </span>
+    );
+
+    return (
+      <button
+        ref={ref}
+        type="button"
+        role="checkbox"
+        aria-checked={Boolean(checked)}
+        data-control="checkbox"
+        disabled={disabled}
+        onClick={() => !disabled && onCheckedChange?.(!checked)}
+        className={cn(
+          'group inline-flex items-center justify-center min-h-0 shrink-0 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer',
+          touchWrapper ? 'h-10 w-10 md:h-7 md:w-7 -ml-2 md:-ml-1 hover:bg-secondary/60' : 'h-6 w-6',
+          className
+        )}
+        {...props}
+      >
+        {visualBox}
+      </button>
+    );
+  }
+);
+Checkbox.displayName = 'Checkbox';
 
 export const Progress = React.forwardRef(({ className, value = 0, indicatorClassName, ...props }, ref) => {
   const pct = Math.max(0, Math.min(100, Number(value) || 0));
@@ -81,7 +121,7 @@ export const TableRow = ({ className, ...props }) => (
 export const TableHead = ({ className, ...props }) => (
   <th
     className={cn(
-      'h-10 px-3 text-left align-middle text-xs font-medium text-muted-foreground whitespace-nowrap',
+      'h-9 px-3 text-left align-middle text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap',
       className
     )}
     {...props}
@@ -96,7 +136,7 @@ export function EmptyState({ icon: Icon, title, description, action }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/50 px-6 py-10 text-center">
       {Icon && (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
+        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
           <Icon className="h-5 w-5" />
         </div>
       )}

@@ -32,6 +32,7 @@ import {
   TableHeader,
   TableRow,
   Switch,
+  Checkbox,
   EmptyState,
 } from '@/components/ui/primitives';
 import {
@@ -257,15 +258,15 @@ export default function BudgetView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-border bg-card p-1">
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handlePrevMonth} aria-label="Previous month">
+          <div className="inline-flex items-center rounded-lg border border-border bg-card p-0.5">
+            <Button variant="ghost" size="iconSm" onClick={handlePrevMonth} aria-label="Previous month">
               <ChevronLeft className="h-4 w-4" />
             </Button>
             <NativeSelect
               aria-label="Select month"
               value={monthIdx}
               onChange={(e) => setMonthIdx(Number(e.target.value))}
-              className="min-h-[32px] h-8 border-0 bg-transparent py-0 px-2 text-xs md:text-sm font-semibold w-auto"
+              className="h-9 md:h-7 border-0 bg-transparent py-0 px-2 text-xs md:text-sm font-semibold w-auto"
             >
               {MONTH_NAMES.map((m, i) => (
                 <option key={m} value={i}>
@@ -277,7 +278,7 @@ export default function BudgetView({
               aria-label="Select year"
               value={year}
               onChange={(e) => setYear(Number(e.target.value))}
-              className="min-h-[32px] h-8 border-0 bg-transparent py-0 px-1.5 text-xs md:text-sm font-mono font-semibold w-auto"
+              className="h-9 md:h-7 border-0 bg-transparent py-0 px-1.5 text-xs md:text-sm font-mono font-semibold w-auto"
             >
               {[year - 2, year - 1, year, year + 1, year + 2].map((y) => (
                 <option key={y} value={y}>
@@ -285,7 +286,7 @@ export default function BudgetView({
                 </option>
               ))}
             </NativeSelect>
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleNextMonth} aria-label="Next month">
+            <Button variant="ghost" size="iconSm" onClick={handleNextMonth} aria-label="Next month">
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
@@ -341,7 +342,7 @@ export default function BudgetView({
           </TabsList>
 
           {activeTab !== 'overview' && canWrite && !readOnly && (
-            <Button onClick={openAddExpense} size="touch" className="w-full sm:w-auto sm:min-h-[38px]">
+            <Button onClick={openAddExpense} className="w-full sm:w-auto">
               <Plus className="h-4 w-4" />
               Add Expense
             </Button>
@@ -435,14 +436,14 @@ export default function BudgetView({
                     {(periodData.expenses || []).filter((e) => e.done).length} of {(periodData.expenses || []).length} marked paid
                   </CardDescription>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground cursor-pointer select-none">
                     <Switch checked={onlyUnpaid} onCheckedChange={setOnlyUnpaid} />
                     <span>Unpaid only</span>
                   </label>
                   <PageSizeSelect
-                    value={expensesPagination.pageSize}
-                    onChange={expensesPagination.setPageSize}
+                    pageSize={expensesPagination.pageSize}
+                    onPageSizeChange={expensesPagination.setPageSize}
                     options={expensesPagination.pageSizeOptions}
                   />
                 </div>
@@ -488,21 +489,13 @@ export default function BudgetView({
                             const isConfirming = confirmDeleteIdx === idx;
                             return (
                               <TableRow key={`${item.name}-${idx}`} className={cn(item.done && 'opacity-65')}>
-                                <TableCell>
-                                  <button
-                                    type="button"
+                                <TableCell className="w-12">
+                                  <Checkbox
+                                    checked={Boolean(item.done)}
                                     disabled={readOnly || !canUpdate}
-                                    onClick={() => toggleExpensePaid(idx)}
+                                    onCheckedChange={() => toggleExpensePaid(idx)}
                                     aria-label={`Mark ${item.name} as ${item.done ? 'unpaid' : 'paid'}`}
-                                    className={cn(
-                                      'inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors cursor-pointer',
-                                      item.done
-                                        ? 'border-primary bg-primary text-primary-foreground'
-                                        : 'border-input bg-background hover:border-primary/60'
-                                    )}
-                                  >
-                                    {item.done && <Check className="h-3.5 w-3.5" />}
-                                  </button>
+                                  />
                                 </TableCell>
                                 <TableCell className={cn('font-medium', item.done && 'line-through')}>
                                   {item.name}
@@ -533,23 +526,24 @@ export default function BudgetView({
                                     <div className="inline-flex items-center gap-1">
                                       {isConfirming ? (
                                         <>
-                                          <Button variant="destructiveSolid" size="sm" onClick={() => deleteExpense(idx)}>
+                                          <Button variant="destructiveSolid" size="xs" onClick={() => deleteExpense(idx)}>
                                             Confirm
                                           </Button>
-                                          <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteIdx(null)}>
+                                          <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteIdx(null)} aria-label="Cancel delete">
                                             <X className="h-3.5 w-3.5" />
                                           </Button>
                                         </>
                                       ) : (
                                         <>
-                                          <Button variant="ghost" size="sm" onClick={() => openEditExpense(item, idx)}>
+                                          <Button variant="ghost" size="iconSm" onClick={() => openEditExpense(item, idx)} aria-label={`Edit ${item.name}`}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
                                           <Button
                                             variant="ghost"
-                                            size="sm"
-                                            className="text-destructive hover:text-destructive"
+                                            size="iconSm"
+                                            className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                             onClick={() => setConfirmDeleteIdx(idx)}
+                                            aria-label={`Delete ${item.name}`}
                                           >
                                             <Trash2 className="h-3.5 w-3.5" />
                                           </Button>
@@ -571,25 +565,18 @@ export default function BudgetView({
                         const isConfirming = confirmDeleteIdx === idx;
                         return (
                           <div key={`${item.name}-${idx}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
-                            <div className="flex items-center gap-3">
-                              <button
-                                type="button"
+                            <div className="flex items-center gap-2.5">
+                              <Checkbox
+                                checked={Boolean(item.done)}
+                                touchWrapper
                                 disabled={readOnly || !canUpdate}
-                                onClick={() => toggleExpensePaid(idx)}
+                                onCheckedChange={() => toggleExpensePaid(idx)}
                                 aria-label={`Toggle ${item.name} paid`}
-                                className={cn(
-                                  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors cursor-pointer',
-                                  item.done
-                                    ? 'border-primary bg-primary text-primary-foreground'
-                                    : 'border-input bg-background text-muted-foreground'
-                                )}
-                              >
-                                <Check className={cn('h-5 w-5', !item.done && 'opacity-30')} />
-                              </button>
+                              />
                               <button
                                 type="button"
                                 onClick={() => canUpdate && !readOnly && openEditExpense(item, idx)}
-                                className="min-w-0 flex-1 text-left cursor-pointer"
+                                className="min-w-0 flex-1 py-1 text-left cursor-pointer"
                               >
                                 <div className={cn('text-sm font-semibold text-foreground truncate', item.done && 'line-through text-muted-foreground')}>
                                   {item.name}
@@ -732,7 +719,7 @@ export default function BudgetView({
               </div>
             </div>
 
-            <label className="flex items-center justify-between rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-sm cursor-pointer">
+            <label className="flex items-center justify-between rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-sm cursor-pointer select-none">
               <span className="font-medium text-foreground">Mark as paid</span>
               <Switch
                 checked={expenseForm.done}
@@ -748,16 +735,18 @@ export default function BudgetView({
                     deleteExpense(editingIdx);
                     setExpenseDialogOpen(false);
                   }}
-                  className="sm:mr-auto"
+                  className="w-full sm:w-auto sm:mr-auto"
                 >
                   <Trash2 className="h-4 w-4" />
                   Delete
                 </Button>
               )}
-              <Button variant="outline" onClick={() => setExpenseDialogOpen(false)}>
+              <Button variant="outline" onClick={() => setExpenseDialogOpen(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
-              <Button type="submit">{editingIdx !== null ? 'Save Changes' : 'Add Expense'}</Button>
+              <Button type="submit" className="w-full sm:w-auto">
+                {editingIdx !== null ? 'Save Changes' : 'Add Expense'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

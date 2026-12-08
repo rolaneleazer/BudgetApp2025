@@ -378,6 +378,7 @@ export default function NavCustomizerModal({
                   <div className="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
+                      data-control="compact"
                       disabled={globalIndex <= 0}
                       onClick={() => moveItem(item.id, -1)}
                       aria-label={`Move ${item.displayLabel} up`}
@@ -387,6 +388,7 @@ export default function NavCustomizerModal({
                     </button>
                     <button
                       type="button"
+                      data-control="compact"
                       disabled={globalIndex >= order.length - 1}
                       onClick={() => moveItem(item.id, 1)}
                       aria-label={`Move ${item.displayLabel} down`}
@@ -432,6 +434,7 @@ export default function NavCustomizerModal({
                       <div className="flex items-center gap-1.5 min-w-0">
                         <button
                           type="button"
+                          data-control="compact"
                           onClick={() => startRename(item)}
                           className="text-left text-sm font-medium text-foreground hover:text-primary truncate cursor-pointer"
                           title="Click to rename module"
@@ -440,6 +443,7 @@ export default function NavCustomizerModal({
                         </button>
                         <button
                           type="button"
+                          data-control="compact"
                           onClick={() => startRename(item)}
                           aria-label={`Rename ${item.displayLabel}`}
                           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
@@ -464,7 +468,7 @@ export default function NavCustomizerModal({
                       setCustomGroups((prev) => ({ ...prev, [item.id]: e.target.value }))
                     }
                     aria-label={`Section for ${item.displayLabel}`}
-                    className="h-8 min-h-[32px] w-auto py-0.5 pl-2 pr-6 text-xs"
+                    className="h-9 md:h-8 w-auto py-0 pl-2 pr-6 text-xs"
                   >
                     {GROUP_OPTIONS.map((grp) => (
                       <option key={grp.id} value={grp.id}>
@@ -475,10 +479,11 @@ export default function NavCustomizerModal({
 
                   <button
                     type="button"
+                    data-control="compact"
                     onClick={() => toggleDesktopPin(item.id)}
                     title={isDesktopPinned ? 'Unpin from Desktop sidebar top' : 'Pin to Desktop sidebar top'}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
+                      'inline-flex h-9 md:h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
                       isDesktopPinned
                         ? 'border-primary/40 bg-primary/12 text-primary'
                         : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground'
@@ -491,10 +496,11 @@ export default function NavCustomizerModal({
 
                   <button
                     type="button"
+                    data-control="compact"
                     onClick={() => toggleMobilePin(item.id)}
                     title={isMobilePinned ? 'Unpin from Mobile bottom bar' : 'Pin to Mobile bottom bar'}
                     className={cn(
-                      'inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
+                      'inline-flex h-9 md:h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer',
                       isMobilePinned
                         ? 'border-primary/40 bg-primary/12 text-primary'
                         : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground'

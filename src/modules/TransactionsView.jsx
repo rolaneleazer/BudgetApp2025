@@ -281,7 +281,7 @@ export default function TransactionsView({
           </p>
         </div>
         {canWrite && !readOnly && (
-          <Button onClick={openCreate} size="touch" className="w-full sm:w-auto sm:min-h-[38px]">
+          <Button onClick={openCreate} className="w-full sm:w-auto">
             <Plus className="h-4 w-4" />
             Log Transaction
           </Button>
@@ -352,8 +352,8 @@ export default function TransactionsView({
                 />
               </div>
               <PageSizeSelect
-                value={txPagination.pageSize}
-                onChange={txPagination.setPageSize}
+                pageSize={txPagination.pageSize}
+                onPageSizeChange={txPagination.setPageSize}
                 options={txPagination.pageSizeOptions}
                 className="shrink-0"
               />
@@ -441,26 +441,27 @@ export default function TransactionsView({
                               <div className="inline-flex items-center gap-1">
                                 {isConfirming ? (
                                   <>
-                                    <Button variant="destructiveSolid" size="sm" onClick={() => handleDelete(tx)}>
+                                    <Button variant="destructiveSolid" size="xs" onClick={() => handleDelete(tx)}>
                                       <Check className="h-3.5 w-3.5" />
                                       Confirm
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
+                                    <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel">
                                       <X className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
                                 ) : (
                                   <>
                                     {tx.source === 'manual' && (
-                                      <Button variant="ghost" size="sm" onClick={() => openEdit(tx)}>
+                                      <Button variant="ghost" size="iconSm" onClick={() => openEdit(tx)} aria-label={`Edit ${tx.description}`}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
                                     )}
                                     <Button
                                       variant="ghost"
-                                      size="sm"
-                                      className="text-destructive hover:text-destructive"
+                                      size="iconSm"
+                                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                       onClick={() => setConfirmDeleteId(tx.id)}
+                                      aria-label={`Delete ${tx.description}`}
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
@@ -508,7 +509,7 @@ export default function TransactionsView({
                               <Button
                                 variant="destructiveSolid"
                                 size="sm"
-                                className="flex-1 min-h-[38px]"
+                                className="flex-1"
                                 onClick={() => handleDelete(tx)}
                               >
                                 Refund &amp; Delete
@@ -523,7 +524,7 @@ export default function TransactionsView({
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  className="flex-1 min-h-[38px]"
+                                  className="flex-1"
                                   onClick={() => openEdit(tx)}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -533,7 +534,7 @@ export default function TransactionsView({
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                className={tx.source === 'manual' ? 'min-h-[38px]' : 'flex-1 min-h-[38px]'}
+                                className={tx.source === 'manual' ? undefined : 'flex-1'}
                                 onClick={() => setConfirmDeleteId(tx.id)}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -648,10 +649,12 @@ export default function TransactionsView({
             )}
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>
+              <Button variant="outline" onClick={() => setDialogOpen(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
-              <Button type="submit">{editingTx ? 'Save Changes' : 'Save Transaction'}</Button>
+              <Button type="submit" className="w-full sm:w-auto">
+                {editingTx ? 'Save Changes' : 'Save Transaction'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

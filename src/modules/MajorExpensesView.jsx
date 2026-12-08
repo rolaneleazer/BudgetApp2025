@@ -123,7 +123,7 @@ export default function MajorExpensesView({
           </p>
         </div>
         {canWrite && !readOnly && (
-          <Button onClick={openCreate} size="touch" className="w-full sm:w-auto sm:min-h-[38px]">
+          <Button onClick={openCreate} className="w-full sm:w-auto">
             <Plus className="h-4 w-4" />
             Add Goal
           </Button>
@@ -150,8 +150,8 @@ export default function MajorExpensesView({
           </TabsList>
         </Tabs>
         <PageSizeSelect
-          value={goalsPagination.pageSize}
-          onChange={goalsPagination.setPageSize}
+          pageSize={goalsPagination.pageSize}
+          onPageSizeChange={goalsPagination.setPageSize}
           options={goalsPagination.pageSizeOptions}
         />
       </div>
@@ -199,13 +199,13 @@ export default function MajorExpensesView({
                     </div>
                     {canUpdate && !readOnly && (
                       <div className="inline-flex items-center gap-1 shrink-0">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(goal)} aria-label={`Edit ${goal.name}`}>
+                        <Button variant="ghost" size="iconSm" onClick={() => openEdit(goal)} aria-label={`Edit ${goal.name}`}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                         <Button
                           variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          size="iconSm"
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => remove(goal)}
                           aria-label={`Delete ${goal.name}`}
                         >
@@ -313,8 +313,8 @@ export default function MajorExpensesView({
               />
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">{editingId ? 'Save Changes' : 'Create Goal'}</Button>
+              <Button variant="outline" onClick={() => setDialogOpen(false)} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="submit" className="w-full sm:w-auto">{editingId ? 'Save Changes' : 'Create Goal'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

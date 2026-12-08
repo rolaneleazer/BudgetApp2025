@@ -140,7 +140,7 @@ export default function AccountsView({
           </p>
         </div>
         {canWrite && !readOnly && (
-          <Button onClick={openCreate} size="touch" className="w-full sm:w-auto sm:min-h-[38px]">
+          <Button onClick={openCreate} className="w-full sm:w-auto">
             <Plus className="h-4 w-4" />
             Add Account
           </Button>
@@ -212,8 +212,8 @@ export default function AccountsView({
                 />
               </div>
               <PageSizeSelect
-                value={accountsPagination.pageSize}
-                onChange={accountsPagination.setPageSize}
+                pageSize={accountsPagination.pageSize}
+                onPageSizeChange={accountsPagination.setPageSize}
                 options={accountsPagination.pageSizeOptions}
                 className="shrink-0"
               />
@@ -291,28 +291,29 @@ export default function AccountsView({
                           </TableCell>
                           {canUpdate && !readOnly && (
                             <TableCell className="text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
+                              <div className="inline-flex items-center justify-end gap-1">
                                 {isConfirming ? (
                                   <>
-                                    <Button variant="destructiveSolid" size="sm" onClick={() => handleDelete(acc)}>
+                                    <Button variant="destructiveSolid" size="xs" onClick={() => handleDelete(acc)}>
                                       <Check className="h-3.5 w-3.5" />
                                       Confirm
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
+                                    <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel">
                                       <X className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
                                 ) : (
                                   <>
-                                    <Button variant="ghost" size="sm" onClick={() => openEdit(acc)}>
+                                    <Button variant="ghost" size="xs" onClick={() => openEdit(acc)}>
                                       <Pencil className="h-3.5 w-3.5" />
                                       Edit
                                     </Button>
                                     <Button
                                       variant="ghost"
-                                      size="sm"
-                                      className="text-destructive hover:text-destructive"
+                                      size="iconSm"
+                                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                       onClick={() => setConfirmDeleteId(acc.id)}
+                                      aria-label={`Delete ${acc.name}`}
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
@@ -353,7 +354,7 @@ export default function AccountsView({
                               <Button
                                 variant="destructiveSolid"
                                 size="sm"
-                                className="flex-1 min-h-[40px]"
+                                className="flex-1"
                                 onClick={() => handleDelete(acc)}
                               >
                                 Confirm Remove
@@ -361,7 +362,6 @@ export default function AccountsView({
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="min-h-[40px]"
                                 onClick={() => setConfirmDeleteId(null)}
                               >
                                 Cancel
@@ -372,7 +372,7 @@ export default function AccountsView({
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="flex-1 min-h-[40px]"
+                                className="flex-1"
                                 onClick={() => openEdit(acc)}
                               >
                                 <Pencil className="h-3.5 w-3.5" />
@@ -381,7 +381,6 @@ export default function AccountsView({
                               <Button
                                 variant="destructive"
                                 size="icon"
-                                className="h-10 w-10"
                                 aria-label={`Delete ${acc.name}`}
                                 onClick={() => setConfirmDeleteId(acc.id)}
                               >
@@ -451,10 +450,12 @@ export default function AccountsView({
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>
+              <Button variant="outline" onClick={() => setDialogOpen(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
-              <Button type="submit">{editingId ? 'Save Changes' : 'Create Account'}</Button>
+              <Button type="submit" className="w-full sm:w-auto">
+                {editingId ? 'Save Changes' : 'Create Account'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

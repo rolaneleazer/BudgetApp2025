@@ -758,14 +758,14 @@ export default function AccountDashboardView({
                 aria-label="Start date"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="w-36 md:min-h-[34px] h-9 md:h-8 text-xs"
+                className="w-36 h-10 md:h-8 text-xs"
               />
               <Input
                 type="date"
                 aria-label="End date"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="w-36 md:min-h-[34px] h-9 md:h-8 text-xs"
+                className="w-36 h-10 md:h-8 text-xs"
               />
             </>
           )}
@@ -773,7 +773,7 @@ export default function AccountDashboardView({
             aria-label="Filter by account"
             value={selectedAccFilter}
             onChange={(e) => setSelectedAccFilter(e.target.value)}
-            className="w-full sm:w-52 md:min-h-[34px] h-9 md:h-8 text-xs"
+            className="w-full sm:w-52 h-10 md:h-8 text-xs"
           >
             <option value="all">All Accounts ({accounts.length})</option>
             {accounts.map((a) => (
@@ -1149,25 +1149,25 @@ export default function AccountDashboardView({
                               <div className="inline-flex items-center gap-1">
                                 {isConfirming ? (
                                   <>
-                                    <Button variant="destructiveSolid" size="sm" onClick={() => handleDeleteTx(tx)}>
+                                    <Button variant="destructiveSolid" size="xs" onClick={() => handleDeleteTx(tx)}>
                                       <Check className="h-3.5 w-3.5" />
                                       Confirm
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
+                                    <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel">
                                       <X className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
                                 ) : (
                                   <>
                                     {tx.source === 'manual' && (
-                                      <Button variant="ghost" size="sm" onClick={() => openEditTx(tx)} aria-label="Edit entry">
+                                      <Button variant="ghost" size="iconSm" onClick={() => openEditTx(tx)} aria-label="Edit entry">
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
                                     )}
                                     <Button
                                       variant="ghost"
-                                      size="sm"
-                                      className="text-destructive hover:text-destructive"
+                                      size="iconSm"
+                                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
                                       onClick={() => setConfirmDeleteId(tx.id)}
                                       aria-label="Delete entry"
                                     >
@@ -1217,7 +1217,7 @@ export default function AccountDashboardView({
                               <Button
                                 variant="destructiveSolid"
                                 size="sm"
-                                className="flex-1 min-h-[38px]"
+                                className="flex-1"
                                 onClick={() => handleDeleteTx(tx)}
                               >
                                 Confirm Delete
@@ -1229,7 +1229,7 @@ export default function AccountDashboardView({
                           ) : (
                             <>
                               {tx.source === 'manual' && (
-                                <Button variant="outline" size="sm" className="flex-1 min-h-[38px]" onClick={() => openEditTx(tx)}>
+                                <Button variant="outline" size="sm" className="flex-1" onClick={() => openEditTx(tx)}>
                                   <Pencil className="h-3.5 w-3.5" />
                                   Edit
                                 </Button>
@@ -1237,7 +1237,7 @@ export default function AccountDashboardView({
                               <Button
                                 variant="destructive"
                                 size="sm"
-                                className={tx.source === 'manual' ? 'min-h-[38px]' : 'flex-1 min-h-[38px]'}
+                                className={tx.source === 'manual' ? undefined : 'flex-1'}
                                 onClick={() => setConfirmDeleteId(tx.id)}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -1491,10 +1491,10 @@ export default function AccountDashboardView({
             )}
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => setTxDialogOpen(false)}>
+              <Button variant="outline" onClick={() => setTxDialogOpen(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
-              <Button type="submit">
+              <Button type="submit" className="w-full sm:w-auto">
                 {editingTx ? 'Save Changes' : txForm.type === 'credit' ? 'Save Money In' : 'Save Money Out'}
               </Button>
             </DialogFooter>
@@ -1548,6 +1548,7 @@ export default function AccountDashboardView({
                       <button
                         key={swatch.color}
                         type="button"
+                        data-control="compact"
                         onClick={() => setCustomForm((f) => ({ ...f, accentColor: swatch.color }))}
                         title={swatch.label}
                         aria-label={swatch.label}
@@ -1615,14 +1616,14 @@ export default function AccountDashboardView({
                 </div>
 
                 <DialogFooter>
-                  <Button variant="ghost" onClick={handleResetAppearance} className="sm:mr-auto">
+                  <Button variant="ghost" onClick={handleResetAppearance} className="w-full sm:w-auto sm:mr-auto">
                     <RotateCcw className="h-3.5 w-3.5" />
                     Reset Default
                   </Button>
-                  <Button variant="outline" onClick={() => setCustomizingAccId(null)}>
+                  <Button variant="outline" onClick={() => setCustomizingAccId(null)} className="w-full sm:w-auto">
                     Cancel
                   </Button>
-                  <Button type="submit">Save Appearance</Button>
+                  <Button type="submit" className="w-full sm:w-auto">Save Appearance</Button>
                 </DialogFooter>
               </form>
             </>
@@ -1643,7 +1644,7 @@ export default function AccountDashboardView({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button onClick={() => setCanaryModalOpen(false)}>Close</Button>
+            <Button onClick={() => setCanaryModalOpen(false)} className="w-full sm:w-auto">Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

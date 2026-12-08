@@ -317,8 +317,8 @@ export default function DebtsView({
             <TabsTrigger value="installments">Installments ({instPlans.length})</TabsTrigger>
           </TabsList>
           <PageSizeSelect
-            value={activePagination.pageSize}
-            onChange={activePagination.setPageSize}
+            pageSize={activePagination.pageSize}
+            onPageSizeChange={activePagination.setPageSize}
             options={activePagination.pageSizeOptions}
           />
         </div>
@@ -358,13 +358,13 @@ export default function DebtsView({
                         </div>
                         {canUpdate && !readOnly && (
                           <div className="inline-flex items-center gap-1 shrink-0">
-                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditCard(card)} aria-label={`Edit ${card.name}`}>
+                            <Button variant="ghost" size="iconSm" onClick={() => openEditCard(card)} aria-label={`Edit ${card.name}`}>
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                             <Button
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-destructive hover:text-destructive"
+                              size="iconSm"
+                              className="text-destructive hover:text-destructive hover:bg-destructive/10"
                               onClick={() => setConfirmDeleteId(card.id)}
                               aria-label={`Delete ${card.name}`}
                             >
@@ -417,15 +417,15 @@ export default function DebtsView({
                         canUpdate && !readOnly && (
                           <Button
                             variant="outline"
-                            size="touch"
-                            className="w-full md:min-h-[36px]"
+                            size="sm"
+                            className="w-full"
                             onClick={() => {
                               setPayDialogCard(card);
                               setPayAmount(String(card.minPayment || ''));
                               setPayFromAccountId('none');
                             }}
                           >
-                            <DollarSign className="h-4 w-4" />
+                            <DollarSign className="h-3.5 w-3.5" />
                             Log Payment
                           </Button>
                         )
@@ -479,8 +479,8 @@ export default function DebtsView({
                         {canUpdate && !readOnly && (
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                            size="iconSm"
+                            className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
                             onClick={() => deleteInstallment(plan.id)}
                             aria-label={`Delete ${plan.item}`}
                           >
@@ -587,8 +587,8 @@ export default function DebtsView({
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setCardDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">{editingCardId ? 'Save Changes' : 'Add Card'}</Button>
+              <Button variant="outline" onClick={() => setCardDialogOpen(false)} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="submit" className="w-full sm:w-auto">{editingCardId ? 'Save Changes' : 'Add Card'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -632,8 +632,8 @@ export default function DebtsView({
               </NativeSelect>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setPayDialogCard(null)}>Cancel</Button>
-              <Button type="submit">Apply Payment</Button>
+              <Button variant="outline" onClick={() => setPayDialogCard(null)} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="submit" className="w-full sm:w-auto">Apply Payment</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -704,8 +704,8 @@ export default function DebtsView({
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setInstDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">Add Plan</Button>
+              <Button variant="outline" onClick={() => setInstDialogOpen(false)} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="submit" className="w-full sm:w-auto">Add Plan</Button>
             </DialogFooter>
           </form>
         </DialogContent>

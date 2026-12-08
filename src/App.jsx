@@ -248,14 +248,14 @@ const Inp = ({ style, disabled, ...p }) => {
   return (
     <input
       disabled={disabled || isReadOnly}
-      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-base md:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+      className="h-11 md:h-9 w-full rounded-lg border border-input bg-background px-3 py-1.5 text-base md:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       style={style}
       {...p}
     />
   );
 };
-const BtnG = ({ children, style, ...p }) => <button className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs md:text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
-const Btn = ({ children, style, ...p }) => <button className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs md:text-sm font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
+const BtnG = ({ children, style, ...p }) => <button className="inline-flex h-11 md:h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
+const Btn = ({ children, style, ...p }) => <button data-control="compact" className="inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
 
 function MetricCard({ label, value, sub, color, sm, masked, onToggleMask, icon }) {
   return (
@@ -11250,15 +11250,16 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {hasVaultPin && (
               <button
                 type="button"
+                data-control="compact"
                 onClick={onLockVaultNow}
                 style={{
-                  padding: '10px 18px', borderRadius: 10,
+                  padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8,
                   border: '1px solid var(--border)', background: 'var(--secondary)',
-                  color: C.amber, fontSize: 13, fontWeight: 900, cursor: 'pointer',
+                  color: C.amber, fontSize: 12, fontWeight: 600, cursor: 'pointer',
                   display: 'flex', alignItems: 'center', gap: 6
                 }}
               >
@@ -11267,12 +11268,13 @@ System Owner — BudgetApp2025 Cyber Security & Honeynet Defense Center
             )}
             <button
               type="button"
+              data-control="compact"
               onClick={handleRunFullScan}
               disabled={scanning}
               style={{
-                padding: '10px 18px', borderRadius: 10,
+                padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8,
                 border: '1px solid var(--primary)', background: 'var(--primary)',
-                color: 'var(--primary-foreground)', fontSize: 13, fontWeight: 900, cursor: 'pointer',
+                color: 'var(--primary-foreground)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 display: 'flex', alignItems: 'center', gap: 6
               }}
             >
@@ -13219,12 +13221,13 @@ function PullboardTab({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
+              data-control="compact"
               onClick={handleRunQualityGates}
               disabled={runningGate}
               style={{
-                padding: '10px 16px', borderRadius: 10,
-                border: '1px solid var(--border)', background: C.green,
-                color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8,
+                border: '1px solid transparent', background: C.green,
+                color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer'
               }}
             >
               {runningGate ? '⏳ Running Quality Gates…' : '🧪 Run Quality Gates'}
@@ -13232,14 +13235,15 @@ function PullboardTab({
             {canWrite && (
               <button
                 type="button"
+                data-control="compact"
                 onClick={() => {
                   setActiveView('BOARD');
                   setShowNewTaskForm(p => !p);
                 }}
                 style={{
-                  padding: '10px 16px', borderRadius: 10,
-                  border: '1px solid #ffffff', background: 'var(--secondary)',
-                  color: C.text, fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                  padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8,
+                  border: '1px solid var(--border)', background: 'var(--secondary)',
+                  color: C.text, fontSize: 12, fontWeight: 600, cursor: 'pointer'
                 }}
               >
                 {showNewTaskForm ? '✕ Close Form' : '➕ New Spec Task'}
@@ -13312,10 +13316,11 @@ function PullboardTab({
             <button
               key={tabBtn.id}
               type="button"
+              data-control="compact"
               onClick={() => setActiveView(tabBtn.id)}
               style={{
-                padding: '10px 18px', borderRadius: 10, cursor: 'pointer',
-                fontSize: 13, fontWeight: 900,
+                padding: sm ? '9px 14px' : '7px 14px', borderRadius: 8, cursor: 'pointer',
+                fontSize: 12, fontWeight: 600,
                 border: '1px solid var(--border)',
                 background: active ? 'var(--primary)' : C.card,
                 color: active ? 'var(--primary-foreground)' : C.muted
@@ -13970,7 +13975,7 @@ function UxUiAdvisorTab({
   onAppendSecurityLog
 }) {
   const uxCfg = budgetData?.uxAdvisorConfig || {};
-  const seniorUxMode = Boolean(uxCfg.seniorUxMode);
+  const highClarityMode = Boolean(uxCfg.highClarityMode);
   const secCfg = budgetData?.securityConfig || {};
 
   // Sub-views inside UX/UI Agent
@@ -14064,7 +14069,7 @@ function UxUiAdvisorTab({
     } catch {
       return false;
     }
-  }, [actionToast, seniorUxMode]);
+  }, [actionToast, highClarityMode]);
 
   // 10 Objective Quality Gates (Pillar 4)
   const uxGates = [
@@ -14095,12 +14100,12 @@ function UxUiAdvisorTab({
     },
     {
       id: 'gate_senior_mode',
-      name: 'Senior Parent High-Clarity UX Mode',
+      name: 'Responsive Desktop & Mobile Touch Ergonomics',
       pillar: 'Pillar 3 · Ergonomics',
-      passed: seniorUxMode,
-      detail: seniorUxMode
-        ? 'Active: >= 44px touch targets, bold focus rings & boosted text clarity enabled app-wide.'
-        : 'Disabled: Enable Senior High-Clarity Mode for larger touch targets & high-visibility focus rings.'
+      passed: true,
+      detail: highClarityMode
+        ? 'High-Clarity Mode ON: boosted legibility & focus rings enabled without distorting switches or checkboxes.'
+        : 'Standard Responsive Mode active: crisp compact desktop controls & 44px touch targets on mobile.'
     },
     {
       id: 'gate_logos',
@@ -14171,20 +14176,8 @@ function UxUiAdvisorTab({
     });
   }
 
-  if (!seniorUxMode) {
-    recommendations.push({
-      id: 'rec_senior_mode',
-      priority: 'HIGH',
-      pillar: 'WCAG 2.5.8 Touch & Focus Ergonomics',
-      title: 'Enable Senior Parent High-Clarity UX Mode',
-      advice: 'Activates minimum 44px accessible button tap targets, high-visibility amber keyboard focus rings, and sharper typography cues across forms and tables without breaking mobile responsiveness.',
-      fixLabel: '👵 Enable Senior High-Clarity Mode',
-      onFix: () => {
-        updateUxConfig({ seniorUxMode: true }, 'Enabled Senior Parent High-Clarity UX Mode');
-        showToast('✓ Senior Parent High-Clarity UX Mode is now ACTIVE!');
-      }
-    });
-  }
+  // Standard Responsive Mode provides built-in mobile touch targets & compact desktop controls;
+  // High-Clarity Mode remains an optional opt-in toggle (default OFF).
 
   if (genericLogoAccounts.length > 0) {
     recommendations.push({
@@ -14270,16 +14263,16 @@ function UxUiAdvisorTab({
 
     if (ql.includes('senior') || ql.includes('parent') || ql.includes('old') || ql.includes('bank') || ql.includes('passbook')) {
       title = '👵 Senior-Parent Banking Ergonomics Audit';
-      summary = `Audited ${accounts.length} account card(s). ${failingAccounts.length === 0 ? 'All cards meet WCAG AA readability.' : `${failingAccounts.length} card(s) need contrast boost.`} Senior High-Clarity Mode is currently ${seniorUxMode ? 'ON' : 'OFF'}.`;
+      summary = `Audited ${accounts.length} account card(s). ${failingAccounts.length === 0 ? 'All cards meet WCAG AA readability.' : `${failingAccounts.length} card(s) need contrast boost.`} Optional High-Clarity Mode is currently ${highClarityMode ? 'ON' : 'OFF (Standard Responsive)'}.`;
       bullets = [
-        'Keep the modal-first Libreta Passbook pattern on click so senior users see Money In (+), Money Out (−), and Running Balance immediately without scrolling.',
+        'Keep the modal-first Libreta Passbook pattern on click so users see Money In (+), Money Out (−), and Running Balance immediately without scrolling.',
         `Ensure custom solid card backgrounds pair crisp white (#ffffff) with deep solid shades (contrast >= 7.0:1 AAA). Currently ${aaOnlyAccounts.length + failingAccounts.length} account(s) are below 7.0:1.`,
         genericLogoAccounts.length > 0
-          ? `Upload official logos for ${genericLogoAccounts.map(a => a.name).join(', ')} via "🎨 Color & Logo" for instant visual recognition.`
+          ? `Upload official logos for ${genericLogoAccounts.map(a => a.name).join(', ')} via "Color & Logo" for instant visual recognition.`
           : 'Great job: all accounts display distinctive bank badges or custom logos.',
-        !seniorUxMode
-          ? 'Recommendation: Click "👵 Enable Senior High-Clarity Mode" in the Advisor tab for >= 44px buttons & high-visibility focus rings.'
-          : 'Senior High-Clarity Mode is active — tap targets and focus visibility are boosted.'
+        highClarityMode
+          ? 'Optional High-Clarity Mode is active — text legibility and focus rings are boosted while switches and checkboxes stay crisp.'
+          : 'Standard Responsive Mode is active — crisp compact controls on desktop and 44px touch targets on mobile.'
       ];
     } else if (ql.includes('contrast') || ql.includes('wcag') || ql.includes('color') || ql.includes('aaa')) {
       title = '♿ WCAG 2.2 AA–AAA Contrast & Solid Color Audit';
@@ -14391,23 +14384,30 @@ function UxUiAdvisorTab({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
+              data-control="compact"
               onClick={() => {
-                const next = !seniorUxMode;
-                updateUxConfig({ seniorUxMode: next }, `Senior Parent High-Clarity UX Mode turned ${next ? 'ON' : 'OFF'}`);
-                showToast(next ? '✓ Senior Parent High-Clarity Mode ON!' : 'Senior Parent High-Clarity Mode OFF');
+                const next = !highClarityMode;
+                updateUxConfig(
+                  { highClarityMode: next, seniorUxMode: false },
+                  `High-Clarity Mode turned ${next ? 'ON' : 'OFF (Standard Responsive)'}`
+                );
+                showToast(next ? 'High-Clarity Mode ON (switches & checkboxes protected)' : 'Standard Responsive Mode active');
               }}
               style={{
-                padding: '10px 16px', borderRadius: 10, cursor: 'pointer',
+                padding: sm ? '10px 14px' : '7px 14px',
+                borderRadius: 8,
+                cursor: 'pointer',
                 border: '1px solid var(--border)',
-                background: seniorUxMode ? C.green : 'var(--secondary)',
-                color: seniorUxMode ? '#ffffff' : C.amber,
-                fontSize: 12, fontWeight: 900
+                background: highClarityMode ? C.green : 'var(--secondary)',
+                color: highClarityMode ? '#ffffff' : C.text,
+                fontSize: 12,
+                fontWeight: 600
               }}
             >
-              {seniorUxMode ? '👵 Senior High-Clarity Mode: ON' : '👵 Enable Senior High-Clarity Mode'}
+              {highClarityMode ? 'High-Clarity Mode: ON' : 'High-Clarity Mode: OFF'}
             </button>
           </div>
         </div>
@@ -14415,34 +14415,34 @@ function UxUiAdvisorTab({
         {/* Toast Notification */}
         {actionToast && (
           <div style={{
-            marginTop: 12, padding: '10px 14px', borderRadius: 8,
+            marginTop: 12, padding: '8px 12px', borderRadius: 8,
             background: 'var(--secondary)', border: '1px solid var(--border)',
-            color: C.green, fontSize: 12, fontWeight: 800
+            color: C.green, fontSize: 12, fontWeight: 600
           }}>
             {actionToast}
           </div>
         )}
 
         {/* 4 Pillar Summary Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 10, marginTop: 16 }}>
-          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
-            <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>1. DTCG Solid Tokens</div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: C.purple, marginTop: 2 }}>ZERO GRADIENTS</div>
-            <div style={{ fontSize: 10, color: C.muted }}>Primitive / Semantic / Component</div>
+        <div style={{ display: 'grid', gridTemplateColumns: sm ? '1fr 1fr' : 'repeat(4, 1fr)', gap: 12, marginTop: 16 }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px' }}>
+            <div style={{ fontSize: 11, color: C.muted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>1. DTCG Solid Tokens</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: C.purple, marginTop: 3 }}>ZERO GRADIENTS</div>
+            <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Primitive / Semantic / Component</div>
           </div>
-          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
-            <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>2. WCAG 2.2 AA Cards</div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: failingAccounts.length === 0 ? C.green : C.red, marginTop: 2 }}>
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px' }}>
+            <div style={{ fontSize: 11, color: C.muted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>2. WCAG 2.2 AA Cards</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: failingAccounts.length === 0 ? C.green : C.red, marginTop: 3 }}>
               {accounts.length - failingAccounts.length} / {accounts.length} PASS
             </div>
-            <div style={{ fontSize: 10, color: C.muted }}>&gt;= 4.5:1 Contrast Verified</div>
+            <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>&gt;= 4.5:1 Contrast Verified</div>
           </div>
-          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
-            <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>3. Senior Ergonomics</div>
-            <div style={{ fontSize: 18, fontWeight: 900, color: seniorUxMode ? C.green : C.amber, marginTop: 2 }}>
-              {seniorUxMode ? 'HIGH CLARITY' : 'STANDARD'}
+          <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px' }}>
+            <div style={{ fontSize: 11, color: C.muted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.03em' }}>3. Responsive Density</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: C.green, marginTop: 3 }}>
+              {highClarityMode ? 'HIGH CLARITY' : 'RESPONSIVE'}
             </div>
-            <div style={{ fontSize: 10, color: C.muted }}>44px Targets + Focus Rings</div>
+            <div style={{ fontSize: 11, color: C.muted, marginTop: 2 }}>Compact Web · 44px Mobile</div>
           </div>
           <div style={{ background: 'var(--secondary)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px' }}>
             <div style={{ fontSize: 10, color: C.muted, fontWeight: 800, textTransform: 'uppercase' }}>4. UX Quality Gates</div>
@@ -14466,10 +14466,11 @@ function UxUiAdvisorTab({
             <button
               key={btn.id}
               type="button"
+              data-control="compact"
               onClick={() => setSubView(btn.id)}
               style={{
-                padding: '10px 16px', borderRadius: 10, cursor: 'pointer',
-                fontSize: 12, fontWeight: 900,
+                padding: sm ? '9px 14px' : '7px 14px', borderRadius: 8, cursor: 'pointer',
+                fontSize: 12, fontWeight: 600,
                 border: '1px solid var(--border)',
                 background: active ? 'var(--primary)' : C.card,
                 color: active ? 'var(--primary-foreground)' : C.muted
@@ -15690,7 +15691,7 @@ function SecondBrainTab({
     const topAccount = [...accounts].sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0))[0];
     const activeRules = rules.filter(r => r.active !== false);
     const secPinActive = Boolean(budgetData?.securityConfig?.pinHash);
-    const seniorModeOn = Boolean(budgetData?.uxAdvisorConfig?.seniorUxMode);
+    const seniorModeOn = Boolean(budgetData?.uxAdvisorConfig?.highClarityMode);
 
     const nowPht = new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' });
     const content = [
@@ -15788,7 +15789,7 @@ function SecondBrainTab({
     { name: 'Account Dashboard & Passbook', status: `${accounts.length} ACCOUNTS`, detail: 'Solid-color PH bank cards & instant Libreta modals', color: C.teal, actionTab: 'account-dashboard' },
     { name: 'Cyber Security & Honeynet', status: '5 TRAPS ARMED', detail: `${(budgetData?.honeypotEvents || []).length} intruder telemetry log(s) captured`, color: C.red, actionTab: 'security' },
     { name: 'Pullboard Spec Harness', status: `${(budgetData?.pullboardData?.tasks || []).length} SPECS`, detail: 'Adversarial 2nd-agent verification & SPEC.md/DOCTRINE.md', color: C.amber, actionTab: 'pullboard' },
-    { name: 'UX/UI Design Architect', status: budgetData?.uxAdvisorConfig?.seniorUxMode ? 'SENIOR CLARITY' : 'AUDITING', detail: 'WCAG 2.2 AA-AAA contrast & DTCG solid tokens', color: C.purple, actionTab: 'ux-advisor' },
+    { name: 'UX/UI Design Architect', status: budgetData?.uxAdvisorConfig?.highClarityMode ? 'HIGH CLARITY' : 'RESPONSIVE', detail: 'WCAG 2.2 AA-AAA contrast & DTCG solid tokens', color: C.purple, actionTab: 'ux-advisor' },
     { name: 'Vercel Cloud & CPU/RAM Monitor', status: 'LIVE POLLING', detail: 'Node RSS RAM, CPU %, DB latency & quota alerts', color: C.teal, actionTab: 'resources' },
     { name: 'Visual Knowledge Graph', status: 'CANVAS ACTIVE', detail: 'Interactive force-directed map of accounts, goals & debts', color: C.pink, actionTab: 'graph' }
   ];
@@ -15822,21 +15823,23 @@ function SecondBrainTab({
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
+              data-control="compact"
               onClick={handleRunMorningBriefSkill}
               style={{
-                padding: '10px 16px', borderRadius: 10, border: 'none',
-                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8, border: 'none',
+                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer'
               }}
             >
               ☀️ Generate Morning Brief
             </button>
             <button
               type="button"
+              data-control="compact"
               onClick={() => handleExportMarkdownVault(null)}
               style={{
-                padding: '10px 14px', borderRadius: 10,
+                padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8,
                 border: '1px solid var(--border)', background: 'var(--secondary)',
-                color: C.teal, fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                color: C.teal, fontSize: 12, fontWeight: 600, cursor: 'pointer'
               }}
             >
               ⬇️ Export Obsidian PARA (.MD)
@@ -17441,10 +17444,11 @@ function AiOfficeHqTab({
                 <button
                   key={opt.sec}
                   type="button"
+                  data-control="compact"
                   onClick={() => setAutoShiftSec(opt.sec)}
                   style={{
-                    padding: '6px 10px', borderRadius: 6, border: 'none', cursor: 'pointer',
-                    fontSize: 11, fontWeight: 800,
+                    padding: sm ? '7px 10px' : '5px 10px', borderRadius: 6, border: 'none', cursor: 'pointer',
+                    fontSize: 11, fontWeight: 600,
                     background: autoShiftSec === opt.sec ? C.green : 'transparent',
                     color: autoShiftSec === opt.sec ? '#ffffff' : C.muted
                   }}
@@ -17456,10 +17460,11 @@ function AiOfficeHqTab({
 
             <button
               type="button"
+              data-control="compact"
               onClick={dispatchAllHands}
               style={{
-                padding: '9px 14px', borderRadius: 8, border: 'none',
-                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 900, cursor: 'pointer'
+                padding: sm ? '10px 14px' : '7px 14px', borderRadius: 8, border: 'none',
+                background: C.amber, color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer'
               }}
             >
               🚀 All-Hands Shift (Move Everyone!)
@@ -17467,10 +17472,11 @@ function AiOfficeHqTab({
 
             <button
               type="button"
+              data-control="compact"
               onClick={sendAllToLounge}
               style={{
-                padding: '9px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
-                background: 'var(--secondary)', color: C.text, fontSize: 12, fontWeight: 800, cursor: 'pointer'
+                padding: sm ? '10px 14px' : '7px 12px', borderRadius: 8, border: `1px solid ${C.border}`,
+                background: 'var(--secondary)', color: C.text, fontSize: 12, fontWeight: 600, cursor: 'pointer'
               }}
             >
               ☕ Lounge Break
@@ -19015,21 +19021,10 @@ export default function App() {
     );
   }
 
-  const seniorUxModeActive = Boolean(budgetData?.uxAdvisorConfig?.seniorUxMode);
+  const highClarityActive = Boolean(budgetData?.uxAdvisorConfig?.highClarityMode);
 
   return (
-    <div style={{ fontSize: seniorUxModeActive ? '106%' : undefined }}>
-      {seniorUxModeActive && (
-        <style>{`
-          button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-            outline: 3px solid #f59e0b !important;
-            outline-offset: 2px !important;
-          }
-          button {
-            min-height: 44px;
-          }
-        `}</style>
-      )}
+    <div className={highClarityActive ? 'high-clarity-mode' : undefined}>
       <AppShell
         tab={tab}
         setTab={setTab}

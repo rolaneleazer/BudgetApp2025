@@ -357,6 +357,7 @@ export default function AppShell({
                   </span>
                   <button
                     type="button"
+                    data-control="compact"
                     onClick={() => setCustomizerOpen(true)}
                     className="text-[11px] font-medium text-muted-foreground hover:text-primary transition-colors cursor-pointer"
                     title="Customize navigation order, names & pins"
@@ -584,10 +585,11 @@ export default function AppShell({
           <div className="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
+              data-control="compact"
               onClick={onToggleFakeMode}
               aria-label={fakeMode ? 'Disable privacy mask' : 'Enable privacy mask'}
               className={cn(
-                'inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors cursor-pointer',
+                'inline-flex h-10 w-10 items-center justify-center rounded-lg transition-colors cursor-pointer',
                 fakeMode ? 'text-amber-500 bg-amber-500/10' : 'text-muted-foreground hover:bg-secondary'
               )}
             >
@@ -595,17 +597,19 @@ export default function AppShell({
             </button>
             <button
               type="button"
+              data-control="compact"
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary transition-colors cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary transition-colors cursor-pointer"
             >
               {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
             </button>
             <button
               type="button"
+              data-control="compact"
               onClick={onOpenProfile}
               aria-label="Open profile settings"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-lg cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-lg cursor-pointer"
             >
               <span
                 className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-primary/15 text-primary text-xs font-bold overflow-hidden"
@@ -629,7 +633,7 @@ export default function AppShell({
           sidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-[256px]'
         )}
       >
-        <div className="mx-auto w-full max-w-[1520px] px-3.5 pt-3.5 pb-mobile-nav md:px-7 md:py-6">
+        <div className="mx-auto w-full max-w-[1520px] px-3.5 py-4 pb-mobile-nav md:px-6 md:py-5">
           {viewingUserId && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs md:text-sm text-amber-800 dark:text-amber-300">
               <div className="flex items-center gap-2 min-w-0">

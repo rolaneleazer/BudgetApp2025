@@ -101,7 +101,7 @@ export default function CreditsView({
           </p>
         </div>
         {canWrite && !readOnly && (
-          <Button onClick={openCreate} size="touch" className="w-full sm:w-auto sm:min-h-[38px]">
+          <Button onClick={openCreate} className="w-full sm:w-auto">
             <Plus className="h-4 w-4" />
             Add Receivable
           </Button>
@@ -139,8 +139,8 @@ export default function CreditsView({
               </TabsList>
             </Tabs>
             <PageSizeSelect
-              value={creditsPagination.pageSize}
-              onChange={creditsPagination.setPageSize}
+              pageSize={creditsPagination.pageSize}
+              onPageSizeChange={creditsPagination.setPageSize}
               options={creditsPagination.pageSizeOptions}
             />
           </div>
@@ -189,14 +189,14 @@ export default function CreditsView({
                           <span>{item.done ? 'Reopen' : 'Mark Paid'}</span>
                         </Button>
                         {!item.done && (
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`}>
+                          <Button variant="ghost" size="iconSm" onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                         )}
                         <Button
                           variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive"
+                          size="iconSm"
+                          className="text-destructive hover:text-destructive hover:bg-destructive/10"
                           onClick={() => removeItem(item)}
                           aria-label={`Delete ${item.name}`}
                         >
@@ -245,8 +245,8 @@ export default function CreditsView({
               />
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit">{editingId ? 'Save Changes' : 'Add Receivable'}</Button>
+              <Button variant="outline" onClick={() => setDialogOpen(false)} className="w-full sm:w-auto">Cancel</Button>
+              <Button type="submit" className="w-full sm:w-auto">{editingId ? 'Save Changes' : 'Add Receivable'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

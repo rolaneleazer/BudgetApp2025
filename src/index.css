@@ -163,6 +163,28 @@
   }
 }
 
+/* Safe opt-in High-Clarity Mode (default OFF): boosts readability and focus clarity
+   without distorting switches, checkboxes, compact table actions, or icon buttons. */
+.high-clarity-mode {
+  font-size: 105%;
+}
+
+.high-clarity-mode :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.high-clarity-mode button:not([role="switch"]):not([role="checkbox"]):not([data-control="switch"]):not([data-control="checkbox"]):not([data-control="compact"]):not([data-control="icon"]) {
+  min-height: 40px;
+}
+
+/* Hard-protect switches and checkboxes from any external height override */
+[role="switch"],
+[data-control="switch"],
+[data-control="checkbox"] {
+  min-height: 0 !important;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

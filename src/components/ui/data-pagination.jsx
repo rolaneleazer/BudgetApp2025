@@ -26,18 +26,22 @@ function buildPageRange(current, total) {
 export function PageSizeSelect({
   pageSize,
   onPageSizeChange,
+  value,
+  onChange,
   options = [10, 25, 50, 100],
   label = 'Show',
   className,
 }) {
+  const activeValue = pageSize ?? value ?? 10;
+  const handleChange = onPageSizeChange || onChange;
   return (
-    <div className={cn('inline-flex items-center gap-2 shrink-0', className)}>
+    <div className={cn('inline-flex items-center gap-1.5 shrink-0', className)}>
       <span className="text-xs text-muted-foreground whitespace-nowrap">{label}</span>
       <NativeSelect
         aria-label="Rows per page"
-        value={pageSize}
-        onChange={(e) => onPageSizeChange(Number(e.target.value))}
-        className="w-[78px] min-h-[38px] md:min-h-[34px] h-9 md:h-8 py-1 px-2 text-xs font-mono tabular-nums"
+        value={activeValue}
+        onChange={(e) => handleChange?.(Number(e.target.value))}
+        className="w-[72px] h-9 md:h-8 py-0 px-2 text-xs font-mono tabular-nums"
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>

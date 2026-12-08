@@ -223,8 +223,8 @@ export default function ReportsView({
             <CardDescription>Tabular profit-and-loss summary per month</CardDescription>
           </div>
           <PageSizeSelect
-            value={ledgerPagination.pageSize}
-            onChange={ledgerPagination.setPageSize}
+            pageSize={ledgerPagination.pageSize}
+            onPageSizeChange={ledgerPagination.setPageSize}
             options={ledgerPagination.pageSizeOptions}
           />
         </CardHeader>
