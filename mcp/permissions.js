@@ -1,11 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
-import { getMcpConfig } from "./core.js";
+import { resolveSupabaseUrl, resolveSupabaseServiceKey } from "./core.js";
 import { verifyAdmin, getRequestBody } from "./admin.js";
 
 function getSupabase() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = resolveSupabaseUrl();
+  const key = resolveSupabaseServiceKey();
   if (!url || !key) return null;
   return createClient(url, key, {
     realtime: {

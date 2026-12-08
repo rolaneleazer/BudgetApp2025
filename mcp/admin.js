@@ -1,13 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
-import { getMcpConfig } from "./core.js";
+import { resolveSupabaseUrl, resolveSupabaseServiceKey } from "./core.js";
+import { isSuperAdminEmail } from "../src/config/superAdmins.js";
 
 // Dynamic getter for Supabase Admin client using the service role key
 export function getSupabaseAdmin() {
-  const config = getMcpConfig();
-  const supabaseUrl = config.supabaseUrl;
-  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.MCP_SUPABASE_SERVICE_ROLE_KEY || "";
-  const serviceRoleKey = rawKey.trim();
+  const supabaseUrl = resolveSupabaseUrl();
+  const serviceRoleKey = resolveSupabaseServiceKey();
 
   if (!supabaseUrl || !serviceRoleKey) return null;
 
@@ -76,15 +75,9 @@ export async function verifyAdmin(req) {
       return { authorized: false, error: error?.message || "Invalid authentication token" };
     }
     user = supabaseUser;
-    email = user.email;
-    
-    const adminEmailsStr = process.env.ADMIN_EMAILS || "";
-    const adminEmails = adminEmailsStr
-      .split(",")
-      .map(e => e.trim().toLowerCase())
-      .filter(Boolean);
+    email = user.email || "";
 
-    isUserAdmin = adminEmails.includes(email.toLowerCase()) || user.app_metadata?.role === "admin";
+    isUserAdmin = isSuperAdminEmail(email) || user.app_metadata?.role === "admin";
   } else {
     // Fallback: decode token locally to check email if service role key is missing
     const payload = decodeJwt(token);
@@ -92,14 +85,8 @@ export async function verifyAdmin(req) {
       return { authorized: false, error: "Invalid authentication token format" };
     }
     email = payload.email;
-    
-    const adminEmailsStr = process.env.ADMIN_EMAILS || "";
-    const adminEmails = adminEmailsStr
-      .split(",")
-      .map(e => e.trim().toLowerCase())
-      .filter(Boolean);
 
-    isUserAdmin = adminEmails.includes(email.toLowerCase()) || payload.app_metadata?.role === "admin";
+    isUserAdmin = isSuperAdminEmail(email) || payload.app_metadata?.role === "admin";
     user = { email, id: payload.sub };
   }
 

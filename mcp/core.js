@@ -108,15 +108,77 @@ const moduleNames = [
   "raw",
 ];
 
+export function isPlaceholderEnvValue(val) {
+  return (
+    !val ||
+    typeof val !== "string" ||
+    /your-(supabase-)?project|your-(supabase-)?(anon|service).*key|placeholder/i.test(val.trim())
+  );
+}
+
+function deriveSupabaseUrlFromJwt(token) {
+  if (!token || typeof token !== "string") return "";
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return "";
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    if (
+      payload?.iss === "supabase" &&
+      typeof payload?.ref === "string" &&
+      /^[a-z0-9]{10,40}$/.test(payload.ref)
+    ) {
+      return `https://${payload.ref}.supabase.co`;
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+export function resolveSupabaseUrl() {
+  const candidates = [process.env.SUPABASE_URL, process.env.VITE_SUPABASE_URL];
+  for (const val of candidates) {
+    if (!isPlaceholderEnvValue(val)) return val.trim();
+  }
+  const keyCandidates = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.MCP_SUPABASE_SERVICE_ROLE_KEY,
+    process.env.VITE_SUPABASE_ANON_KEY,
+  ];
+  for (const key of keyCandidates) {
+    if (!isPlaceholderEnvValue(key)) {
+      const derived = deriveSupabaseUrlFromJwt(key.trim());
+      if (derived) return derived;
+    }
+  }
+  return "";
+}
+
+export function resolveSupabaseServiceKey() {
+  const candidates = [process.env.SUPABASE_SERVICE_ROLE_KEY, process.env.MCP_SUPABASE_SERVICE_ROLE_KEY];
+  for (const val of candidates) {
+    if (!isPlaceholderEnvValue(val)) return val.trim();
+  }
+  return "";
+}
+
 export function getMcpConfig() {
   const host = process.env.MCP_HOST || "127.0.0.1";
   const accessToken = process.env.MCP_ACCESS_TOKEN || "";
   const defaultUserId = process.env.MCP_DEFAULT_USER_ID || "";
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.MCP_SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY;
+  const supabaseUrl = resolveSupabaseUrl();
+  const serviceKey = resolveSupabaseServiceKey();
+  const anonKey = !isPlaceholderEnvValue(process.env.VITE_SUPABASE_ANON_KEY)
+    ? process.env.VITE_SUPABASE_ANON_KEY.trim()
+    : "";
+  const supabaseKey = serviceKey || anonKey;
+  const supabaseKeySource = !supabaseKey
+    ? "missing"
+    : !isPlaceholderEnvValue(process.env.SUPABASE_SERVICE_ROLE_KEY)
+      ? "service"
+      : !isPlaceholderEnvValue(process.env.MCP_SUPABASE_SERVICE_ROLE_KEY)
+        ? "mcp_service"
+        : "anon";
 
   return {
     host,
@@ -129,13 +191,7 @@ export function getMcpConfig() {
     defaultUserId,
     supabaseUrl,
     supabaseKey,
-    supabaseKeySource: process.env.SUPABASE_SERVICE_ROLE_KEY
-      ? "service"
-      : process.env.MCP_SUPABASE_SERVICE_ROLE_KEY
-        ? "mcp_service"
-        : process.env.VITE_SUPABASE_ANON_KEY
-          ? "anon"
-          : "missing",
+    supabaseKeySource,
     hasSupabase: Boolean(supabaseUrl && supabaseKey),
   };
 }

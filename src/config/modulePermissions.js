@@ -6,6 +6,7 @@ export const ADMIN_RESTRICTED_FEATURE_MODULES = [
   "second-brain",
   "ai-office",
   "code-sentinel",
+  "env-hub",
 ];
 
 export const ADMIN_ONLY_MODULES = new Set([

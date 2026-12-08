@@ -1,27 +1,24 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.jsx'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Toaster } from 'sonner';
+import './index.css';
+import App from './App.jsx';
+import { ThemeProvider, useTheme } from './context/ThemeContext';
 
-// Polyfill window.storage → localStorage
-window.storage = {
-  get: (key) => Promise.resolve(
-    localStorage.getItem(key) != null
-      ? { value: localStorage.getItem(key) }
-      : null
-  ),
-  set: (key, value) => {
-    localStorage.setItem(key, value);
-    return Promise.resolve();
-  },
-  remove: (key) => {
-    localStorage.removeItem(key);
-    return Promise.resolve();
-  },
-};
+function AppRoot() {
+  const { theme } = useTheme();
+  return (
+    <>
+      <App />
+      <Toaster theme={theme} position="bottom-right" richColors closeButton />
+    </>
+  );
+}
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
-  </StrictMode>,
-)
+    <ThemeProvider>
+      <AppRoot />
+    </ThemeProvider>
+  </StrictMode>
+);

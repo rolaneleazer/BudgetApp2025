@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
 import { supabaseAdmin } from "../mcp/admin.js";
+import { resolveSupabaseUrl, resolveSupabaseServiceKey } from "../mcp/core.js";
 import { isSuperAdminEmail } from "../src/config/superAdmins.js";
 import { getDefaultModuleAccess } from "../src/config/modulePermissions.js";
 
 function getSupabase() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = resolveSupabaseUrl();
+  const key = resolveSupabaseServiceKey();
   if (!url || !key) return null;
   return createClient(url, key, {
     realtime: {
@@ -140,6 +141,7 @@ export default async function handler(req, res) {
       "second-brain",
       "ai-office",
       "code-sentinel",
+      "env-hub",
       "admin"
     ];
 

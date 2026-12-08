@@ -10,6 +10,16 @@ import { ADMIN_ONLY_MODULES, ADMIN_RESTRICTED_FEATURE_MODULES, getDefaultModuleA
 import dtcgTokens from "./config/dtcgTokens.json";
 import CodeSentinelTab, { CodeSentinelNotificationBanner, useCodeSentinelLive } from "./components/CodeSentinelTab";
 import PruFundTrackerTab from "./components/PruFundTrackerTab";
+import EnvironmentHubTab from "./components/EnvironmentHubTab";
+import AppShell from "./components/layout/AppShell";
+import DashboardView from "./modules/DashboardView";
+import AccountsView from "./modules/AccountsView";
+import BudgetView from "./modules/BudgetView";
+import TransactionsView from "./modules/TransactionsView";
+import DebtsView from "./modules/DebtsView";
+import CreditsView from "./modules/CreditsView";
+import MajorExpensesView from "./modules/MajorExpensesView";
+import ReportsView from "./modules/ReportsView";
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const OT_RATES = { weekday: 750, weekend: 680 };
@@ -224,56 +234,45 @@ const C = {
 };
 const ttip = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, color: C.text, fontSize: 11 };
 
-// ─── SHARED UI ────────────────────────────────────────────────────────────────
-const Divider = () => <div style={{ borderTop: `1px solid ${C.border}`, margin: '12px 0' }} />;
+// ─── SHARED UI (Dual-Theme Bridge for Secondary & Admin Modules) ──────────────
+const Divider = () => <div className="border-t border-border my-3" />;
 const Tag = ({ children, color }) => <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 10, background: `${color}22`, color, fontWeight: 600 }}>{children}</span>;
-const SecTitle = ({ children, style }) => <div style={{ fontSize: 11, fontWeight: 700, color: C.text, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 12, ...style }}>{children}</div>;
-const Card = ({ children, style }) => <div style={{ background: `linear-gradient(180deg, ${C.card2}, ${C.card})`, borderRadius: 8, border: `1px solid ${C.border}`, boxShadow: '0 18px 42px rgba(0,0,0,0.22)', padding: '16px 18px', marginBottom: 14, ...style }}>{children}</div>;
+const SecTitle = ({ children, style }) => <div className="text-xs font-semibold text-foreground tracking-tight mb-3" style={style}>{children}</div>;
+const Card = ({ children, style }) => <div className="rounded-xl border border-border bg-card text-card-foreground p-4 md:p-5 mb-3.5" style={style}>{children}</div>;
 const Inp = ({ style, disabled, ...p }) => {
   const activePerm = typeof window !== 'undefined' ? window.activePermission : null;
   const isReadOnly = activePerm === 'read';
   return (
     <input
       disabled={disabled || isReadOnly}
-      style={{
-        background: '#08111f',
-        border: `1px solid ${C.border}`,
-        borderRadius: 6,
-        padding: '8px 10px',
-        color: C.text,
-        fontSize: 13,
-        width: '100%',
-        boxSizing: 'border-box',
-        opacity: (disabled || isReadOnly) ? 0.6 : 1,
-        ...style
-      }}
+      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-base md:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+      style={style}
       {...p}
     />
   );
 };
-const BtnG = ({ children, style, ...p }) => <button style={{ padding: '8px 14px', borderRadius: 7, border: `1px solid ${C.green}`, background: 'rgba(63,185,80,0.15)', color: C.green, cursor: 'pointer', fontSize: 13, fontWeight: 600, ...style }} {...p}>{children}</button>;
-const Btn = ({ children, style, ...p }) => <button style={{ padding: '7px 12px', borderRadius: 6, border: `1px solid ${C.border}`, background: 'transparent', color: C.muted, cursor: 'pointer', fontSize: 13, ...style }} {...p}>{children}</button>;
+const BtnG = ({ children, style, ...p }) => <button className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs md:text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
+const Btn = ({ children, style, ...p }) => <button className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs md:text-sm font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer disabled:opacity-50" style={style} {...p}>{children}</button>;
 
 function MetricCard({ label, value, sub, color, sm, masked, onToggleMask, icon }) {
   return (
-    <div style={{ background: `radial-gradient(circle at top left, ${color || C.blue}22, transparent 48%), linear-gradient(180deg, ${C.card2}, ${C.card})`, borderRadius: 8, border: `1px solid ${C.border}`, boxShadow: '0 14px 34px rgba(0,0,0,0.24)', padding: sm ? '12px 14px' : '16px 18px', minHeight: sm ? 96 : 112 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 }}>
-        <div style={{ width: 34, height: 34, borderRadius: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', background: `${color || C.blue}22`, border: `1px solid ${color || C.blue}44`, color: color || C.blue, fontSize: 16, fontWeight: 800 }}>{icon || 'o'}</div>
+    <div className="rounded-xl border border-border bg-card text-card-foreground p-4 min-h-[96px]">
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <span className="text-xs font-medium text-muted-foreground truncate">{label}</span>
         {onToggleMask && (
           <button
             type="button"
             onClick={onToggleMask}
             title={masked ? 'Show amount' : 'Hide amount'}
             aria-label={masked ? 'Show amount' : 'Hide amount'}
-            style={{ width: 24, height: 24, borderRadius: 6, border: `1px solid ${C.border}`, background: 'rgba(255,255,255,0.02)', color: masked ? C.amber : C.muted, cursor: 'pointer', fontSize: 12, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-border bg-secondary/50 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
           >
             {masked ? '***' : '$'}
           </button>
         )}
       </div>
-      <div style={{ fontSize: 10, color: C.muted, textTransform: 'uppercase', fontWeight: 800, letterSpacing: '0.04em', marginBottom: 4 }}>{label}</div>
-      <div style={{ fontSize: sm ? 18 : 23, fontWeight: 800, color: C.text, lineHeight: 1.1 }}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: color || C.muted, marginTop: 7, fontWeight: 700 }}>{sub}</div>}
+      <div className="font-mono text-xl md:text-2xl font-semibold text-foreground tabular-nums leading-tight">{value}</div>
+      {sub && <div className="mt-1.5 text-xs font-medium text-muted-foreground" style={color ? { color } : undefined}>{sub}</div>}
     </div>
   );
 }
@@ -18843,6 +18842,7 @@ export default function App() {
     { id: 'second-brain', label: sm ? '🧠' : '🧠 Second Brain' },
     { id: 'ai-office', label: sm ? '🏢' : '🏢 AI Office HQ' },
     { id: 'code-sentinel', label: sm ? '🔍' : `🔍 Code Sentinel${sentinel.pendingCount > 0 ? ` (${sentinel.pendingCount})` : ''}` },
+    ...(isAdmin ? [{ id: 'env-hub', label: sm ? '🔐' : '🔐 Environment Hub' }] : []),
     { id: 'history', label: sm ? '📋' : '📋 History' },
     { id: 'budget', label: sm ? '📅' : '📅 Monthly' },
     { id: 'accounts', label: sm ? '🏦' : '🏦 Accounts' },
@@ -18866,6 +18866,7 @@ export default function App() {
     'second-brain': 'AI Second Brain — Four Cs Operating System',
     'ai-office': 'AI Employee Virtual Office HQ (Live)',
     'code-sentinel': 'Code Sentinel — Real-Time SAST, SCA & Auto-Fix Agent',
+    'env-hub': 'Environment & Integrations Hub',
     history: 'History',
     budget: 'Monthly Budget',
     accounts: 'Accounts',
@@ -18907,6 +18908,7 @@ export default function App() {
     { id: 'second-brain', label: 'AI Second Brain', icon: '🧠', group: 'admin' },
     { id: 'ai-office', label: 'AI Office HQ', icon: '🏢', group: 'admin' },
     { id: 'code-sentinel', label: sentinel.pendingCount > 0 ? `Code Sentinel (${sentinel.pendingCount})` : 'Code Sentinel', icon: '🔍', group: 'admin' },
+    ...(isAdmin ? [{ id: 'env-hub', label: 'Environment Hub', icon: '🔐', group: 'admin' }] : []),
     ...(isAdmin ? [{ id: 'admin', label: 'Admin Panel', icon: '⚙️', group: 'admin' }] : []),
   ].filter(t => getPermission(t.id) !== 'none');
 
@@ -18918,18 +18920,49 @@ export default function App() {
   ];
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [deactivatedMsg, setDeactivatedMsg] = useState(null);
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  useEffect(() => {
+    if (session) {
+      setShowAuthScreen(false);
+    }
+  }, [session]);
+
+  const handleLogout = async () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      setShowProfileModal(false);
+      setViewingUserId(null);
+      setViewingUserEmail('');
+      if (session && isSupabaseConfigured) {
+        await supabase.auth.signOut();
+      }
+      setSession(null);
+      setIsAdmin(false);
+      setRole('user');
+      setShowAuthScreen(true);
+    } catch (err) {
+      console.error('Error signing out:', err);
+      setSession(null);
+      setShowAuthScreen(true);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
 
   const userMeta = session?.user?.user_metadata || {};
   const userFirstName = userMeta.first_name || '';
   const userLastName = userMeta.last_name || '';
   const userFullName = userMeta.full_name || `${userFirstName} ${userLastName}`.trim();
   const userAvatarUrl = userMeta.avatar_url || '';
-  const displayName = userFullName || session?.user?.email || 'User';
+  const displayName = userFullName || session?.user?.email || (isSupabaseConfigured ? 'User' : 'Demo Account');
   const avatarInitial = (displayName.charAt(0) || 'U').toUpperCase();
 
   console.log("[App Client] Rendering navigation panel - isAdmin:", isAdmin, "role:", role, "navGroups:", navGroups);
 
-  if (!session && isSupabaseConfigured) {
+  if (showAuthScreen || (!session && isSupabaseConfigured)) {
     return (
       <>
         {deactivatedMsg && (
@@ -18937,7 +18970,7 @@ export default function App() {
             ⚠️ {deactivatedMsg}
           </div>
         )}
-        <Auth />
+        <Auth onContinueDemo={!isSupabaseConfigured ? () => setShowAuthScreen(false) : undefined} />
       </>
     );
   }
@@ -18945,343 +18978,102 @@ export default function App() {
   const seniorUxModeActive = Boolean(budgetData?.uxAdvisorConfig?.seniorUxMode);
 
   return (
-    <div style={{ background: `radial-gradient(circle at 80% -20%, ${C.blue}18, transparent 36%), ${C.bg}`, minHeight: '100vh', fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif", color: C.text, fontSize: seniorUxModeActive ? '106%' : undefined }}>
+    <div style={{ fontSize: seniorUxModeActive ? '106%' : undefined }}>
       {seniorUxModeActive && (
         <style>{`
           button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-            outline: 3px solid #f2a71b !important;
+            outline: 3px solid #f59e0b !important;
             outline-offset: 2px !important;
           }
           button {
-            min-height: 40px;
+            min-height: 44px;
           }
         `}</style>
       )}
-      {!sm && (
-        <aside style={{ position: 'fixed', left: 0, top: 0, bottom: 0, width: 250, background: 'linear-gradient(180deg,#071120,#030914)', borderRight: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column', zIndex: 20 }}>
-          <div style={{ height: 58, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', borderBottom: `1px solid ${C.border}` }}>
-            <div style={{ width: 24, height: 24, borderRadius: 7, background: `linear-gradient(135deg, ${C.amber}, ${C.orange})`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#08111f', fontWeight: 900, fontSize: 13 }}>B</div>
-            <div style={{ fontSize: 15, fontWeight: 800 }}>Budget App 2026</div>
-          </div>
-          <div style={{ padding: '6px 18px', fontSize: 10, color: C.amber, background: `${C.bg}dd`, borderBottom: `1px solid ${C.border}33`, fontFamily: 'monospace' }}>
-            Role: {role} | Admin: {isAdmin ? "YES" : "NO"}
-          </div>
-          {isAdmin && (
-            <div style={{ padding: '10px 18px', borderBottom: `1px solid ${C.border}33`, background: `${C.panel}44` }}>
-              <label style={{ fontSize: 10, color: C.muted, display: 'block', marginBottom: 5, fontWeight: 700, textTransform: 'uppercase' }}>Viewing User Account:</label>
-              <select
-                value={viewingUserId || session.user.id}
-                onChange={e => {
-                  const val = e.target.value;
-                  if (val === session.user.id) {
-                    setViewingUserId(null);
-                    setViewingUserEmail('');
-                  } else {
-                    setViewingUserId(val);
-                    const selectedUser = users.find(u => u.id === val);
-                    setViewingUserEmail(selectedUser ? selectedUser.email : '');
-                  }
-                }}
-                style={{
-                  background: C.bg,
-                  color: C.text,
-                  border: `1px solid ${C.border}`,
-                  borderRadius: 6,
-                  padding: '6px 8px',
-                  fontSize: 12,
-                  width: '100%',
-                  outline: 'none',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value={session.user.id}>Yourself ({session.user.email})</option>
-                {users.filter(u => u.id !== session.user.id).map(u => (
-                  <option key={u.id} value={u.id}>
-                    {u.fullName ? `${u.fullName} (${u.email})` : u.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <nav style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 14, flex: 1, overflowY: 'auto' }}>
-            {navGroups.map(([group, label]) => (
-              <div key={group}>
-                {label && <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.06em', color: C.muted, fontWeight: 800, padding: '8px 6px 7px' }}>{label}</div>}
-                {NAV_TABS.filter(t => t.group === group).map(t => (
-                  <button key={t.id} onClick={() => setTab(t.id)} style={{ width: '100%', height: 39, border: 'none', borderRadius: 6, background: tab === t.id ? `${C.purple}44` : 'transparent', color: tab === t.id ? C.text : C.muted, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, padding: '0 10px', fontSize: 12, fontWeight: tab === t.id ? 700 : 500, textAlign: 'left' }}>
-                    <span style={{ width: 19, height: 19, borderRadius: 5, border: `1px solid ${tab === t.id ? C.purple : C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: tab === t.id ? C.text : C.muted, background: tab === t.id ? `${C.purple}55` : 'transparent' }}>{t.icon}</span>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </nav>
-          <div
-            onClick={() => setShowProfileModal(true)}
-            title="Click to edit profile settings"
-            style={{ margin: 12, padding: 12, border: `1px solid ${C.border}`, borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, background: C.panel, cursor: 'pointer' }}
-          >
-            <div style={{
-              width: 34, height: 34, borderRadius: '50%',
-              background: userAvatarUrl ? `url(${userAvatarUrl}) center/cover no-repeat` : `linear-gradient(135deg, ${C.amber}, ${C.orange})`,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#08111f', fontWeight: 900, fontSize: 14, flexShrink: 0
-            }}>
-              {!userAvatarUrl && avatarInitial}
-            </div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{displayName}</div>
-              <div style={{ fontSize: 10, color: C.blue, fontWeight: 600 }}>⚙️ Edit Profile</div>
-            </div>
-            {isSupabaseConfigured && (
-              <button onClick={(e) => { e.stopPropagation(); supabase.auth.signOut(); }} style={{ border: 'none', background: 'transparent', color: C.muted, fontSize: 11, padding: 0, cursor: 'pointer' }}>Sign out</button>
-            )}
-          </div>
-        </aside>
-      )}
-      <div style={{ background: 'rgba(4,10,20,0.84)', backdropFilter: 'blur(12px)', borderBottom: `1px solid ${C.border}`, padding: sm ? '0 16px' : '0 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: sm ? 52 : 58, marginLeft: sm ? 0 : 250, position: 'sticky', top: 0, zIndex: 15 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: sm ? 16 : 20, fontWeight: 700, color: sm ? C.text : C.muted }}>{sm ? 'Budget App 2026' : 'Menu'}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <span style={{ fontSize: 11, color: !loaded ? C.amber : syncStatus === 'saved' ? C.green : syncStatus === 'syncing' ? C.amber : C.red }}>
-            {!isSupabaseConfigured ? 'Local Demo Mode' : !loaded ? 'Loading...' : syncStatus === 'saved' ? 'Saved to Cloud' : syncStatus === 'syncing' ? 'Syncing...' : 'Sync Error'}
-          </span>
-          <div
-            onClick={() => setShowProfileModal(true)}
-            title="Click to edit profile settings"
-            style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
-          >
-            <div style={{
-              width: 28, height: 28, borderRadius: '50%',
-              background: userAvatarUrl ? `url(${userAvatarUrl}) center/cover no-repeat` : `linear-gradient(135deg, ${C.purple}, ${C.blue})`,
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#fff', fontWeight: 800, fontSize: 12, border: `1px solid ${C.border}`, flexShrink: 0
-            }}>
-              {!userAvatarUrl && avatarInitial}
-            </div>
-            {!sm && <span style={{ fontSize: 12, color: C.text, fontWeight: 700 }}>{displayName}</span>}
-          </div>
-          {hasActiveVaultPin && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsVaultLocked(true);
-                appendSecurityLog('Vault manually locked from top navigation bar.', 'INFO');
-              }}
-              title="Lock App Screen Now (Alt+L)"
-              style={{
-                padding: '4px 9px',
-                borderRadius: 5,
-                border: `1px solid ${C.green}`,
-                background: `${C.green}22`,
-                color: C.green,
-                cursor: 'pointer',
-                fontSize: 11,
-                fontWeight: 800,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4
-              }}
-            >
-              🔒 Lock
-            </button>
-          )}
-          {[
-            { id: 'ai-office', label: '🏢 HQ', title: 'Open Isometric AI Employee Virtual Office HQ', borderColor: C.green, textColor: C.green },
-            { id: 'second-brain', label: '🧠 Brain', title: 'Open AI Second Brain — Context, Connections, Capabilities & Cadence', borderColor: C.amber, textColor: C.amber },
-            { id: 'resources', label: '⚡ Resources', title: 'Live Utilization of CPU, RAM & Cloud Resources (Vercel + Supabase)', borderColor: C.teal, textColor: C.teal },
-            { id: 'ux-advisor', label: '🎨 UX Agent', title: 'Open UX/UI Design Architect & Advisor Agent (plugin87/ux-ui-agent-skills)', borderColor: C.purple, textColor: '#d8b4fe' },
-            { id: 'pullboard', label: '📋 Pullboard', title: 'Open Pullboard — Spec-Driven Workflow & Adversarial Verification', borderColor: C.blue, textColor: C.blue },
-            { id: 'security', label: '🛡️ Security', title: 'Open Cyber Security & Data Protection Center', borderColor: C.teal, textColor: C.teal },
-            { id: 'code-sentinel', label: sentinel.pendingCount > 0 ? `🔍 Sentinel (${sentinel.pendingCount})` : '🔍 Sentinel', title: 'Open Code Sentinel — Real-Time SAST, Dependency & Auto-Fix Dashboard', borderColor: sentinel.pendingCount > 0 ? C.amber : C.blue, textColor: sentinel.pendingCount > 0 ? C.amber : C.blue }
-          ].filter(btn => getPermission(btn.id) !== 'none').map(btn => (
-            <button
-              key={btn.id}
-              type="button"
-              onClick={() => setTab(btn.id)}
-              title={btn.title}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 5,
-                border: `1px solid ${tab === btn.id ? btn.borderColor : C.border}`,
-                background: tab === btn.id ? `${btn.borderColor}22` : 'transparent',
-                color: tab === btn.id ? btn.textColor : C.muted,
-                cursor: 'pointer',
-                fontSize: 11,
-                fontWeight: tab === btn.id ? 800 : 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4
-              }}
-            >
-              {btn.label}
-            </button>
-          ))}
-          <button
-            onClick={() => setFakeMode(p => !p)}
-            style={{
-              padding: '4px 8px',
-              borderRadius: 5,
-              border: `1px solid ${fakeMode ? C.amber : C.border}`,
-              background: fakeMode ? `${C.amber}22` : 'transparent',
-              color: fakeMode ? C.amber : C.muted,
-              cursor: 'pointer',
-              fontSize: 11,
-              fontWeight: fakeMode ? 700 : 500,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4
-            }}
-          >
-            {fakeMode ? '🤫 Fake Mode ON' : '🕵️‍♂️ Fake Mode'}
-          </button>
-          {isSupabaseConfigured && (
-            <button
-              onClick={() => supabase.auth.signOut()}
-              style={{
-                padding: '4px 8px',
-                borderRadius: 5,
-                border: `1px solid ${C.border}`,
-                background: 'transparent',
-                color: C.muted,
-                cursor: 'pointer',
-                fontSize: 11
-              }}
-            >
-              Sign Out
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div style={{ background: C.panel, borderBottom: `1px solid ${C.border}`, display: sm ? 'flex' : 'none', overflowX: 'auto', scrollbarWidth: 'none' }}>
-        {NAV_TABS.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)} style={{ flex: 'none', padding: '13px 12px', border: 'none', background: 'none', cursor: 'pointer', color: tab === t.id ? C.text : C.muted, borderBottom: `2px solid ${tab === t.id ? C.purple : 'transparent'}`, fontSize: 12, fontWeight: tab === t.id ? 700 : 500, whiteSpace: 'nowrap' }}>
-            {t.label}
-          </button>
-        ))}
-      </div>
-      {sm && isAdmin && (
-        <div style={{ padding: '8px 16px', background: C.card, borderBottom: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 11, color: C.muted, whiteSpace: 'nowrap' }}>Viewing User:</span>
-          <select
-            value={viewingUserId || session.user.id}
-            onChange={e => {
-              const val = e.target.value;
-              if (val === session.user.id) {
-                setViewingUserId(null);
-                setViewingUserEmail('');
-              } else {
-                setViewingUserId(val);
-                const selectedUser = users.find(u => u.id === val);
-                setViewingUserEmail(selectedUser ? selectedUser.email : '');
-              }
-            }}
-            style={{
-              background: C.bg,
-              color: C.text,
-              border: `1px solid ${C.border}`,
-              borderRadius: 5,
-              padding: '4px 6px',
-              fontSize: 11,
-              flex: 1,
-              outline: 'none',
-              cursor: 'pointer'
-            }}
-          >
-            <option value={session.user.id}>Yourself ({session.user.email})</option>
-            {users.filter(u => u.id !== session.user.id).map(u => (
-              <option key={u.id} value={u.id}>
-                {u.fullName ? `${u.fullName} (${u.email})` : u.email}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {sm && <div style={{ padding: '8px 16px 0', fontSize: 13, fontWeight: 600, color: C.muted }}>{TLBL[tab]}</div>}
-
-      <div style={{ padding: sm ? '14px 14px 60px' : '24px 28px 40px', maxWidth: sm ? 'none' : 1580, marginLeft: sm ? 0 : 250 }}>
-        {viewingUserId && (
-          <div style={{
-            background: `rgba(242, 167, 27, 0.15)`,
-            border: `1px solid ${C.amber}66`,
-            borderRadius: 8,
-            padding: '12px 16px',
-            marginBottom: 16,
-            color: C.amber,
-            fontSize: 13,
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12
-          }}>
-            <span>⚠️ VIEWING MODE: You are currently viewing and editing financial data for user <strong>{viewingUserEmail}</strong>.</span>
-            <button
-              onClick={() => {
-                setViewingUserId(null);
-                setViewingUserEmail('');
-              }}
-              style={{
-                background: 'rgba(242, 167, 27, 0.2)',
-                border: `1px solid ${C.amber}`,
-                borderRadius: 5,
-                color: C.text,
-                padding: '4px 8px',
-                cursor: 'pointer',
-                fontSize: 11,
-                fontWeight: 700
-              }}
-            >
-              Exit View
-            </button>
-          </div>
-        )}
+      <AppShell
+        tab={tab}
+        setTab={setTab}
+        navTabs={NAV_TABS}
+        navGroups={navGroups}
+        tabTitle={TLBL[tab] || 'Dashboard'}
+        isSupabaseConfigured={isSupabaseConfigured}
+        loaded={loaded}
+        syncStatus={syncStatus}
+        isAdmin={isAdmin}
+        role={role}
+        session={session}
+        users={users}
+        viewingUserId={viewingUserId}
+        viewingUserEmail={viewingUserEmail}
+        onSelectViewingUser={(val) => {
+          if (session?.user?.id && val === session.user.id) {
+            setViewingUserId(null);
+            setViewingUserEmail('');
+          } else {
+            setViewingUserId(val);
+            const selectedUser = users.find((u) => u.id === val);
+            setViewingUserEmail(selectedUser ? selectedUser.email : '');
+          }
+        }}
+        onExitViewingUser={() => {
+          setViewingUserId(null);
+          setViewingUserEmail('');
+        }}
+        hasActiveVaultPin={hasActiveVaultPin}
+        onLockVault={() => {
+          setIsVaultLocked(true);
+          appendSecurityLog('Vault manually locked from top navigation bar.', 'INFO');
+        }}
+        fakeMode={fakeMode}
+        onToggleFakeMode={() => setFakeMode((p) => !p)}
+        displayName={displayName}
+        userAvatarUrl={userAvatarUrl}
+        avatarInitial={avatarInitial}
+        onOpenProfile={() => setShowProfileModal(true)}
+        onLogout={handleLogout}
+        loggingOut={loggingOut}
+      >
         {(() => {
           const activePerm = getPermission(tab);
           const readOnly = activePerm === 'read';
           const canWrite = activePerm === 'write' || activePerm === 'update';
           const canUpdate = activePerm === 'update';
 
-          // Expose to window global for Input and Button wrappers
           if (typeof window !== 'undefined') {
             window.activePermission = activePerm;
           }
 
           if (tab !== 'admin' && activePerm === 'none') {
             return (
-              <Card style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center', border: `2px solid ${C.red}` }}>
-                <div style={{ fontSize: 32, marginBottom: 8 }}>🔒</div>
+              <Card style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center' }}>
                 <SecTitle style={{ marginBottom: 8 }}>Access Restricted (Admin Only)</SecTitle>
-                <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5, marginBottom: 16 }}>
-                  You do not have permission to access <strong style={{ color: C.text }}>{TLBL[tab] || tab}</strong> with your current role (<strong style={{ color: C.amber }}>{role}</strong>). Ask an Administrator to grant access in the Role Permissions Manager if needed.
+                <div className="text-sm text-muted-foreground mb-4">
+                  You do not have permission to access <strong className="text-foreground">{TLBL[tab] || tab}</strong> with your current role (<strong className="text-amber-500">{role}</strong>). Ask an Administrator to grant access in the Role Permissions Manager if needed.
                 </div>
-                <BtnG onClick={() => setTab('dashboard')}>← Return to Dashboard</BtnG>
+                <BtnG onClick={() => setTab('dashboard')}>Return to Dashboard</BtnG>
               </Card>
             );
           }
 
           return (
             <>
-              {tab === 'dashboard' && <Dashboard budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} sm={sm} session={session} setTab={setTab} />}
+              {tab === 'dashboard' && <DashboardView budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} fakeMode={fakeMode} setTab={setTab} />}
               {tab === 'account-dashboard' && <AccountDashboardTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} balanceHistory={balanceHistory} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} session={session} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
               {tab === 'history' && <HistoryTab budgetData={budgetData} sm={sm} />}
-              {tab === 'budget' && <BudgetTab budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'accounts' && <AccountsTab accounts={accounts} setAccounts={setAccounts} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} budgetData={budgetData} />}
-              {tab === 'account-manager' && <AccountsTab accounts={accounts} setAccounts={setAccounts} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} budgetData={budgetData} />}
+              {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'account-manager' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'reconcile' && <ReconcileTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} sm={sm} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'transactions' && <TransactionsTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'transactions' && <TransactionsView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'balancelog' && <BalanceLogTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} sm={sm} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'investments' && <InvestmentsTab accounts={accounts} setAccounts={setAccounts} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'pru-funds' && <PruFundTrackerTab budgetData={budgetData} setBudgetData={setBudgetData} session={session} sm={sm} canUpdate={canUpdate} />}
-              {tab === 'debts' && <DebtsTab debts={debts} setDebts={setDebts} accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} ownerName={displayName} />}
-              {tab === 'credits' && <CreditsTab credits={credits} setCredits={setCredits} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'expenses' && <MajorTab majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'debts' && <DebtsView debts={debts} setDebts={setDebts} accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'credits' && <CreditsView credits={credits} setCredits={setCredits} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'expenses' && <MajorExpensesView majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'calendar' && <CalendarTab budgetData={budgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'graph' && <FinancialGraphTab budgetData={budgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} sm={sm} />}
-              {tab === 'reports' && <ReportTab budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} sm={sm} session={session} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'reports' && <ReportsView budgetData={budgetData} accounts={accounts} debts={debts} fakeMode={fakeMode} />}
               {tab === 'security' && <SecurityCenterTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} credits={credits} setCredits={setCredits} debts={debts} setDebts={setDebts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} session={session} role={role} sm={sm} canUpdate={canUpdate} fakeMode={fakeMode} setFakeMode={setFakeMode} onLockVaultNow={() => { setIsVaultLocked(true); appendSecurityLog('Vault manually locked by user.', 'INFO'); }} onAppendSecurityLog={appendSecurityLog} onRecordHoneypotIntrusion={recordHoneypotIntrusion} onEmergencySignOutAndWipe={handleEmergencySignOutAndWipe} />}
               {tab === 'pullboard' && <PullboardTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} session={session} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}
               {tab === 'ux-advisor' && <UxUiAdvisorTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}
@@ -19289,20 +19081,20 @@ export default function App() {
               {tab === 'second-brain' && <SecondBrainTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} balanceHistory={balanceHistory} session={session} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'ai-office' && <AiOfficeHqTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} sentinel={sentinel} sm={sm} canWrite={canWrite} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}
               {tab === 'code-sentinel' && <CodeSentinelTab sentinel={sentinel} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} initialFindingId={sentinelFocusId} />}
+              {tab === 'env-hub' && isAdmin && <EnvironmentHubTab session={session} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} canUpdate={canUpdate} />}
             </>
           );
         })()}
         {tab === 'admin' && isAdmin && <AdminTab sm={sm} users={users} setUsers={setUsers} adminConfigured={adminConfigured} fetchUsers={fetchUsers} />}
         {tab === 'admin' && !isAdmin && (
-          <Card style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center', border: `2px solid ${C.red}` }}>
-            <div style={{ fontSize: 32, marginBottom: 8 }}>🔒</div>
+          <Card style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center' }}>
             <SecTitle style={{ marginBottom: 8 }}>Admin Panel Restricted</SecTitle>
-            <div style={{ fontSize: 13, color: C.muted, marginBottom: 16 }}>Only Administrator accounts can view the Admin Panel.</div>
-            <BtnG onClick={() => setTab('dashboard')}>← Return to Dashboard</BtnG>
+            <div className="text-sm text-muted-foreground mb-4">Only Administrator accounts can view the Admin Panel.</div>
+            <BtnG onClick={() => setTab('dashboard')}>Return to Dashboard</BtnG>
           </Card>
         )}
-      </div>
-      {showProfileModal && <ProfileSettingsModal session={session} onClose={() => setShowProfileModal(false)} />}
+      </AppShell>
+      {showProfileModal && <ProfileSettingsModal session={session} onClose={() => setShowProfileModal(false)} onLogout={handleLogout} loggingOut={loggingOut} />}
       {(isAdmin || role === 'admin') && (
         <CodeSentinelNotificationBanner
           toast={sentinel.liveToast}
@@ -19381,7 +19173,7 @@ export default function App() {
 }
 
 // ─── PROFILE SETTINGS MODAL ──────────────────────────────────────────────────
-function ProfileSettingsModal({ session, onClose }) {
+function ProfileSettingsModal({ session, onClose, onLogout, loggingOut }) {
   const meta = session?.user?.user_metadata || {};
   const [firstName, setFirstName] = useState(meta.first_name || '');
   const [lastName, setLastName] = useState(meta.last_name || '');
@@ -19629,9 +19421,39 @@ function ProfileSettingsModal({ session, onClose }) {
             <Inp type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@example.com" />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-            <Btn type="button" onClick={onClose}>Cancel</Btn>
-            <BtnG type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Profile'}</BtnG>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 10, paddingTop: 12, borderTop: `1px solid ${C.border}55` }}>
+            {onLogout ? (
+              <button
+                type="button"
+                className="app-logout-btn"
+                onClick={onLogout}
+                disabled={loggingOut}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 7,
+                  border: '1px solid rgba(248, 81, 73, 0.45)',
+                  background: 'rgba(248, 81, 73, 0.14)',
+                  color: '#ff7b72',
+                  cursor: loggingOut ? 'wait' : 'pointer',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" y1="12" x2="9" y2="12" />
+                </svg>
+                <span>{loggingOut ? 'Logging out...' : 'Log Out'}</span>
+              </button>
+            ) : <span />}
+            <div style={{ display: 'flex', gap: 10 }}>
+              <Btn type="button" onClick={onClose}>Cancel</Btn>
+              <BtnG type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save Profile'}</BtnG>
+            </div>
           </div>
         </form>
       </div>
@@ -20806,6 +20628,7 @@ function AdminTab({ sm, users, setUsers, adminConfigured, fetchUsers }) {
                 { id: "second-brain", label: "AI Second Brain", icon: "🧠" },
                 { id: "ai-office", label: "AI Office HQ", icon: "🏢" },
                 { id: "code-sentinel", label: "Code Sentinel", icon: "🔍" },
+                { id: "env-hub", label: "Environment Hub", icon: "🔐" },
                 { id: "history", label: "History Logs", icon: "📋" },
                 { id: "budget", label: "Monthly Budget", icon: "📅" },
                 { id: "accounts", label: "Accounts", icon: "🏦" },

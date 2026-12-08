@@ -1,11 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
+import { resolveSupabaseUrl, resolveSupabaseServiceKey, isPlaceholderEnvValue } from "../mcp/core.js";
 import { processSchedule, tick } from "../mcp/scheduler.js";
 import { fetchPruFundPrices, mergePruPrices, DEFAULT_PRU_FUNDS_SEED, PRU_FUNDS_URL } from "../mcp/pruFunds.js";
 
 function getSupabase() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = resolveSupabaseUrl();
+  const key = resolveSupabaseServiceKey();
   if (!url || !key) return null;
   return createClient(url, key, {
     realtime: {
@@ -22,8 +23,10 @@ async function getUserId(req) {
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
   if (!token) return null;
 
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY;
+  const url = resolveSupabaseUrl();
+  const anonKey = !isPlaceholderEnvValue(process.env.VITE_SUPABASE_ANON_KEY)
+    ? process.env.VITE_SUPABASE_ANON_KEY.trim()
+    : '';
   if (!url || !anonKey) return null;
 
   const client = createClient(url, anonKey, {
