@@ -13,6 +13,10 @@ import {
   ArrowRight,
   CreditCard,
   AlertCircle,
+  TrendingUp,
+  TrendingDown,
+  ShieldCheck,
+  Clock,
 } from 'lucide-react';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -36,18 +40,25 @@ import {
   TableRow,
   Switch,
   Checkbox,
+  Progress,
   EmptyState,
 } from '@/components/ui/primitives';
 import {
   MONTH_NAMES,
   OT_RATES,
+  buildCutoffInfo,
+  calcCutoffInsights,
   calcMonth,
+  calcMonthlyHealth,
   calcSummary,
   classifyExpense,
   cn,
+  cutoffToOrdinal,
+  describeCutoffDistance,
   formatPeso,
   getExpenseBalanceMeta,
   getNextCutoff,
+  getNextMonthSameCutoff,
   makeDefaultMonthData,
   makeDefaultPeriod,
   makeKey,
@@ -69,6 +80,24 @@ function formatCarryOverBreakdown(cf, fakeMode) {
   const summary = parts.join(' ');
   const noteTxt = cf.note ? ` · ${cf.note}` : '';
   return `From ${cf.sourceLabel || 'prev cutoff'}${summary ? `: ${summary}` : ''}${noteTxt}`;
+}
+
+function dtiToneClass(status) {
+  if (status === 'High') return 'text-rose-600 dark:text-rose-400';
+  if (status === 'Watch') return 'text-amber-600 dark:text-amber-400';
+  return 'text-emerald-600 dark:text-emerald-400';
+}
+
+function formatMomDelta(delta, invertGood = false) {
+  if (delta === null || delta === undefined || Number.isNaN(delta)) return null;
+  const rounded = Math.abs(delta).toFixed(1);
+  const sign = delta > 0 ? '+' : delta < 0 ? '-' : '';
+  const isPositiveOutcome = invertGood ? delta <= 0 : delta >= 0;
+  return {
+    text: `${sign}${rounded}%`,
+    isPositiveOutcome,
+    isUp: delta > 0,
+  };
 }
 
 export default function BudgetView({
@@ -102,6 +131,10 @@ export default function BudgetView({
   const [carryOverOpen, setCarryOverOpen] = useState(false);
   const [carryOverIdx, setCarryOverIdx] = useState(null);
   const [carryOverForm, setCarryOverForm] = useState({
+    destPreset: 'next-cutoff',
+    targetYear: now.getFullYear(),
+    targetMonthIdx: now.getMonth(),
+    targetPeriodKey: '20th',
     remaining: '0',
     interestMode: 'percent',
     interestRate: '0',
@@ -124,6 +157,11 @@ export default function BudgetView({
     [year, monthIdx, periodKey]
   );
 
+  const nextMonthSameCutoff = useMemo(
+    () => getNextMonthSameCutoff(year, monthIdx, periodKey),
+    [year, monthIdx, periodKey]
+  );
+
   const currentCutoffLabel = useMemo(
     () => `${(MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3)} ${periodKey}`,
     [monthIdx, periodKey]
@@ -139,6 +177,16 @@ export default function BudgetView({
 
   const monthStats = useMemo(() => calcMonth(monthData), [monthData]);
   const periodStats = useMemo(() => calcSummary(periodData), [periodData]);
+
+  const cutoffInsights = useMemo(
+    () => calcCutoffInsights(periodData, budgetData, year, monthIdx, periodKey),
+    [periodData, budgetData, year, monthIdx, periodKey]
+  );
+
+  const monthlyHealth = useMemo(
+    () => calcMonthlyHealth(budgetData, year, monthIdx),
+    [budgetData, year, monthIdx]
+  );
 
   const activeStats = activeTab === 'overview'
     ? {
@@ -327,7 +375,6 @@ export default function BudgetView({
       syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
     };
 
-    // If user paid the full budget after previously carrying over, clear stale carryOverTo marker
     if (amount >= budget && entry.carryOverTo) {
       delete entry.carryOverTo;
     }
@@ -365,8 +412,31 @@ export default function BudgetView({
     const linkedCard = linkedId ? debtsById[linkedId] : null;
     const prevCarry = exp.carryOverTo;
 
-    const targetMonth = budgetData[nextCutoff.monthKey];
-    const targetExpenses = targetMonth?.[nextCutoff.periodKey]?.expenses || [];
+    // Resolve initial destination target (restore prior rollover target if editing)
+    let initPreset = 'next-cutoff';
+    let initYear = nextCutoff.year;
+    let initMonthIdx = nextCutoff.monthIdx;
+    let initPeriodKey = nextCutoff.periodKey;
+
+    if (prevCarry?.monthKey && prevCarry?.periodKey) {
+      const parsedPrev = parseKey(prevCarry.monthKey);
+      initYear = parsedPrev.year;
+      initMonthIdx = parsedPrev.monthIdx;
+      initPeriodKey = prevCarry.periodKey === '20th' ? '20th' : '5th';
+      if (prevCarry.monthKey === nextCutoff.monthKey && initPeriodKey === nextCutoff.periodKey) {
+        initPreset = 'next-cutoff';
+      } else if (
+        prevCarry.monthKey === nextMonthSameCutoff.monthKey &&
+        initPeriodKey === nextMonthSameCutoff.periodKey
+      ) {
+        initPreset = 'next-month';
+      } else {
+        initPreset = 'custom';
+      }
+    }
+
+    const initTargetKey = makeKey(initYear, initMonthIdx);
+    const targetExpenses = budgetData[initTargetKey]?.[initPeriodKey]?.expenses || [];
     const existingTarget = targetExpenses.find(
       (e) => (e.name || '').trim().toLowerCase() === (exp.name || '').trim().toLowerCase()
     );
@@ -374,6 +444,10 @@ export default function BudgetView({
 
     setCarryOverIdx(idx);
     setCarryOverForm({
+      destPreset: initPreset,
+      targetYear: initYear,
+      targetMonthIdx: initMonthIdx,
+      targetPeriodKey: initPeriodKey,
       remaining: String(defaultRemaining),
       interestMode: prevCarry?.interestMode || 'percent',
       interestRate:
@@ -393,6 +467,49 @@ export default function BudgetView({
     setCarryOverOpen(true);
   };
 
+  const selectCarryPreset = (preset) => {
+    if (preset === 'next-cutoff') {
+      setCarryOverForm((f) => ({
+        ...f,
+        destPreset: 'next-cutoff',
+        targetYear: nextCutoff.year,
+        targetMonthIdx: nextCutoff.monthIdx,
+        targetPeriodKey: nextCutoff.periodKey,
+      }));
+    } else if (preset === 'next-month') {
+      setCarryOverForm((f) => ({
+        ...f,
+        destPreset: 'next-month',
+        targetYear: nextMonthSameCutoff.year,
+        targetMonthIdx: nextMonthSameCutoff.monthIdx,
+        targetPeriodKey: nextMonthSameCutoff.periodKey,
+      }));
+    } else {
+      setCarryOverForm((f) => ({ ...f, destPreset: 'custom' }));
+    }
+  };
+
+  const carryOverTarget = useMemo(
+    () =>
+      buildCutoffInfo(
+        Number(carryOverForm.targetYear) || nextCutoff.year,
+        Number(carryOverForm.targetMonthIdx) ?? nextCutoff.monthIdx,
+        carryOverForm.targetPeriodKey,
+        year
+      ),
+    [carryOverForm.targetYear, carryOverForm.targetMonthIdx, carryOverForm.targetPeriodKey, nextCutoff, year]
+  );
+
+  const cutoffsAhead = useMemo(() => {
+    const srcOrd = cutoffToOrdinal(year, monthIdx, periodKey);
+    const tgtOrd = cutoffToOrdinal(
+      carryOverTarget.year,
+      carryOverTarget.monthIdx,
+      carryOverTarget.periodKey
+    );
+    return tgtOrd - srcOrd;
+  }, [year, monthIdx, periodKey, carryOverTarget]);
+
   const carryOverSourceItem =
     carryOverIdx !== null ? (periodData.expenses || [])[carryOverIdx] || null : null;
 
@@ -408,7 +525,7 @@ export default function BudgetView({
     const carryTotal = remaining + interest + newCharges;
 
     const targetExpenses =
-      budgetData[nextCutoff.monthKey]?.[nextCutoff.periodKey]?.expenses || [];
+      budgetData[carryOverTarget.monthKey]?.[carryOverTarget.periodKey]?.expenses || [];
     const existingTargetIdx = carryOverSourceItem
       ? targetExpenses.findIndex(
           (e) =>
@@ -434,11 +551,15 @@ export default function BudgetView({
       existingTargetBudget,
       finalNextBudget,
     };
-  }, [carryOverForm, budgetData, nextCutoff, carryOverSourceItem]);
+  }, [carryOverForm, budgetData, carryOverTarget, carryOverSourceItem]);
 
   const handleConfirmCarryOver = (e) => {
     e.preventDefault();
     if (readOnly || !canUpdate || !carryOverSourceItem || carryOverIdx === null) return;
+    if (cutoffsAhead <= 0) {
+      toast.error(`Please select a future month and cutoff after ${currentCutoffLabel}.`);
+      return;
+    }
     if (carryOverCalc.carryTotal <= 0) {
       toast.error('Enter a remaining balance or charge greater than ₱0 to carry over.');
       return;
@@ -464,9 +585,9 @@ export default function BudgetView({
     }
 
     const carryMetaTo = {
-      monthKey: nextCutoff.monthKey,
-      periodKey: nextCutoff.periodKey,
-      targetLabel: nextCutoff.label,
+      monthKey: carryOverTarget.monthKey,
+      periodKey: carryOverTarget.periodKey,
+      targetLabel: carryOverTarget.label,
       amount: carryOverCalc.carryTotal,
       remaining: carryOverCalc.remaining,
       interestMode: carryOverForm.interestMode,
@@ -477,10 +598,15 @@ export default function BudgetView({
       note: carryOverForm.note.trim(),
     };
 
+    const sourceLabelForTarget =
+      carryOverTarget.year !== year
+        ? `${currentCutoffLabel}, ${year}`
+        : currentCutoffLabel;
+
     const carryMetaFrom = {
       monthKey,
       periodKey,
-      sourceLabel: currentCutoffLabel,
+      sourceLabel: sourceLabelForTarget,
       remaining: carryOverCalc.remaining,
       interest: carryOverCalc.interest,
       interestRate: carryOverForm.interestMode === 'percent' ? carryOverCalc.interestRate : 0,
@@ -507,11 +633,11 @@ export default function BudgetView({
         [periodKey]: { ...srcPeriod, expenses: srcExpenses },
       };
 
-      const sameMonth = nextCutoff.monthKey === monthKey;
+      const sameMonth = carryOverTarget.monthKey === monthKey;
       const tgtMonth = sameMonth
         ? updatedSrcMonth
-        : (prev[nextCutoff.monthKey] || makeDefaultMonthData(false));
-      const tgtPeriod = tgtMonth[nextCutoff.periodKey] || makeDefaultPeriod(false);
+        : (prev[carryOverTarget.monthKey] || makeDefaultMonthData(false));
+      const tgtPeriod = tgtMonth[carryOverTarget.periodKey] || makeDefaultPeriod(false);
       const tgtExpenses = [...(tgtPeriod.expenses || [])];
 
       const matchIdx = tgtExpenses.findIndex(
@@ -551,7 +677,7 @@ export default function BudgetView({
 
       const updatedTgtMonth = {
         ...tgtMonth,
-        [nextCutoff.periodKey]: { ...tgtPeriod, expenses: tgtExpenses },
+        [carryOverTarget.periodKey]: { ...tgtPeriod, expenses: tgtExpenses },
       };
 
       if (sameMonth) {
@@ -560,12 +686,12 @@ export default function BudgetView({
       return {
         ...prev,
         [monthKey]: updatedSrcMonth,
-        [nextCutoff.monthKey]: updatedTgtMonth,
+        [carryOverTarget.monthKey]: updatedTgtMonth,
       };
     });
 
     toast.success(
-      `Carried ${formatPeso(carryOverCalc.carryTotal, fakeMode)} for ${carryOverSourceItem.name} to ${nextCutoff.label}${debtSyncMsg}`
+      `Carried ${formatPeso(carryOverCalc.carryTotal, fakeMode)} for ${carryOverSourceItem.name} to ${carryOverTarget.label}${debtSyncMsg}`
     );
     setCarryOverOpen(false);
   };
@@ -646,6 +772,12 @@ export default function BudgetView({
       : 0;
   const carrySyncDelta = carrySrcActual - carryPrevSynced;
 
+  const billingCyclesAhead = cutoffsAhead >= 3 ? Math.round(cutoffsAhead / 2) : 0;
+  const baseMonthlyRateForHint =
+    carryLinkedCard && Number(carryLinkedCard.apr) > 0 ? Number(carryLinkedCard.apr) : 3;
+  const multiCycleSuggestedRate =
+    billingCyclesAhead >= 2 ? Number((baseMonthlyRateForHint * billingCyclesAhead).toFixed(1)) : 0;
+
   return (
     <div className="space-y-5">
       {/* ─── HEADER & MONTH SELECTOR ─────────────────────────────────────── */}
@@ -655,7 +787,7 @@ export default function BudgetView({
             Monthly Budget
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
-            Semi-monthly 5th &amp; 20th salary, overtime tax, and bill tracking
+            Semi-monthly 5th &amp; 20th salary, overtime tax, bill tracking, and debt carryovers
           </p>
         </div>
 
@@ -702,7 +834,7 @@ export default function BudgetView({
         </div>
       </div>
 
-      {/* ─── KPI STRIP ───────────────────────────────────────────────────── */}
+      {/* ─── CORE KPI STRIP ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <KpiCard
           label={activeTab === 'overview' ? 'Monthly Income' : `${periodKey} Pay Income`}
@@ -717,7 +849,11 @@ export default function BudgetView({
         <KpiCard
           label="Total Expenses"
           value={formatPeso(activeStats.expenses, fakeMode)}
-          subtext={`${(periodData.expenses || []).length} items in ${periodKey}`}
+          subtext={
+            activeTab === 'overview'
+              ? `${(monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0)} items across month`
+              : `${(periodData.expenses || []).length} items in ${periodKey}`
+          }
         />
         <KpiCard
           label="Paid Progress"
@@ -829,6 +965,144 @@ export default function BudgetView({
               </CardContent>
             </Card>
 
+            {/* ─── COMPACT PAYDAY INSIGHTS & CATEGORY MIX STRIP ────────── */}
+            <Card>
+              <CardContent className="p-0">
+                <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
+                  {/* 1. Safe-to-Spend */}
+                  <div className="p-3.5 sm:p-4">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      Safe-to-Spend
+                    </div>
+                    <div
+                      className={cn(
+                        'mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums',
+                        cutoffInsights.safeToSpend >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      )}
+                    >
+                      {formatPeso(cutoffInsights.safeToSpend, fakeMode)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                      Cash left today {formatPeso(cutoffInsights.cashLeftToday, fakeMode)}
+                    </div>
+                  </div>
+
+                  {/* 2. Debt-to-Income */}
+                  <div className="p-3.5 sm:p-4 border-l border-border lg:border-l-0">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      Debt-to-Income
+                    </div>
+                    <div className="mt-1 flex items-baseline gap-1.5">
+                      <span className="font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
+                        {cutoffInsights.dtiPct.toFixed(1)}%
+                      </span>
+                      <span className={cn('text-[11px] font-semibold', dtiToneClass(cutoffInsights.dtiStatus))}>
+                        {cutoffInsights.dtiStatus}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                      {formatPeso(cutoffInsights.debtTotal, fakeMode)} debt spend
+                    </div>
+                  </div>
+
+                  {/* 3. Carryover Drag */}
+                  <div className="p-3.5 sm:p-4">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      Carryover Drag
+                    </div>
+                    <div
+                      className={cn(
+                        'mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums',
+                        cutoffInsights.carryoverInTotal > 0
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-foreground'
+                      )}
+                    >
+                      {formatPeso(cutoffInsights.carryoverInTotal, fakeMode)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                      {cutoffInsights.carryoverInCount > 0
+                        ? `${cutoffInsights.carryoverDragPct.toFixed(0)}% of bills · ${cutoffInsights.carryoverInCount} rolled`
+                        : 'Clean slate · no rolled bills'}
+                    </div>
+                  </div>
+
+                  {/* 4. Queued Next Cutoff */}
+                  <div className="p-3.5 sm:p-4 border-l border-border lg:border-l-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground truncate">
+                        Queued ({cutoffInsights.queuedNextCutoff.cutoff.shortLabel})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          jumpToCutoff(
+                            cutoffInsights.queuedNextCutoff.cutoff.monthKey,
+                            cutoffInsights.queuedNextCutoff.cutoff.periodKey
+                          )
+                        }
+                        className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300 hover:underline shrink-0 cursor-pointer"
+                      >
+                        View
+                        <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
+                      {formatPeso(cutoffInsights.queuedNextCutoff.total, fakeMode)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                      {cutoffInsights.queuedNextCutoff.count > 0
+                        ? `${cutoffInsights.queuedNextCutoff.count} rolled ${cutoffInsights.queuedNextCutoff.count === 1 ? 'bill' : 'bills'} ahead`
+                        : 'No rolled bills queued'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cutoff Category Mix Bar */}
+                <div className="border-t border-border px-3.5 sm:px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span className="font-medium text-foreground">Category Spend Share ({pKey} Payday)</span>
+                    <span className="font-mono tabular-nums">
+                      {formatPeso(cutoffInsights.summary.totalExpenses, fakeMode)} total
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-secondary overflow-hidden flex">
+                    {cutoffInsights.summary.totalExpenses > 0 ? (
+                      cutoffInsights.categories.map((c) =>
+                        c.pct > 0 ? (
+                          <div
+                            key={c.key}
+                            style={{ width: `${c.pct}%`, backgroundColor: c.color }}
+                            className="h-full transition-all duration-200"
+                            title={`${c.label}: ${formatPeso(c.amount, fakeMode)} (${c.pct.toFixed(1)}%)`}
+                          />
+                        ) : null
+                      )
+                    ) : (
+                      <div className="h-full w-full bg-secondary" />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                    {cutoffInsights.categories.map((c) => (
+                      <div key={c.key} className="inline-flex items-center gap-1.5 text-muted-foreground">
+                        <span
+                          className="h-2 w-2 rounded-xs shrink-0"
+                          style={{ backgroundColor: c.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="font-medium text-foreground">{c.label}</span>
+                        <span className="font-mono tabular-nums">
+                          {formatPeso(c.amount, fakeMode)} ({c.pct.toFixed(0)}%)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
             {/* Expense Checklist */}
             <Card>
               <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 space-y-0 pb-3">
@@ -866,7 +1140,7 @@ export default function BudgetView({
                             ? unrolledRemainingItems[0].item.name
                             : `${unrolledRemainingItems.length} bills`}
                         </span>
-                        . Roll unpaid balances to <span className="font-semibold">{nextCutoff.label}</span> with optional interest &amp; new charges.
+                        . Carry over to <span className="font-semibold">{nextCutoff.label}</span>, next month, or any future cutoff.
                       </div>
                     </div>
                     <Button
@@ -881,7 +1155,7 @@ export default function BudgetView({
                       }
                     >
                       <ArrowRightLeft className="h-3.5 w-3.5" />
-                      Carry Over {unrolledRemainingItems.length === 1 ? '' : unrolledRemainingItems[0].item.name} → {nextCutoff.label}
+                      Carry Over {unrolledRemainingItems.length === 1 ? '' : unrolledRemainingItems[0].item.name}
                     </Button>
                   </div>
                 )}
@@ -940,7 +1214,7 @@ export default function BudgetView({
                                     aria-label={`Mark ${item.name} as ${item.done ? 'unpaid' : 'paid'}`}
                                   />
                                 </TableCell>
-                                <TableCell className="max-w-[280px]">
+                                <TableCell className="max-w-[290px]">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span
                                       className={cn(
@@ -951,8 +1225,9 @@ export default function BudgetView({
                                       {item.name}
                                     </span>
                                     {linkedCard && (
-                                      <span className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                        <CreditCard className="h-2.5 w-2.5" />
+                                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                                        <span aria-hidden="true">·</span>
+                                        <CreditCard className="h-3 w-3" />
                                         {linkedCard.name}
                                       </span>
                                     )}
@@ -1032,7 +1307,7 @@ export default function BudgetView({
                                                   : 'border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
                                               )}
                                               onClick={() => openCarryOverModal(item, idx)}
-                                              title={`Carry over remaining balance to ${nextCutoff.label}`}
+                                              title="Carry over remaining balance to another month or cutoff"
                                             >
                                               <ArrowRightLeft className="h-3 w-3" />
                                               {rolledInfo ? 'Adjust' : 'Carry Over'}
@@ -1095,7 +1370,7 @@ export default function BudgetView({
                                     {item.name}
                                   </span>
                                   {linkedCard && (
-                                    <span className="inline-flex items-center gap-0.5 rounded bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                                    <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground shrink-0">
                                       <CreditCard className="h-2.5 w-2.5" />
                                       {linkedCard.name}
                                     </span>
@@ -1165,7 +1440,7 @@ export default function BudgetView({
                                     onClick={() => openCarryOverModal(item, idx)}
                                   >
                                     <ArrowRightLeft className="h-3.5 w-3.5" />
-                                    Carry Over {formatPeso(meta.remaining, fakeMode)} → {nextCutoff.label}
+                                    Carry Over {formatPeso(meta.remaining, fakeMode)}
                                   </Button>
                                 )}
                               </div>
@@ -1198,8 +1473,204 @@ export default function BudgetView({
           </TabsContent>
         ))}
 
-        {/* Full Month Overview Tab */}
+        {/* ─── FULL MONTH OVERVIEW TAB ───────────────────────────────────── */}
         <TabsContent value="overview" className="space-y-4">
+          {/* Month-over-Month Comparison Strip */}
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle>Month-over-Month Performance</CardTitle>
+                  <CardDescription>
+                    {monthlyHealth.hasPrevData
+                      ? `${MONTH_NAMES[monthIdx]} ${year} compared against ${monthlyHealth.prevMonthLabel}`
+                      : `No saved data for ${monthlyHealth.prevMonthLabel} to compare yet`}
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0 border-t border-border mt-2">
+              <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
+                {[
+                  {
+                    label: 'Monthly Income',
+                    value: formatPeso(monthlyHealth.curStats.income, fakeMode),
+                    delta: formatMomDelta(monthlyHealth.mom.income, false),
+                  },
+                  {
+                    label: 'Total Expenses',
+                    value: formatPeso(monthlyHealth.curStats.expenses, fakeMode),
+                    delta: formatMomDelta(monthlyHealth.mom.expenses, true),
+                  },
+                  {
+                    label: 'Monthly Debt Spend',
+                    value: formatPeso(monthlyHealth.monthlyDebtTotal, fakeMode),
+                    delta: formatMomDelta(monthlyHealth.mom.debt, true),
+                  },
+                  {
+                    label: 'Net Savings',
+                    value: formatPeso(monthlyHealth.curStats.savings, fakeMode),
+                    delta: formatMomDelta(monthlyHealth.mom.savings, false),
+                  },
+                ].map((m, idx) => (
+                  <div
+                    key={m.label}
+                    className={cn(
+                      'p-3.5 sm:p-4',
+                      idx % 2 === 1 && 'border-l border-border lg:border-l-0'
+                    )}
+                  >
+                    <div className="text-[11px] font-medium text-muted-foreground">{m.label}</div>
+                    <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
+                      {m.value}
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono tabular-nums">
+                      {m.delta ? (
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 font-medium',
+                            m.delta.isPositiveOutcome
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          )}
+                        >
+                          {m.delta.isUp ? (
+                            <TrendingUp className="h-3 w-3" />
+                          ) : (
+                            <TrendingDown className="h-3 w-3" />
+                          )}
+                          {m.delta.text} vs {monthlyHealth.prevMonthLabel}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">Baseline month</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Overtime Dependency & Debt Rollover Health */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            <Card className="flex flex-col">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                  Base Salary Coverage &amp; OT Dependency
+                </CardTitle>
+                <CardDescription>
+                  Measures whether base pay alone covers monthly expenses without overtime
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm flex-1 flex flex-col justify-between">
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="text-muted-foreground">Base Salary Coverage</span>
+                    <span
+                      className={cn(
+                        'font-mono font-semibold tabular-nums',
+                        monthlyHealth.baseCoveragePct >= 100
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      )}
+                    >
+                      {monthlyHealth.baseCoveragePct.toFixed(0)}% of bills
+                    </span>
+                  </div>
+                  <Progress value={Math.min(100, monthlyHealth.baseCoveragePct)} className="h-2" />
+                  <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
+                    <div>
+                      <div className="text-muted-foreground">Base Salary (5th + 20th)</div>
+                      <div className="font-mono font-semibold tabular-nums text-foreground mt-0.5">
+                        {formatPeso(monthlyHealth.baseSalaryTotal, fakeMode)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-muted-foreground">Net Overtime Earned</div>
+                      <div className="font-mono font-semibold tabular-nums text-foreground mt-0.5">
+                        {formatPeso(monthlyHealth.otNetTotal, fakeMode)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={cn(
+                    'rounded-lg border px-3 py-2 text-xs',
+                    monthlyHealth.otNeededForBills > 0
+                      ? 'border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                  )}
+                >
+                  {monthlyHealth.otNeededForBills > 0 ? (
+                    <>
+                      Planned expenses exceed base pay by{' '}
+                      <span className="font-mono font-semibold tabular-nums">
+                        {formatPeso(monthlyHealth.otNeededForBills, fakeMode)}
+                      </span>{' '}
+                      — relying on overtime to bridge monthly bills.
+                    </>
+                  ) : (
+                    <>
+                      Base salary covers 100% of planned expenses
+                      {monthlyHealth.otNetTotal > 0
+                        ? ` — OT contributes ${monthlyHealth.otShareOfSavingsPct.toFixed(0)}% of your net savings.`
+                        : '.'}
+                    </>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="flex flex-col">
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-muted-foreground" />
+                  Monthly Debt &amp; Rollover Summary
+                </CardTitle>
+                <CardDescription>
+                  Combined 5th &amp; 20th debt load, absorbed interest, and balances rolled forward
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-sm flex-1 flex flex-col justify-between">
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between py-1 border-b border-border/60">
+                    <span className="text-muted-foreground">Full-Month Debt-to-Income</span>
+                    <span className="font-mono font-semibold tabular-nums">
+                      {monthlyHealth.monthlyDtiPct.toFixed(1)}%{' '}
+                      <span className={cn('ml-1', dtiToneClass(monthlyHealth.monthlyDtiStatus))}>
+                        ({monthlyHealth.monthlyDtiStatus})
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1 border-b border-border/60">
+                    <span className="text-muted-foreground">Carryover Interest Absorbed</span>
+                    <span className="font-mono font-semibold tabular-nums text-foreground">
+                      {formatPeso(monthlyHealth.monthlyInterestIn, fakeMode)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-muted-foreground">Rolled Out to Future Cutoffs</span>
+                    <span className="font-mono font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                      {formatPeso(monthlyHealth.monthlyRolledOut, fakeMode)}
+                      {monthlyHealth.monthlyRolledOutCount > 0 && (
+                        <span className="text-muted-foreground font-normal ml-1">
+                          ({monthlyHealth.monthlyRolledOutCount}{' '}
+                          {monthlyHealth.monthlyRolledOutCount === 1 ? 'item' : 'items'})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-muted-foreground pt-1">
+                  Target guideline: keep Debt-to-Income under 25% for comfortable cash-flow headroom.
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
           <BarChartCard
             title={`Budget vs. Actual — ${MONTH_NAMES[monthIdx]} ${year}`}
             description="Combined 5th and 20th pay periods grouped by category"
@@ -1315,7 +1786,7 @@ export default function BudgetView({
                     onClick={() => saveExpenseItem(true)}
                   >
                     <ArrowRightLeft className="h-3.5 w-3.5" />
-                    Save &amp; Carry Over to {nextCutoff.label}
+                    Save &amp; Carry Over to Future Cutoff
                   </Button>
                 )}
               </div>
@@ -1418,18 +1889,18 @@ export default function BudgetView({
         </DialogContent>
       </Dialog>
 
-      {/* ─── CARRY OVER TO NEXT CUTOFF DIALOG ────────────────────────────── */}
+      {/* ─── FLEXIBLE CARRY OVER DIALOG ──────────────────────────────────── */}
       <Dialog open={carryOverOpen} onOpenChange={setCarryOverOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ArrowRightLeft className="h-4 w-4 text-amber-500" />
-              Carry Over to {nextCutoff.label}
+              Carry Over to {carryOverTarget.label}
             </DialogTitle>
             <DialogDescription>
-              Roll the unpaid balance of{' '}
+              Move the unpaid balance of{' '}
               <span className="font-semibold text-foreground">{carryOverSourceItem?.name}</span> from{' '}
-              {currentCutoffLabel} into {nextCutoff.fullLabel}.
+              {currentCutoffLabel} to any future month and salary cutoff.
             </DialogDescription>
           </DialogHeader>
 
@@ -1458,6 +1929,129 @@ export default function BudgetView({
                     )}
                   </div>
                 </div>
+              </div>
+
+              {/* Destination Month & Cutoff Selector */}
+              <div className="space-y-2.5 rounded-lg border border-border bg-secondary/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <Label className="text-xs font-semibold text-foreground">Destination Payday</Label>
+                  <span
+                    className={cn(
+                      'text-[11px] font-mono tabular-nums',
+                      cutoffsAhead > 0
+                        ? 'text-muted-foreground'
+                        : 'text-rose-600 dark:text-rose-400 font-medium'
+                    )}
+                  >
+                    {describeCutoffDistance(cutoffsAhead)}
+                  </span>
+                </div>
+
+                {/* Quick Presets + Custom Toggle */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={carryOverForm.destPreset === 'next-cutoff' ? 'default' : 'outline'}
+                    onClick={() => selectCarryPreset('next-cutoff')}
+                    className="whitespace-nowrap truncate"
+                  >
+                    Next ({nextCutoff.shortLabel})
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={carryOverForm.destPreset === 'next-month' ? 'default' : 'outline'}
+                    onClick={() => selectCarryPreset('next-month')}
+                    className="whitespace-nowrap truncate"
+                  >
+                    Next Mo ({nextMonthSameCutoff.shortLabel})
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant={carryOverForm.destPreset === 'custom' ? 'default' : 'outline'}
+                    onClick={() => selectCarryPreset('custom')}
+                    className="whitespace-nowrap"
+                  >
+                    Custom Date
+                  </Button>
+                </div>
+
+                {/* Custom Month, Year & Cutoff Controls */}
+                {carryOverForm.destPreset === 'custom' && (
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className="space-y-1">
+                      <Label htmlFor="co-target-month" className="text-[11px] text-muted-foreground">
+                        Month
+                      </Label>
+                      <NativeSelect
+                        id="co-target-month"
+                        value={carryOverForm.targetMonthIdx}
+                        onChange={(e) =>
+                          setCarryOverForm((f) => ({
+                            ...f,
+                            targetMonthIdx: Number(e.target.value),
+                          }))
+                        }
+                        className="h-9 md:h-8 text-xs"
+                      >
+                        {MONTH_NAMES.map((m, i) => (
+                          <option key={m} value={i}>
+                            {m.slice(0, 3)}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="co-target-year" className="text-[11px] text-muted-foreground">
+                        Year
+                      </Label>
+                      <NativeSelect
+                        id="co-target-year"
+                        value={carryOverForm.targetYear}
+                        onChange={(e) =>
+                          setCarryOverForm((f) => ({
+                            ...f,
+                            targetYear: Number(e.target.value),
+                          }))
+                        }
+                        className="h-9 md:h-8 text-xs font-mono"
+                      >
+                        {[year, year + 1, year + 2].map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="co-target-period" className="text-[11px] text-muted-foreground">
+                        Cutoff
+                      </Label>
+                      <NativeSelect
+                        id="co-target-period"
+                        value={carryOverForm.targetPeriodKey}
+                        onChange={(e) =>
+                          setCarryOverForm((f) => ({
+                            ...f,
+                            targetPeriodKey: e.target.value === '20th' ? '20th' : '5th',
+                          }))
+                        }
+                        className="h-9 md:h-8 text-xs"
+                      >
+                        <option value="5th">5th Payday</option>
+                        <option value="20th">20th Payday</option>
+                      </NativeSelect>
+                    </div>
+                  </div>
+                )}
+
+                {cutoffsAhead <= 0 && (
+                  <div className="text-[11px] text-rose-600 dark:text-rose-400">
+                    Destination must be after {currentCutoffLabel}, {year}.
+                  </div>
+                )}
               </div>
 
               {/* Remaining Amount */}
@@ -1569,6 +2163,14 @@ export default function BudgetView({
                         ...(carryLinkedCard && Number(carryLinkedCard.apr) > 0
                           ? [{ label: `Card ${carryLinkedCard.apr}%`, val: String(carryLinkedCard.apr) }]
                           : []),
+                        ...(multiCycleSuggestedRate > 0
+                          ? [
+                              {
+                                label: `${billingCyclesAhead}-mo est. (${multiCycleSuggestedRate}%)`,
+                                val: String(multiCycleSuggestedRate),
+                              },
+                            ]
+                          : []),
                       ].map((preset) => (
                         <Button
                           key={preset.label}
@@ -1639,8 +2241,12 @@ export default function BudgetView({
               {carryOverCalc.existingTarget && carryOverCalc.existingTargetBudget > 0 && (
                 <div className="rounded-lg border border-border bg-secondary/25 p-3 space-y-2 text-xs">
                   <div className="font-medium text-foreground">
-                    {nextCutoff.label} already has <span className="font-semibold">{carryOverCalc.existingTarget.name}</span>{' '}
-                    with budget <span className="font-mono tabular-nums">{formatPeso(carryOverCalc.existingTargetBudget, fakeMode)}</span>:
+                    {carryOverTarget.label} already has{' '}
+                    <span className="font-semibold">{carryOverCalc.existingTarget.name}</span> with budget{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatPeso(carryOverCalc.existingTargetBudget, fakeMode)}
+                    </span>
+                    :
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <button
@@ -1680,7 +2286,7 @@ export default function BudgetView({
               {/* Live Breakdown Preview Card */}
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-1.5 text-xs">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-1">
-                  Breakdown Preview → {nextCutoff.label}
+                  Breakdown Preview → {carryOverTarget.label}
                 </div>
                 <div className="flex justify-between text-muted-foreground">
                   <span>Unpaid Remaining</span>
@@ -1710,8 +2316,8 @@ export default function BudgetView({
                     {carryOverCalc.existingTarget &&
                     carryOverCalc.existingTargetBudget > 0 &&
                     carryOverForm.mergeMode === 'add'
-                      ? `Updated ${nextCutoff.label} Budget`
-                      : `Next Cutoff Budget (${nextCutoff.label})`}
+                      ? `Updated ${carryOverTarget.label} Budget`
+                      : `Target Budget (${carryOverTarget.label})`}
                   </span>
                   <span className="font-mono tabular-nums text-amber-700 dark:text-amber-300">
                     {formatPeso(carryOverCalc.finalNextBudget, fakeMode)}
@@ -1727,7 +2333,7 @@ export default function BudgetView({
                       Mark {currentCutoffLabel} ({formatPeso(carryOverSourceItem.amount, fakeMode)} paid) as settled
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      Keeps this cutoff&apos;s cash flow at {formatPeso(carryOverSourceItem.amount, fakeMode)} and tracks the rest in {nextCutoff.label}.
+                      Keeps this cutoff&apos;s cash flow at {formatPeso(carryOverSourceItem.amount, fakeMode)} and tracks the rest in {carryOverTarget.label}.
                     </div>
                   </div>
                   <Switch
@@ -1768,9 +2374,13 @@ export default function BudgetView({
                 <Button variant="outline" onClick={() => setCarryOverOpen(false)} className="w-full sm:w-auto">
                   Cancel
                 </Button>
-                <Button type="submit" className="w-full sm:w-auto">
+                <Button
+                  type="submit"
+                  disabled={cutoffsAhead <= 0}
+                  className="w-full sm:w-auto"
+                >
                   <ArrowRightLeft className="h-4 w-4" />
-                  Carry Over to {nextCutoff.label}
+                  Carry Over to {carryOverTarget.label}
                 </Button>
               </DialogFooter>
             </form>

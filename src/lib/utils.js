@@ -138,28 +138,216 @@ export function makeDefaultMonthData(withTemplate = false) {
   };
 }
 
+export function buildCutoffInfo(year, monthIdx, periodKey, refYear = null) {
+  const safePeriod = periodKey === '20th' ? '20th' : '5th';
+  const shortMonth = (MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3);
+  const showYear = refYear !== null && refYear !== year;
+  return {
+    year,
+    monthIdx,
+    monthKey: makeKey(year, monthIdx),
+    periodKey: safePeriod,
+    label: showYear ? `${shortMonth} ${safePeriod}, ${year}` : `${shortMonth} ${safePeriod}`,
+    shortLabel: `${shortMonth} ${safePeriod}`,
+    fullLabel: `${MONTH_NAMES[monthIdx]} ${year} (${safePeriod} Payday)`,
+  };
+}
+
 export function getNextCutoff(year, monthIdx, periodKey) {
   if (periodKey === '5th') {
-    const shortMonth = (MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3);
-    return {
-      year,
-      monthIdx,
-      monthKey: makeKey(year, monthIdx),
-      periodKey: '20th',
-      label: `${shortMonth} 20th`,
-      fullLabel: `${MONTH_NAMES[monthIdx]} ${year} (20th Payday)`,
-    };
+    return buildCutoffInfo(year, monthIdx, '20th', year);
   }
   const nextYear = monthIdx === 11 ? year + 1 : year;
   const nextMonthIdx = monthIdx === 11 ? 0 : monthIdx + 1;
-  const shortMonth = (MONTH_NAMES[nextMonthIdx] || 'Jan').slice(0, 3);
+  return buildCutoffInfo(nextYear, nextMonthIdx, '5th', year);
+}
+
+export function getNextMonthSameCutoff(year, monthIdx, periodKey) {
+  const nextYear = monthIdx === 11 ? year + 1 : year;
+  const nextMonthIdx = monthIdx === 11 ? 0 : monthIdx + 1;
+  return buildCutoffInfo(nextYear, nextMonthIdx, periodKey, year);
+}
+
+export function cutoffToOrdinal(year, monthIdx, periodKey) {
+  return year * 24 + monthIdx * 2 + (periodKey === '20th' ? 1 : 0);
+}
+
+export function describeCutoffDistance(cutoffsAhead) {
+  if (cutoffsAhead <= 0) return 'Select a future cutoff';
+  if (cutoffsAhead === 1) return '1 cutoff ahead · ~15 days';
+  const months = cutoffsAhead / 2;
+  if (Number.isInteger(months)) {
+    return `${cutoffsAhead} cutoffs ahead · ${months} ${months === 1 ? 'month' : 'months'}`;
+  }
+  return `${cutoffsAhead} cutoffs ahead · ~${months.toFixed(1)} months`;
+}
+
+const CATEGORY_COLORS = {
+  Fixed: 'var(--chart-2)',
+  Debt: 'var(--chart-5)',
+  Investment: 'var(--chart-1)',
+  Variable: 'var(--chart-3)',
+};
+
+export function calcCutoffInsights(periodData = {}, budgetData = {}, year, monthIdx, periodKey) {
+  const summary = calcSummary(periodData);
+  const expenses = Array.isArray(periodData.expenses) ? periodData.expenses : [];
+
+  const totalsByCat = { Fixed: 0, Debt: 0, Investment: 0, Variable: 0 };
+  let carryoverInTotal = 0;
+  let carryoverInCount = 0;
+  let carryoverInterestIn = 0;
+
+  expenses.forEach((e) => {
+    const amt = Math.max(0, Number(e.amount) || 0);
+    const cat = classifyExpense(e.name);
+    totalsByCat[cat] = (totalsByCat[cat] || 0) + amt;
+
+    if (e.carryOverFrom) {
+      carryoverInCount += 1;
+      const rolledAmt =
+        (Number(e.carryOverFrom.remaining) || 0) +
+        (Number(e.carryOverFrom.interest) || 0) +
+        (Number(e.carryOverFrom.newCharges) || 0);
+      carryoverInTotal += rolledAmt > 0 ? rolledAmt : amt;
+      carryoverInterestIn += Number(e.carryOverFrom.interest) || 0;
+    }
+  });
+
+  const safeToSpend = summary.totalIncome - summary.totalExpenses;
+  const cashLeftToday = summary.totalIncome - summary.paidExpenses;
+  const debtTotal = totalsByCat.Debt;
+  const dtiPct = summary.totalIncome > 0 ? (debtTotal / summary.totalIncome) * 100 : 0;
+  const dtiStatus = dtiPct <= 25 ? 'Healthy' : dtiPct <= 40 ? 'Watch' : 'High';
+  const carryoverDragPct =
+    summary.totalExpenses > 0 ? Math.min(100, (carryoverInTotal / summary.totalExpenses) * 100) : 0;
+
+  const categories = Object.entries(totalsByCat).map(([key, amount]) => ({
+    key,
+    label: key,
+    amount,
+    pct: summary.totalExpenses > 0 ? (amount / summary.totalExpenses) * 100 : 0,
+    color: CATEGORY_COLORS[key] || 'var(--chart-4)',
+  }));
+
+  const nextCutoff = getNextCutoff(year, monthIdx, periodKey);
+  const nextExpenses = budgetData?.[nextCutoff.monthKey]?.[nextCutoff.periodKey]?.expenses || [];
+  let queuedTotal = 0;
+  let queuedCount = 0;
+  nextExpenses.forEach((e) => {
+    if (e.carryOverFrom) {
+      queuedCount += 1;
+      const rolledAmt =
+        (Number(e.carryOverFrom.remaining) || 0) +
+        (Number(e.carryOverFrom.interest) || 0) +
+        (Number(e.carryOverFrom.newCharges) || 0);
+      queuedTotal += rolledAmt > 0 ? rolledAmt : Math.max(0, Number(e.budget) || Number(e.amount) || 0);
+    }
+  });
+
   return {
-    year: nextYear,
-    monthIdx: nextMonthIdx,
-    monthKey: makeKey(nextYear, nextMonthIdx),
-    periodKey: '5th',
-    label: `${shortMonth} 5th`,
-    fullLabel: `${MONTH_NAMES[nextMonthIdx]} ${nextYear} (5th Payday)`,
+    summary,
+    safeToSpend,
+    cashLeftToday,
+    debtTotal,
+    dtiPct,
+    dtiStatus,
+    carryoverInTotal,
+    carryoverInCount,
+    carryoverInterestIn,
+    carryoverDragPct,
+    categories,
+    queuedNextCutoff: {
+      total: queuedTotal,
+      count: queuedCount,
+      cutoff: nextCutoff,
+    },
+  };
+}
+
+export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
+  const curKey = makeKey(year, monthIdx);
+  const curMd = budgetData[curKey] || makeDefaultMonthData(false);
+  const curStats = calcMonth(curMd);
+
+  const prevYear = monthIdx === 0 ? year - 1 : year;
+  const prevMonthIdx = monthIdx === 0 ? 11 : monthIdx - 1;
+  const prevKey = makeKey(prevYear, prevMonthIdx);
+  const prevMd = budgetData[prevKey];
+  const prevStats = prevMd ? calcMonth(prevMd) : null;
+  const hasPrevData = Boolean(prevStats && (prevStats.income > 0 || prevStats.expenses > 0));
+  const prevMonthLabel = (MONTH_NAMES[prevMonthIdx] || 'Prev').slice(0, 3);
+
+  const sumDebtAndRollovers = (md) => {
+    let debt = 0;
+    let interestIn = 0;
+    let rolledOut = 0;
+    let rolledOutCount = 0;
+    let baseSalary = 0;
+    ['5th', '20th'].forEach((p) => {
+      const pd = md?.[p];
+      if (!pd) return;
+      baseSalary += Math.max(0, Number(pd.salary) || 0);
+      (pd.expenses || []).forEach((e) => {
+        if (classifyExpense(e.name) === 'Debt' || e.linkedDebtId) {
+          debt += Math.max(0, Number(e.amount) || 0);
+        }
+        if (e.carryOverFrom) {
+          interestIn += Math.max(0, Number(e.carryOverFrom.interest) || 0);
+        }
+        if (e.carryOverTo) {
+          rolledOut += Math.max(0, Number(e.carryOverTo.amount) || 0);
+          rolledOutCount += 1;
+        }
+      });
+    });
+    return { debt, interestIn, rolledOut, rolledOutCount, baseSalary };
+  };
+
+  const curExtra = sumDebtAndRollovers(curMd);
+  const prevExtra = prevMd ? sumDebtAndRollovers(prevMd) : { debt: 0 };
+
+  const pctDelta = (cur, prev) => {
+    if (!hasPrevData || prev === 0) return null;
+    return ((cur - prev) / Math.abs(prev)) * 100;
+  };
+
+  const monthlyDtiPct = curStats.income > 0 ? (curExtra.debt / curStats.income) * 100 : 0;
+  const monthlyDtiStatus = monthlyDtiPct <= 25 ? 'Healthy' : monthlyDtiPct <= 40 ? 'Watch' : 'High';
+
+  const baseCoveragePct =
+    curStats.expenses > 0
+      ? (curExtra.baseSalary / curStats.expenses) * 100
+      : curExtra.baseSalary > 0
+        ? 100
+        : 0;
+  const baseSurplus = curExtra.baseSalary - curStats.expenses;
+  const otNeededForBills = baseSurplus < 0 ? Math.abs(baseSurplus) : 0;
+  const otShareOfSavingsPct =
+    curStats.savings > 0 ? Math.min(100, (curStats.otIncome / curStats.savings) * 100) : 0;
+
+  return {
+    curStats,
+    hasPrevData,
+    prevMonthLabel,
+    mom: {
+      income: pctDelta(curStats.income, prevStats?.income || 0),
+      expenses: pctDelta(curStats.expenses, prevStats?.expenses || 0),
+      debt: pctDelta(curExtra.debt, prevExtra.debt || 0),
+      savings: pctDelta(curStats.savings, prevStats?.savings || 0),
+    },
+    baseSalaryTotal: curExtra.baseSalary,
+    otNetTotal: curStats.otIncome,
+    baseCoveragePct,
+    baseSurplus,
+    otNeededForBills,
+    otShareOfSavingsPct,
+    monthlyDebtTotal: curExtra.debt,
+    monthlyDtiPct,
+    monthlyDtiStatus,
+    monthlyInterestIn: curExtra.interestIn,
+    monthlyRolledOut: curExtra.rolledOut,
+    monthlyRolledOutCount: curExtra.rolledOutCount,
   };
 }
 
