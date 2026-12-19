@@ -42,7 +42,7 @@ export default function CreditsView({
 
   const list = view === 'pending' ? pending : paid;
   const creditsPagination = usePaginatedList(list, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: view,
   });
 

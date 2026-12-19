@@ -26,8 +26,8 @@ import { usePaginatedList } from "./hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const OT_RATES = { weekday: 750, weekend: 680 };
-const TAX_RATE = 0.20;
+const OT_RATES = { weekday: 783.05, weekend: 814.37, weekendOt: 1058.68 };
+const TAX_RATE = 0.25;
 const NOW = new Date();
 const CUR_YEAR = NOW.getFullYear();
 const CUR_MONTH = NOW.getMonth();
@@ -1900,7 +1900,7 @@ function HistoryTab({ budgetData, sm }) {
 
   const years = ['all', ...[...new Set(allRows.map(r => r.year))].sort((a, b) => b - a)];
   const filtered = filterYear === 'all' ? allRows : allRows.filter(r => r.year === filterYear);
-  const historyPagination = usePaginatedList(filtered, { defaultPageSize: 10, resetKey: String(filterYear) });
+  const historyPagination = usePaginatedList(filtered, { defaultPageSize: 20, resetKey: String(filterYear) });
   const totI = filtered.reduce((s, r) => s + r.income, 0);
   const totE = filtered.reduce((s, r) => s + r.expenses, 0);
   const totS = filtered.reduce((s, r) => s + r.savings, 0);
@@ -6125,7 +6125,7 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
 
   // ── Metrics ──
   const sorted = [...balanceHistory].sort((a, b) => b.date.localeCompare(a.date));
-  const snapshotsPagination = usePaginatedList(sorted, { defaultPageSize: 10 });
+  const snapshotsPagination = usePaginatedList(sorted, { defaultPageSize: 20 });
   const lastLog = sorted[0];
   const prevLog = sorted[1];
   const lastTot = lastLog ? Object.values(lastLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;

@@ -505,12 +505,12 @@ export default function CodeSentinelTab({
   }, [logs, logSevFilter, logSearch]);
 
   const findingsPagination = usePaginatedList(filteredFindings, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${statusFilter}|${sevFilter}|${categoryFilter}|${searchQuery}`,
   });
 
   const logsPagination = usePaginatedList(filteredLogs, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${logSevFilter}|${logSearch}`,
   });
 

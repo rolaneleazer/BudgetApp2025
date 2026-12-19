@@ -231,12 +231,12 @@ export default function EnvironmentHubTab({
   }, [audit?.variables, categoryFilter, statusFilter, searchQuery]);
 
   const varsPagination = usePaginatedList(filteredVariables, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${categoryFilter}|${statusFilter}|${searchQuery}`,
   });
 
   const notesPagination = usePaginatedList(notesList, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: "env-notes",
   });
 

@@ -1044,11 +1044,11 @@ export default function PruFundTrackerTab({
 
   const reversedFilteredSeries = useMemo(() => [...filteredSeries].reverse(), [filteredSeries]);
   const pruHistoryPagination = usePaginatedList(reversedFilteredSeries, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${selectedFundCode}|${rangeFilter}`,
   });
   const pruCatalogPagination = usePaginatedList(PRULINK_FUND_CATALOG, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: "prulink-catalog",
   });
 
@@ -1248,7 +1248,7 @@ export default function PruFundTrackerTab({
     [simulatorData]
   );
   const modalHistoryPagination = usePaginatedList(modalReversedSeries, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${detailModalFundCode || "none"}|${modalRangeFilter}`,
   });
 

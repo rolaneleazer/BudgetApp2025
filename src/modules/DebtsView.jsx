@@ -54,11 +54,11 @@ export default function DebtsView({
 
   const instPlans = budgetData?.installmentPlans || [];
   const debtsPagination = usePaginatedList(debts, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: activeTab,
   });
   const instPagination = usePaginatedList(instPlans, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: activeTab,
   });
   const activePagination = activeTab === 'cards' ? debtsPagination : instPagination;

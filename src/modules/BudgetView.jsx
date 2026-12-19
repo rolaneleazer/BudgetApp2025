@@ -17,6 +17,8 @@ import {
   TrendingDown,
   ShieldCheck,
   Clock,
+  SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -44,8 +46,8 @@ import {
   EmptyState,
 } from '@/components/ui/primitives';
 import {
+  DEFAULT_OT_CONFIG,
   MONTH_NAMES,
-  OT_RATES,
   buildCutoffInfo,
   calcCutoffInsights,
   calcMonth,
@@ -53,12 +55,14 @@ import {
   calcSummary,
   classifyExpense,
   cn,
+  computeDoleRates,
   cutoffToOrdinal,
   describeCutoffDistance,
   formatPeso,
   getExpenseBalanceMeta,
   getNextCutoff,
   getNextMonthSameCutoff,
+  getOtConfig,
   makeDefaultMonthData,
   makeDefaultPeriod,
   makeKey,
@@ -142,10 +146,24 @@ export default function BudgetView({
     newCharges: '0',
     note: '',
     mergeMode: 'add',
+    sourceAction: 'keep',
+    includeInTargetActual: true,
     markCurrentPaid: true,
     linkedDebtId: '',
     syncToDebt: false,
   });
+
+  const [otConfigOpen, setOtConfigOpen] = useState(false);
+  const [otConfigForm, setOtConfigForm] = useState({
+    monthlyBaseSalary: String(DEFAULT_OT_CONFIG.monthlyBaseSalary),
+    workHoursPerMonth: String(DEFAULT_OT_CONFIG.workHoursPerMonth),
+    weekdayRate: String(DEFAULT_OT_CONFIG.weekdayRate),
+    weekendRate: String(DEFAULT_OT_CONFIG.weekendRate),
+    weekendOtRate: String(DEFAULT_OT_CONFIG.weekendOtRate),
+    taxRatePct: String(DEFAULT_OT_CONFIG.taxRatePct),
+  });
+
+  const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
 
   const monthKey = makeKey(year, monthIdx);
   const monthData = budgetData[monthKey] || makeDefaultMonthData(false);
@@ -175,8 +193,8 @@ export default function BudgetView({
     return map;
   }, [debts]);
 
-  const monthStats = useMemo(() => calcMonth(monthData), [monthData]);
-  const periodStats = useMemo(() => calcSummary(periodData), [periodData]);
+  const monthStats = useMemo(() => calcMonth(monthData, otConfig), [monthData, otConfig]);
+  const periodStats = useMemo(() => calcSummary(periodData, otConfig), [periodData, otConfig]);
 
   const cutoffInsights = useMemo(
     () => calcCutoffInsights(periodData, budgetData, year, monthIdx, periodKey),
@@ -209,13 +227,84 @@ export default function BudgetView({
   const unrolledRemainingItems = useMemo(() => {
     return (periodData.expenses || [])
       .map((item, idx) => ({ item, idx, meta: getExpenseBalanceMeta(item) }))
-      .filter(({ item, meta }) => meta.canCarryOver && meta.remaining > 0 && !item.carryOverTo);
+      .filter(({ item, meta }) => meta.isObligation && meta.remaining > 0 && !item.carryOverTo);
   }, [periodData.expenses]);
 
   const totalUnrolledRemaining = useMemo(
     () => unrolledRemainingItems.reduce((s, r) => s + r.meta.remaining, 0),
     [unrolledRemainingItems]
   );
+
+  const openOtConfigModal = () => {
+    setOtConfigForm({
+      monthlyBaseSalary: String(otConfig.monthlyBaseSalary),
+      workHoursPerMonth: String(otConfig.workHoursPerMonth),
+      weekdayRate: String(otConfig.weekdayRate),
+      weekendRate: String(otConfig.weekendRate),
+      weekendOtRate: String(otConfig.weekendOtRate),
+      taxRatePct: String(otConfig.taxRatePct),
+    });
+    setOtConfigOpen(true);
+  };
+
+  const applyDoleRatesToForm = () => {
+    const dole = computeDoleRates(otConfigForm.monthlyBaseSalary, otConfigForm.workHoursPerMonth);
+    setOtConfigForm((f) => ({
+      ...f,
+      weekdayRate: String(dole.weekdayRate),
+      weekendRate: String(dole.weekendRate),
+      weekendOtRate: String(dole.weekendOtRate),
+    }));
+    toast.success('Calculated DOLE rates from your monthly base salary');
+  };
+
+  const resetOtConfigFormToDefaults = () => {
+    setOtConfigForm({
+      monthlyBaseSalary: String(DEFAULT_OT_CONFIG.monthlyBaseSalary),
+      workHoursPerMonth: String(DEFAULT_OT_CONFIG.workHoursPerMonth),
+      weekdayRate: String(DEFAULT_OT_CONFIG.weekdayRate),
+      weekendRate: String(DEFAULT_OT_CONFIG.weekendRate),
+      weekendOtRate: String(DEFAULT_OT_CONFIG.weekendOtRate),
+      taxRatePct: String(DEFAULT_OT_CONFIG.taxRatePct),
+    });
+  };
+
+  const handleSaveOtConfig = (e) => {
+    e.preventDefault();
+    if (readOnly) return;
+    const nextConfig = {
+      monthlyBaseSalary: Math.max(0, Number(otConfigForm.monthlyBaseSalary) || 0),
+      workHoursPerMonth: Math.max(1, Number(otConfigForm.workHoursPerMonth) || 174),
+      weekdayRate: Math.max(0, Number(otConfigForm.weekdayRate) || 0),
+      weekendRate: Math.max(0, Number(otConfigForm.weekendRate) || 0),
+      weekendOtRate: Math.max(0, Number(otConfigForm.weekendOtRate) || 0),
+      taxRatePct: Math.min(100, Math.max(0, Number(otConfigForm.taxRatePct) || 0)),
+    };
+    setBudgetData((prev) => ({
+      ...prev,
+      otConfig: nextConfig,
+    }));
+    setOtConfigOpen(false);
+    toast.success('Overtime rates and tax settings saved');
+  };
+
+  const otConfigPreview = useMemo(() => {
+    const dole = computeDoleRates(otConfigForm.monthlyBaseSalary, otConfigForm.workHoursPerMonth);
+    const wdRate = Math.max(0, Number(otConfigForm.weekdayRate) || 0);
+    const weRate = Math.max(0, Number(otConfigForm.weekendRate) || 0);
+    const taxPct = Math.min(100, Math.max(0, Number(otConfigForm.taxRatePct) || 0));
+    const taxMul = taxPct / 100;
+    return {
+      hourlyRate: dole.hourlyRate,
+      wdGross: wdRate,
+      wdTax: wdRate * taxMul,
+      wdNet: wdRate * (1 - taxMul),
+      weGross: weRate,
+      weTax: weRate * taxMul,
+      weNet: weRate * (1 - taxMul),
+      taxPct,
+    };
+  }, [otConfigForm]);
 
   const updatePeriod = (updater) => {
     if (readOnly) return;
@@ -277,12 +366,12 @@ export default function BudgetView({
       [monthKey]: {
         '5th': {
           salary: source['5th']?.salary || 0,
-          ot: { weekday: 0, weekend: 0 },
+          ot: { weekday: 0, weekend: 0, weekendOt: 0 },
           expenses: (source['5th']?.expenses || []).map(cleanTemplateItem),
         },
         '20th': {
           salary: source['20th']?.salary || 0,
-          ot: { weekday: 0, weekend: 0 },
+          ot: { weekday: 0, weekend: 0, weekendOt: 0 },
           expenses: (source['20th']?.expenses || []).map(cleanTemplateItem),
         },
       },
@@ -405,8 +494,9 @@ export default function BudgetView({
   };
 
   const openCarryOverModal = (exp, idx) => {
-    const budget = Math.max(0, Number(exp.budget) || 0);
-    const actual = Math.max(0, Number(exp.amount) || 0);
+    const meta = getExpenseBalanceMeta(exp);
+    const budget = meta.budget;
+    const actual = meta.actual;
     const defaultRemaining = Math.max(0, budget - actual);
     const linkedId = exp.linkedDebtId || '';
     const linkedCard = linkedId ? debtsById[linkedId] : null;
@@ -441,6 +531,7 @@ export default function BudgetView({
       (e) => (e.name || '').trim().toLowerCase() === (exp.name || '').trim().toLowerCase()
     );
     const existingTargetHasBudget = existingTarget && (Number(existingTarget.budget) || 0) > 0;
+    const isUntouchedDiscretionary = actual === 0 && meta.isDiscretionary;
 
     setCarryOverIdx(idx);
     setCarryOverForm({
@@ -453,13 +544,15 @@ export default function BudgetView({
       interestRate:
         prevCarry?.interestRate !== undefined
           ? String(prevCarry.interestRate)
-          : linkedCard && Number(linkedCard.apr) > 0
+          : !meta.isDiscretionary && linkedCard && Number(linkedCard.apr) > 0
             ? String(linkedCard.apr)
             : '0',
       interestFlat: prevCarry?.interestFlat !== undefined ? String(prevCarry.interestFlat) : '0',
       newCharges: prevCarry?.newCharges !== undefined ? String(prevCarry.newCharges) : '0',
       note: prevCarry?.note || '',
       mergeMode: prevCarry && existingTargetHasBudget ? 'replace' : 'add',
+      sourceAction: isUntouchedDiscretionary && !prevCarry ? 'move' : 'keep',
+      includeInTargetActual: !isUntouchedDiscretionary,
       markCurrentPaid: actual > 0,
       linkedDebtId: linkedId,
       syncToDebt: false,
@@ -512,6 +605,11 @@ export default function BudgetView({
 
   const carryOverSourceItem =
     carryOverIdx !== null ? (periodData.expenses || [])[carryOverIdx] || null : null;
+
+  const carryOverSourceMeta = useMemo(
+    () => (carryOverSourceItem ? getExpenseBalanceMeta(carryOverSourceItem) : null),
+    [carryOverSourceItem]
+  );
 
   const carryOverCalc = useMemo(() => {
     const remaining = Math.max(0, Number(carryOverForm.remaining) || 0);
@@ -614,18 +712,24 @@ export default function BudgetView({
       note: carryOverForm.note.trim(),
     };
 
+    const isMovingOut = carryOverForm.sourceAction === 'move' && srcActual === 0;
+
     setBudgetData((prev) => {
       const srcMonth = prev[monthKey] || makeDefaultMonthData(false);
       const srcPeriod = srcMonth[periodKey] || makeDefaultPeriod(false);
       const srcExpenses = [...(srcPeriod.expenses || [])];
       if (carryOverIdx >= 0 && carryOverIdx < srcExpenses.length) {
-        srcExpenses[carryOverIdx] = {
-          ...srcExpenses[carryOverIdx],
-          done: carryOverForm.markCurrentPaid ? true : Boolean(srcExpenses[carryOverIdx].done),
-          linkedDebtId: linkedDebtId || undefined,
-          syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
-          carryOverTo: carryMetaTo,
-        };
+        if (isMovingOut) {
+          srcExpenses.splice(carryOverIdx, 1);
+        } else {
+          srcExpenses[carryOverIdx] = {
+            ...srcExpenses[carryOverIdx],
+            done: carryOverForm.markCurrentPaid ? true : Boolean(srcExpenses[carryOverIdx].done),
+            linkedDebtId: linkedDebtId || undefined,
+            syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
+            carryOverTo: carryMetaTo,
+          };
+        }
       }
 
       const updatedSrcMonth = {
@@ -652,9 +756,13 @@ export default function BudgetView({
         const prevAmount = Math.max(0, Number(existingTgt.amount) || 0);
         const shouldAdd = prevBudget > 0 && carryOverForm.mergeMode === 'add';
         const nextBudget = shouldAdd ? prevBudget + carryOverCalc.carryTotal : carryOverCalc.carryTotal;
-        const nextAmount = shouldAdd
-          ? (prevAmount > 0 ? prevAmount + carryOverCalc.carryTotal : nextBudget)
-          : nextBudget;
+        const nextAmount = carryOverForm.includeInTargetActual
+          ? shouldAdd
+            ? (prevAmount > 0 ? prevAmount + carryOverCalc.carryTotal : nextBudget)
+            : nextBudget
+          : shouldAdd
+            ? prevAmount
+            : 0;
 
         tgtExpenses[matchIdx] = {
           ...existingTgt,
@@ -668,7 +776,7 @@ export default function BudgetView({
         tgtExpenses.push({
           name: carryOverSourceItem.name,
           budget: carryOverCalc.carryTotal,
-          amount: carryOverCalc.carryTotal,
+          amount: carryOverForm.includeInTargetActual ? carryOverCalc.carryTotal : 0,
           done: false,
           linkedDebtId: linkedDebtId || undefined,
           carryOverFrom: carryMetaFrom,
@@ -691,7 +799,7 @@ export default function BudgetView({
     });
 
     toast.success(
-      `Carried ${formatPeso(carryOverCalc.carryTotal, fakeMode)} for ${carryOverSourceItem.name} to ${carryOverTarget.label}${debtSyncMsg}`
+      `${isMovingOut ? 'Moved' : 'Carried'} ${formatPeso(carryOverCalc.carryTotal, fakeMode)} for ${carryOverSourceItem.name} to ${carryOverTarget.label}${debtSyncMsg}`
     );
     setCarryOverOpen(false);
   };
@@ -721,7 +829,7 @@ export default function BudgetView({
   }, [periodData.expenses, onlyUnpaid]);
 
   const expensesPagination = usePaginatedList(visibleExpenses, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${monthKey}|${periodKey}|${onlyUnpaid}`,
   });
 
@@ -892,16 +1000,30 @@ export default function BudgetView({
           <TabsContent key={pKey} value={pKey} className="space-y-4">
             {/* Salary & Overtime Panel */}
             <Card>
-              <CardHeader className="pb-3">
-                <CardTitle>Income &amp; Overtime Calculator ({pKey} Payday)</CardTitle>
-                <CardDescription>
-                  Weekday OT ₱{OT_RATES.weekday}/hr · Weekend OT ₱{OT_RATES.weekend}/hr · 20% withholding tax applied automatically
-                </CardDescription>
+              <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 space-y-0">
+                <div className="min-w-0">
+                  <CardTitle>Income &amp; Overtime Calculator ({pKey} Payday)</CardTitle>
+                  <CardDescription className="mt-0.5">
+                    Weekday ₱{otConfig.weekdayRate.toLocaleString('en-PH')}/hr · Weekend / Rest Day ₱{otConfig.weekendRate.toLocaleString('en-PH')}/hr · Excess &gt;8h ₱{otConfig.weekendOtRate.toLocaleString('en-PH')}/hr · {otConfig.taxRatePct}% tax
+                  </CardDescription>
+                </div>
+                {!readOnly && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={openOtConfigModal}
+                    className="shrink-0 w-full sm:w-auto"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Configure OT Rates
+                  </Button>
+                )}
               </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 items-end">
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
                   <div className="space-y-1.5">
-                    <Label htmlFor={`salary-${pKey}`}>Base Salary (₱)</Label>
+                    <Label htmlFor={`salary-${pKey}`}>Base Salary ({pKey} Cutoff, ₱)</Label>
                     <Input
                       id={`salary-${pKey}`}
                       type="number"
@@ -914,7 +1036,12 @@ export default function BudgetView({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor={`ot-wd-${pKey}`}>Weekday OT (hrs)</Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor={`ot-wd-${pKey}`}>Weekday OT (hrs)</Label>
+                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                        ₱{otConfig.weekdayRate.toLocaleString('en-PH')}/hr
+                      </span>
+                    </div>
                     <Input
                       id={`ot-wd-${pKey}`}
                       type="number"
@@ -931,7 +1058,12 @@ export default function BudgetView({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor={`ot-we-${pKey}`}>Weekend OT (hrs)</Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor={`ot-we-${pKey}`}>Weekend / Rest Day (hrs)</Label>
+                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                        ₱{otConfig.weekendRate.toLocaleString('en-PH')}/hr
+                      </span>
+                    </div>
                     <Input
                       id={`ot-we-${pKey}`}
                       type="number"
@@ -947,20 +1079,107 @@ export default function BudgetView({
                       }
                     />
                   </div>
-                  <div className="rounded-lg border border-border bg-secondary/40 px-3.5 py-2.5 text-xs space-y-0.5">
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Gross OT</span>
-                      <span className="font-mono tabular-nums">{formatPeso(periodStats.otCalc.gross, fakeMode)}</span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor={`ot-we-excess-${pKey}`}>Rest Day OT &gt;8h (hrs)</Label>
+                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                        ₱{otConfig.weekendOtRate.toLocaleString('en-PH')}/hr
+                      </span>
                     </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>Tax (20%)</span>
-                      <span className="font-mono tabular-nums">-{formatPeso(periodStats.otCalc.tax, fakeMode)}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold text-emerald-600 dark:text-emerald-400 pt-0.5">
-                      <span>Net OT</span>
-                      <span className="font-mono tabular-nums">{formatPeso(periodStats.otCalc.net, fakeMode)}</span>
-                    </div>
+                    <Input
+                      id={`ot-we-excess-${pKey}`}
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      disabled={readOnly}
+                      value={periodData.ot?.weekendOt ?? ''}
+                      onChange={(e) =>
+                        updatePeriod((pd) => ({
+                          ...pd,
+                          ot: { ...(pd.ot || {}), weekendOt: Number(e.target.value) || 0 },
+                        }))
+                      }
+                    />
                   </div>
+                </div>
+
+                {/* Separated Weekday vs. Weekend Gross / Tax / Net Breakdown */}
+                <div className="rounded-lg border border-border bg-secondary/25 overflow-x-auto">
+                  <table className="w-full min-w-[460px] text-xs">
+                    <thead>
+                      <tr className="border-b border-border text-[11px] font-medium text-muted-foreground">
+                        <th className="text-left font-medium py-2 px-3">Overtime Breakdown</th>
+                        <th className="text-right font-medium py-2 px-3">Hours</th>
+                        <th className="text-right font-medium py-2 px-3">Gross (Before Tax)</th>
+                        <th className="text-right font-medium py-2 px-3">Tax ({otConfig.taxRatePct}%)</th>
+                        <th className="text-right font-medium py-2 px-3">Net (After Tax)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      <tr className={cn(periodStats.otCalc.weekdayHours === 0 && 'text-muted-foreground')}>
+                        <td className="py-2 px-3 font-medium">Weekday OT</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {periodStats.otCalc.weekdayHours}h
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekdayGross, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                          -{formatPeso(periodStats.otCalc.weekdayTax, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekdayNet, fakeMode)}
+                        </td>
+                      </tr>
+                      <tr className={cn(periodStats.otCalc.weekendHours === 0 && 'text-muted-foreground')}>
+                        <td className="py-2 px-3 font-medium">Weekend / Rest Day (≤8h)</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {periodStats.otCalc.weekendHours}h
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekendBaseGross, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                          -{formatPeso(periodStats.otCalc.weekendBaseTax, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekendBaseNet, fakeMode)}
+                        </td>
+                      </tr>
+                      <tr className={cn(periodStats.otCalc.weekendOtHours === 0 && 'text-muted-foreground')}>
+                        <td className="py-2 px-3 font-medium">Rest Day Excess OT (&gt;8h)</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {periodStats.otCalc.weekendOtHours}h
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekendExcessGross, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                          -{formatPeso(periodStats.otCalc.weekendExcessTax, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                          {formatPeso(periodStats.otCalc.weekendExcessNet, fakeMode)}
+                        </td>
+                      </tr>
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t border-border bg-secondary/45 font-semibold">
+                        <td className="py-2 px-3 text-foreground">Total Overtime</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-foreground">
+                          {periodStats.otCalc.totalHours}h
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-foreground">
+                          {formatPeso(periodStats.otCalc.gross, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                          -{formatPeso(periodStats.otCalc.tax, fakeMode)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {formatPeso(periodStats.otCalc.net, fakeMode)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
                 </div>
               </CardContent>
             </Card>
@@ -1275,9 +1494,15 @@ export default function BudgetView({
                                       </span>
                                     )
                                   ) : meta.diff > 0 ? (
-                                    <span className="text-emerald-600 dark:text-emerald-400">
-                                      +{formatPeso(meta.diff, fakeMode)}
-                                    </span>
+                                    rolledInfo ? (
+                                      <span className="text-sky-600 dark:text-sky-400">
+                                        Passed · {formatPeso(meta.diff, fakeMode)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        +{formatPeso(meta.diff, fakeMode)}
+                                      </span>
+                                    )
                                   ) : (
                                     <span className="text-muted-foreground">On target</span>
                                   )}
@@ -1304,13 +1529,23 @@ export default function BudgetView({
                                                 'mr-0.5',
                                                 rolledInfo
                                                   ? 'border-sky-500/35 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
-                                                  : 'border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
+                                                  : meta.isDiscretionary
+                                                    ? 'border-sky-500/35 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300'
+                                                    : 'border-amber-500/40 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
                                               )}
                                               onClick={() => openCarryOverModal(item, idx)}
-                                              title="Carry over remaining balance to another month or cutoff"
+                                              title={
+                                                meta.isDiscretionary
+                                                  ? 'Pass or move this budgeted item to another month or cutoff'
+                                                  : 'Carry over remaining balance to another month or cutoff'
+                                              }
                                             >
                                               <ArrowRightLeft className="h-3 w-3" />
-                                              {rolledInfo ? 'Adjust' : 'Carry Over'}
+                                              {rolledInfo
+                                                ? 'Adjust'
+                                                : meta.isDiscretionary
+                                                  ? 'Pass / Move'
+                                                  : 'Carry Over'}
                                             </Button>
                                           )}
                                           <Button variant="ghost" size="iconSm" onClick={() => openEditExpense(item, idx)} aria-label={`Edit ${item.name}`}>
@@ -1402,6 +1637,19 @@ export default function BudgetView({
                                       ? `Rolled → ${rolledInfo.targetLabel}`
                                       : `${formatPeso(meta.remaining, fakeMode)} left`}
                                   </div>
+                                ) : meta.unspent > 0 ? (
+                                  <div
+                                    className={cn(
+                                      'text-[11px] font-mono font-medium tabular-nums',
+                                      rolledInfo
+                                        ? 'text-sky-600 dark:text-sky-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
+                                    )}
+                                  >
+                                    {rolledInfo
+                                      ? `Passed → ${rolledInfo.targetLabel}`
+                                      : `+${formatPeso(meta.unspent, fakeMode)} unspent`}
+                                  </div>
                                 ) : (
                                   <div className="text-[11px] text-muted-foreground">
                                     {item.done ? 'Paid' : 'Pending'}
@@ -1436,11 +1684,18 @@ export default function BudgetView({
                                   <Button
                                     variant="outline"
                                     size="sm"
-                                    className="w-full min-h-[36px] text-xs border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+                                    className={cn(
+                                      'w-full min-h-[36px] text-xs',
+                                      meta.isDiscretionary
+                                        ? 'border-sky-500/35 bg-sky-500/5 text-sky-700 hover:bg-sky-500/15 dark:text-sky-300'
+                                        : 'border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300'
+                                    )}
                                     onClick={() => openCarryOverModal(item, idx)}
                                   >
                                     <ArrowRightLeft className="h-3.5 w-3.5" />
-                                    Carry Over {formatPeso(meta.remaining, fakeMode)}
+                                    {meta.isDiscretionary
+                                      ? `Pass / Move ${formatPeso(meta.unspent, fakeMode)}`
+                                      : `Carry Over ${formatPeso(meta.remaining, fakeMode)}`}
                                   </Button>
                                 )}
                               </div>
@@ -1889,18 +2144,35 @@ export default function BudgetView({
         </DialogContent>
       </Dialog>
 
-      {/* ─── FLEXIBLE CARRY OVER DIALOG ──────────────────────────────────── */}
+      {/* ─── FLEXIBLE CARRY OVER / PASS BUDGET DIALOG ────────────────────── */}
       <Dialog open={carryOverOpen} onOpenChange={setCarryOverOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <ArrowRightLeft className="h-4 w-4 text-amber-500" />
-              Carry Over to {carryOverTarget.label}
+              <ArrowRightLeft
+                className={cn(
+                  'h-4 w-4',
+                  carryOverSourceMeta?.isDiscretionary ? 'text-sky-500' : 'text-amber-500'
+                )}
+              />
+              {carryOverSourceMeta?.isDiscretionary
+                ? `Pass Budget to ${carryOverTarget.label}`
+                : `Carry Over to ${carryOverTarget.label}`}
             </DialogTitle>
             <DialogDescription>
-              Move the unpaid balance of{' '}
-              <span className="font-semibold text-foreground">{carryOverSourceItem?.name}</span> from{' '}
-              {currentCutoffLabel} to any future month and salary cutoff.
+              {carryOverSourceMeta?.isDiscretionary ? (
+                <>
+                  Pass or move the unspent budget of{' '}
+                  <span className="font-semibold text-foreground">{carryOverSourceItem?.name}</span> from{' '}
+                  {currentCutoffLabel} to another month or salary cutoff.
+                </>
+              ) : (
+                <>
+                  Move the unpaid balance of{' '}
+                  <span className="font-semibold text-foreground">{carryOverSourceItem?.name}</span> from{' '}
+                  {currentCutoffLabel} to any future month and salary cutoff.
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
 
@@ -1909,20 +2181,33 @@ export default function BudgetView({
               {/* Source Cutoff Context Strip */}
               <div className="grid grid-cols-3 gap-2 rounded-lg border border-border bg-secondary/35 p-3 text-center">
                 <div>
-                  <div className="text-[11px] text-muted-foreground">Budget Due</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {carryOverSourceMeta?.isDiscretionary ? 'Budgeted' : 'Budget Due'}
+                  </div>
                   <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
                     {formatPeso(carryOverSourceItem.budget, fakeMode)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground">Paid ({periodKey})</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {carryOverSourceMeta?.isDiscretionary ? `Spent (${periodKey})` : `Paid (${periodKey})`}
+                  </div>
                   <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                     {formatPeso(carryOverSourceItem.amount, fakeMode)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-muted-foreground">Unpaid Left</div>
-                  <div className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                  <div className="text-[11px] text-muted-foreground">
+                    {carryOverSourceMeta?.isDiscretionary ? 'Unspent Budget' : 'Unpaid Left'}
+                  </div>
+                  <div
+                    className={cn(
+                      'font-mono text-xs sm:text-sm font-semibold tabular-nums',
+                      carryOverSourceMeta?.isDiscretionary
+                        ? 'text-sky-600 dark:text-sky-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    )}
+                  >
                     {formatPeso(
                       Math.max(0, (Number(carryOverSourceItem.budget) || 0) - (Number(carryOverSourceItem.amount) || 0)),
                       fakeMode
@@ -1930,6 +2215,47 @@ export default function BudgetView({
                   </div>
                 </div>
               </div>
+
+              {/* Current Cutoff Action (only when Actual === 0) */}
+              {carrySrcActual === 0 && (
+                <div className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3 text-xs">
+                  <div className="font-semibold text-foreground">
+                    Action in {currentCutoffLabel} (₱0 spent)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, sourceAction: 'move' }))}
+                      className={cn(
+                        'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        carryOverForm.sourceAction === 'move'
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <div className="font-semibold">Move out of this cutoff</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Removes row from {currentCutoffLabel}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCarryOverForm((f) => ({ ...f, sourceAction: 'keep' }))}
+                      className={cn(
+                        'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                        carryOverForm.sourceAction === 'keep'
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <div className="font-semibold">Keep record here</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Shows link → {carryOverTarget.shortLabel}
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Destination Month & Cutoff Selector */}
               <div className="space-y-2.5 rounded-lg border border-border bg-secondary/20 p-3">
@@ -2054,9 +2380,13 @@ export default function BudgetView({
                 )}
               </div>
 
-              {/* Remaining Amount */}
+              {/* Remaining / Amount to Pass */}
               <div className="space-y-1.5">
-                <Label htmlFor="co-remaining">Unpaid Remaining to Carry Over (₱)</Label>
+                <Label htmlFor="co-remaining">
+                  {carryOverSourceMeta?.isDiscretionary
+                    ? 'Budget Amount to Pass / Move (₱)'
+                    : 'Unpaid Remaining to Carry Over (₱)'}
+                </Label>
                 <Input
                   id="co-remaining"
                   type="number"
@@ -2068,8 +2398,8 @@ export default function BudgetView({
                 />
               </div>
 
-              {/* Optional Linked Card (pulls APR & allows sync) */}
-              {debts.length > 0 && (
+              {/* Optional Linked Card (for Debt / Fixed obligations) */}
+              {debts.length > 0 && !carryOverSourceMeta?.isDiscretionary && (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <Label htmlFor="co-debt-link" className="text-xs font-medium">
@@ -2119,7 +2449,8 @@ export default function BudgetView({
                 </div>
               )}
 
-              {/* Optional Interest / Finance Charge */}
+              {/* Optional Interest / Finance Charge (for Debt / Fixed obligations) */}
+              {!carryOverSourceMeta?.isDiscretionary && (
               <div className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <Label className="text-xs font-semibold text-foreground">
@@ -2211,6 +2542,7 @@ export default function BudgetView({
                   />
                 )}
               </div>
+              )}
 
               {/* Optional New Charges / Additional Bill */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2284,27 +2616,45 @@ export default function BudgetView({
               )}
 
               {/* Live Breakdown Preview Card */}
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3.5 space-y-1.5 text-xs">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-1">
+              <div
+                className={cn(
+                  'rounded-lg border p-3.5 space-y-1.5 text-xs',
+                  carryOverSourceMeta?.isDiscretionary
+                    ? 'border-sky-500/30 bg-sky-500/5'
+                    : 'border-amber-500/30 bg-amber-500/5'
+                )}
+              >
+                <div
+                  className={cn(
+                    'text-[11px] font-semibold uppercase tracking-wide mb-1',
+                    carryOverSourceMeta?.isDiscretionary
+                      ? 'text-sky-700 dark:text-sky-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  )}
+                >
                   Breakdown Preview → {carryOverTarget.label}
                 </div>
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Unpaid Remaining</span>
+                  <span>
+                    {carryOverSourceMeta?.isDiscretionary ? 'Budget Passed / Moved' : 'Unpaid Remaining'}
+                  </span>
                   <span className="font-mono tabular-nums text-foreground">
                     {formatPeso(carryOverCalc.remaining, fakeMode)}
                   </span>
                 </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span>
-                    Estimated Interest
-                    {carryOverForm.interestMode === 'percent' && carryOverCalc.interestRate > 0
-                      ? ` (${carryOverCalc.interestRate}%)`
-                      : ''}
-                  </span>
-                  <span className="font-mono tabular-nums text-foreground">
-                    +{formatPeso(carryOverCalc.interest, fakeMode)}
-                  </span>
-                </div>
+                {!carryOverSourceMeta?.isDiscretionary && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>
+                      Estimated Interest
+                      {carryOverForm.interestMode === 'percent' && carryOverCalc.interestRate > 0
+                        ? ` (${carryOverCalc.interestRate}%)`
+                        : ''}
+                    </span>
+                    <span className="font-mono tabular-nums text-foreground">
+                      +{formatPeso(carryOverCalc.interest, fakeMode)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-muted-foreground">
                   <span>New Charges / Extra Bill</span>
                   <span className="font-mono tabular-nums text-foreground">
@@ -2319,30 +2669,60 @@ export default function BudgetView({
                       ? `Updated ${carryOverTarget.label} Budget`
                       : `Target Budget (${carryOverTarget.label})`}
                   </span>
-                  <span className="font-mono tabular-nums text-amber-700 dark:text-amber-300">
+                  <span
+                    className={cn(
+                      'font-mono tabular-nums',
+                      carryOverSourceMeta?.isDiscretionary
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    )}
+                  >
                     {formatPeso(carryOverCalc.finalNextBudget, fakeMode)}
                   </span>
                 </div>
               </div>
 
-              {/* Settlement & Optional Debt Sync Toggles */}
+              {/* Settlement, Target Deduction & Optional Debt Sync Toggles */}
               <div className="space-y-2">
-                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
-                  <div>
-                    <div className="font-medium text-foreground">
-                      Mark {currentCutoffLabel} ({formatPeso(carryOverSourceItem.amount, fakeMode)} paid) as settled
+                {carryOverSourceMeta?.isDiscretionary && (
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                    <div>
+                      <div className="font-medium text-foreground">
+                        Pre-allocate in {carryOverTarget.label} Actual deductions
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {carryOverForm.includeInTargetActual
+                          ? `Counts ${formatPeso(carryOverCalc.carryTotal, fakeMode)} toward ${carryOverTarget.label} expenses right away.`
+                          : `Adds to ${carryOverTarget.label} Budget only (Actual stays ₱0 until spent).`}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      Keeps this cutoff&apos;s cash flow at {formatPeso(carryOverSourceItem.amount, fakeMode)} and tracks the rest in {carryOverTarget.label}.
+                    <Switch
+                      checked={carryOverForm.includeInTargetActual}
+                      onCheckedChange={(checked) =>
+                        setCarryOverForm((f) => ({ ...f, includeInTargetActual: checked }))
+                      }
+                    />
+                  </label>
+                )}
+
+                {!(carryOverForm.sourceAction === 'move' && carrySrcActual === 0) && (
+                  <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                    <div>
+                      <div className="font-medium text-foreground">
+                        Mark {currentCutoffLabel} ({formatPeso(carryOverSourceItem.amount, fakeMode)} paid) as settled
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Keeps this cutoff&apos;s cash flow at {formatPeso(carryOverSourceItem.amount, fakeMode)} and tracks the rest in {carryOverTarget.label}.
+                      </div>
                     </div>
-                  </div>
-                  <Switch
-                    checked={carryOverForm.markCurrentPaid}
-                    onCheckedChange={(checked) =>
-                      setCarryOverForm((f) => ({ ...f, markCurrentPaid: checked }))
-                    }
-                  />
-                </label>
+                    <Switch
+                      checked={carryOverForm.markCurrentPaid}
+                      onCheckedChange={(checked) =>
+                        setCarryOverForm((f) => ({ ...f, markCurrentPaid: checked }))
+                      }
+                    />
+                  </label>
+                )}
 
                 {carryLinkedCard && carrySrcActual > 0 && (
                   <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5 text-xs cursor-pointer select-none">
@@ -2380,11 +2760,225 @@ export default function BudgetView({
                   className="w-full sm:w-auto"
                 >
                   <ArrowRightLeft className="h-4 w-4" />
-                  Carry Over to {carryOverTarget.label}
+                  {carryOverForm.sourceAction === 'move' && carrySrcActual === 0
+                    ? `Move to ${carryOverTarget.label}`
+                    : carryOverSourceMeta?.isDiscretionary
+                      ? `Pass to ${carryOverTarget.label}`
+                      : `Carry Over to ${carryOverTarget.label}`}
                 </Button>
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── OVERTIME RATES & TAX CONFIGURATION DIALOG ───────────────────── */}
+      <Dialog open={otConfigOpen} onOpenChange={setOtConfigOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-primary" />
+              Overtime Rates &amp; Tax Configuration
+            </DialogTitle>
+            <DialogDescription>
+              Customize hourly overtime rates and withholding tax to match your actual payslip. Applies across all pay periods.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveOtConfig} className="space-y-4">
+            {/* Base Salary DOLE Auto-Calculator */}
+            <div className="space-y-3 rounded-lg border border-border bg-secondary/25 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">
+                    Base Salary Auto-Calculator (PH DOLE)
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Regular hourly rate:{' '}
+                    <span className="font-mono font-semibold tabular-nums text-foreground">
+                      ₱{otConfigPreview.hourlyRate.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/hr
+                    </span>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={applyDoleRatesToForm}
+                >
+                  Auto-Fill DOLE Rates
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="ot-cfg-base" className="text-xs">
+                    Monthly Base Salary (₱)
+                  </Label>
+                  <Input
+                    id="ot-cfg-base"
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={otConfigForm.monthlyBaseSalary}
+                    onChange={(e) =>
+                      setOtConfigForm((f) => ({ ...f, monthlyBaseSalary: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="ot-cfg-hours" className="text-xs">
+                    Standard Work Hours / Month
+                  </Label>
+                  <NativeSelect
+                    id="ot-cfg-hours"
+                    value={otConfigForm.workHoursPerMonth}
+                    onChange={(e) =>
+                      setOtConfigForm((f) => ({ ...f, workHoursPerMonth: e.target.value }))
+                    }
+                  >
+                    <option value="174">174 hrs (21.75 days · DOLE 5-day)</option>
+                    <option value="176">176 hrs (22 working days)</option>
+                    <option value="160">160 hrs (20 working days)</option>
+                    <option value="208">208 hrs (26 working days · 6-day)</option>
+                  </NativeSelect>
+                </div>
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                DOLE multipliers: 125% Weekday OT · 130% Rest Day / Weekend (≤8h) · 169% Rest Day Excess (&gt;8h). You can override any rate below to match your payslip.
+              </div>
+            </div>
+
+            {/* Editable Hourly Rates */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="ot-cfg-wd" className="text-xs">
+                  Weekday OT (₱/hr)
+                </Label>
+                <Input
+                  id="ot-cfg-wd"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={otConfigForm.weekdayRate}
+                  onChange={(e) =>
+                    setOtConfigForm((f) => ({ ...f, weekdayRate: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ot-cfg-we" className="text-xs">
+                  Weekend / Rest Day (₱/hr)
+                </Label>
+                <Input
+                  id="ot-cfg-we"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={otConfigForm.weekendRate}
+                  onChange={(e) =>
+                    setOtConfigForm((f) => ({ ...f, weekendRate: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ot-cfg-we-ot" className="text-xs">
+                  Rest Day &gt;8h (₱/hr)
+                </Label>
+                <Input
+                  id="ot-cfg-we-ot"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={otConfigForm.weekendOtRate}
+                  onChange={(e) =>
+                    setOtConfigForm((f) => ({ ...f, weekendOtRate: e.target.value }))
+                  }
+                  required
+                />
+              </div>
+            </div>
+
+            {/* Withholding Tax % */}
+            <div className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="ot-cfg-tax" className="text-xs font-semibold text-foreground">
+                  Withholding Tax Rate (%)
+                </Label>
+                <div className="flex items-center gap-1">
+                  {['0', '20', '25', '30'].map((pct) => (
+                    <Button
+                      key={pct}
+                      type="button"
+                      size="xs"
+                      variant={otConfigForm.taxRatePct === pct ? 'secondary' : 'outline'}
+                      onClick={() => setOtConfigForm((f) => ({ ...f, taxRatePct: pct }))}
+                    >
+                      {pct}%
+                    </Button>
+                  ))}
+                </div>
+              </div>
+              <Input
+                id="ot-cfg-tax"
+                type="number"
+                step="0.5"
+                min="0"
+                max="100"
+                value={otConfigForm.taxRatePct}
+                onChange={(e) =>
+                  setOtConfigForm((f) => ({ ...f, taxRatePct: e.target.value }))
+                }
+                required
+              />
+            </div>
+
+            {/* Live Per-Hour Gross / Tax / Net Preview */}
+            <div className="rounded-lg border border-border bg-secondary/25 p-3 space-y-1.5 text-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Live Per-Hour Take-Home Preview
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">1 hr Weekday OT</span>
+                <span className="font-mono tabular-nums">
+                  Gross ₱{otConfigPreview.wdGross.toFixed(2)} · Tax -₱{otConfigPreview.wdTax.toFixed(2)} ·{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    Net ₱{otConfigPreview.wdNet.toFixed(2)}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">1 hr Weekend / Rest Day</span>
+                <span className="font-mono tabular-nums">
+                  Gross ₱{otConfigPreview.weGross.toFixed(2)} · Tax -₱{otConfigPreview.weTax.toFixed(2)} ·{' '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">
+                    Net ₱{otConfigPreview.weNet.toFixed(2)}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={resetOtConfigFormToDefaults}
+                className="w-full sm:w-auto sm:mr-auto text-muted-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset ₱109k DOLE Defaults
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setOtConfigOpen(false)} className="w-full sm:w-auto">
+                Cancel
+              </Button>
+              <Button type="submit" className="w-full sm:w-auto">
+                Save Rates
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

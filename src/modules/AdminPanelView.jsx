@@ -632,7 +632,7 @@ export default function AdminPanelView({
   }, [users, search, roleFilter]);
 
   const usersPagination = usePaginatedList(filteredUsers, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${search}|${roleFilter}`,
   });
 

@@ -26,6 +26,7 @@ import {
   displayKey,
   formatPeso,
   getMonthKeys,
+  getOtConfig,
   makeKey,
   shortKey,
 } from '@/lib/utils';
@@ -88,16 +89,18 @@ export default function DashboardView({
   const creditUtilization = totalCreditLimit > 0 ? Math.min(100, (totalDebt / totalCreditLimit) * 100) : 0;
   const netWorth = totalAssets - totalDebt;
 
+  const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
+
   const currentMonthStats = useMemo(
-    () => calcMonth(budgetData[activeMonthKey] || {}),
-    [budgetData, activeMonthKey]
+    () => calcMonth(budgetData[activeMonthKey] || {}, otConfig),
+    [budgetData, activeMonthKey, otConfig]
   );
 
   const cashFlowSeries = useMemo(() => {
     const count = range === '3m' ? 3 : range === '6m' ? 6 : range === '12m' ? 12 : allMonthKeys.length;
     const sliced = allMonthKeys.slice(-Math.max(1, count));
     return sliced.map((k) => {
-      const m = calcMonth(budgetData[k] || {});
+      const m = calcMonth(budgetData[k] || {}, otConfig);
       return {
         label: shortKey(k),
         income: Math.round(m.income),
@@ -105,7 +108,7 @@ export default function DashboardView({
         savings: Math.round(m.savings),
       };
     });
-  }, [allMonthKeys, budgetData, range]);
+  }, [allMonthKeys, budgetData, range, otConfig]);
 
   const netWorthSeries = useMemo(() => {
     const pts = (balanceHistory || []).map((snap) => {

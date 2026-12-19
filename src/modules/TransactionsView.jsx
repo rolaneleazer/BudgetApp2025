@@ -113,7 +113,7 @@ export default function TransactionsView({
   }, [allTx, filterSource, filterAccount, search]);
 
   const txPagination = usePaginatedList(filtered, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${filterSource}|${filterAccount}|${search}`,
   });
 

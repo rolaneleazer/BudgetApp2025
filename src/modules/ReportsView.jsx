@@ -25,6 +25,7 @@ import {
   displayKey,
   formatPeso,
   getMonthKeys,
+  getOtConfig,
   shortKey,
 } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
@@ -51,10 +52,12 @@ export default function ReportsView({
     return allKeys.slice(-Math.max(1, count));
   }, [allKeys, range]);
 
+  const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
+
   const rows = useMemo(() => {
     let runningSavings = 0;
     return selectedKeys.map((k) => {
-      const m = calcMonth(budgetData[k] || {});
+      const m = calcMonth(budgetData[k] || {}, otConfig);
       runningSavings += m.savings;
       return {
         key: k,
@@ -68,11 +71,11 @@ export default function ReportsView({
         cumulativeSavings: Math.round(runningSavings),
       };
     });
-  }, [selectedKeys, budgetData]);
+  }, [selectedKeys, budgetData, otConfig]);
 
   const reversedRows = useMemo(() => [...rows].reverse(), [rows]);
   const ledgerPagination = usePaginatedList(reversedRows, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: range,
   });
 

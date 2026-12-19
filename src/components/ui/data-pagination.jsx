@@ -21,18 +21,18 @@ function buildPageRange(current, total) {
 }
 
 /**
- * Compact page-size filter (10 / 25 / 50 / 100) for table & list toolbars.
+ * Compact page-size filter (10 / 20 / 50 / 100) for table & list toolbars.
  */
 export function PageSizeSelect({
   pageSize,
   onPageSizeChange,
   value,
   onChange,
-  options = [10, 25, 50, 100],
+  options = [10, 20, 50, 100],
   label = 'Show',
   className,
 }) {
-  const activeValue = pageSize ?? value ?? 10;
+  const activeValue = pageSize ?? value ?? 20;
   const handleChange = onPageSizeChange || onChange;
   return (
     <div className={cn('inline-flex items-center gap-1.5 shrink-0', className)}>

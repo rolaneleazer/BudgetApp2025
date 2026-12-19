@@ -107,7 +107,7 @@ export default function MajorExpensesView({
 
   const items = view === 'active' ? active : completed;
   const goalsPagination = usePaginatedList(items, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: view,
   });
 

@@ -10,8 +10,57 @@ export const MONTH_NAMES = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-export const OT_RATES = { weekday: 750, weekend: 680 };
-export const TAX_RATE = 0.20;
+export const DEFAULT_OT_CONFIG = {
+  monthlyBaseSalary: 109000,
+  workHoursPerMonth: 174, // PH DOLE standard 21.75 days/mo × 8 hrs (261 days/yr ÷ 12)
+  weekdayRate: 783.05,    // 125% regular OT on ₱109,000 / 174 hrs (₱626.44/hr)
+  weekendRate: 814.37,    // 130% rest day / weekend first 8h on ₱626.44/hr
+  weekendOtRate: 1058.68, // 169% rest day excess OT (>8h) on ₱626.44/hr
+  taxRatePct: 25,         // PH TRAIN Law marginal withholding tax for ₱109k/mo bracket
+};
+
+export const OT_RATES = {
+  weekday: DEFAULT_OT_CONFIG.weekdayRate,
+  weekend: DEFAULT_OT_CONFIG.weekendRate,
+  weekendOt: DEFAULT_OT_CONFIG.weekendOtRate,
+};
+export const TAX_RATE = DEFAULT_OT_CONFIG.taxRatePct / 100;
+
+export function computeDoleRates(monthlyBaseSalary = 109000, workHoursPerMonth = 174) {
+  const base = Math.max(0, Number(monthlyBaseSalary) || 0);
+  const hrs = Math.max(1, Number(workHoursPerMonth) || 174);
+  const hourly = base / hrs;
+  return {
+    hourlyRate: Number(hourly.toFixed(2)),
+    weekdayRate: Number((hourly * 1.25).toFixed(2)),
+    weekendRate: Number((hourly * 1.30).toFixed(2)),
+    weekendOtRate: Number((hourly * 1.69).toFixed(2)),
+  };
+}
+
+export function getOtConfig(budgetData = {}) {
+  const raw = budgetData?.otConfig || {};
+  const monthlyBaseSalary =
+    raw.monthlyBaseSalary !== undefined ? Math.max(0, Number(raw.monthlyBaseSalary) || 0) : DEFAULT_OT_CONFIG.monthlyBaseSalary;
+  const workHoursPerMonth =
+    raw.workHoursPerMonth !== undefined ? Math.max(1, Number(raw.workHoursPerMonth) || 174) : DEFAULT_OT_CONFIG.workHoursPerMonth;
+  const weekdayRate =
+    raw.weekdayRate !== undefined ? Math.max(0, Number(raw.weekdayRate) || 0) : DEFAULT_OT_CONFIG.weekdayRate;
+  const weekendRate =
+    raw.weekendRate !== undefined ? Math.max(0, Number(raw.weekendRate) || 0) : DEFAULT_OT_CONFIG.weekendRate;
+  const weekendOtRate =
+    raw.weekendOtRate !== undefined ? Math.max(0, Number(raw.weekendOtRate) || 0) : DEFAULT_OT_CONFIG.weekendOtRate;
+  const taxRatePct =
+    raw.taxRatePct !== undefined ? Math.min(100, Math.max(0, Number(raw.taxRatePct) || 0)) : DEFAULT_OT_CONFIG.taxRatePct;
+  return {
+    monthlyBaseSalary,
+    workHoursPerMonth,
+    weekdayRate,
+    weekendRate,
+    weekendOtRate,
+    taxRatePct,
+  };
+}
 
 export const makeKey = (year, mi) => `${year}-${String(mi + 1).padStart(2, '0')}`;
 
@@ -48,18 +97,70 @@ export function formatCompactPeso(n, masked = false) {
   return `${sign}₱${Math.round(abs).toLocaleString('en-PH')}`;
 }
 
-export function calcOT(ot = { weekday: 0, weekend: 0 }) {
-  const wd = Number(ot?.weekday) || 0;
-  const we = Number(ot?.weekend) || 0;
-  const weekdayEarned = wd * OT_RATES.weekday;
-  const weekendEarned = we * OT_RATES.weekend;
-  const gross = weekdayEarned + weekendEarned;
-  const tax = gross * TAX_RATE;
-  return { gross, tax, net: gross - tax, weekdayEarned, weekendEarned };
+export function calcOT(ot = { weekday: 0, weekend: 0, weekendOt: 0 }, otConfig = DEFAULT_OT_CONFIG) {
+  const cfg = otConfig || DEFAULT_OT_CONFIG;
+  const weekdayRate = cfg.weekdayRate !== undefined ? Number(cfg.weekdayRate) || 0 : DEFAULT_OT_CONFIG.weekdayRate;
+  const weekendRate = cfg.weekendRate !== undefined ? Number(cfg.weekendRate) || 0 : DEFAULT_OT_CONFIG.weekendRate;
+  const weekendOtRate = cfg.weekendOtRate !== undefined ? Number(cfg.weekendOtRate) || 0 : DEFAULT_OT_CONFIG.weekendOtRate;
+  const taxRatePct = cfg.taxRatePct !== undefined ? Number(cfg.taxRatePct) || 0 : DEFAULT_OT_CONFIG.taxRatePct;
+  const taxRate = taxRatePct / 100;
+
+  const weekdayHours = Math.max(0, Number(ot?.weekday) || 0);
+  const weekendHours = Math.max(0, Number(ot?.weekend) || 0);
+  const weekendOtHours = Math.max(0, Number(ot?.weekendOt) || 0);
+
+  const weekdayGross = weekdayHours * weekdayRate;
+  const weekdayTax = weekdayGross * taxRate;
+  const weekdayNet = weekdayGross - weekdayTax;
+
+  const weekendBaseGross = weekendHours * weekendRate;
+  const weekendBaseTax = weekendBaseGross * taxRate;
+  const weekendBaseNet = weekendBaseGross - weekendBaseTax;
+
+  const weekendExcessGross = weekendOtHours * weekendOtRate;
+  const weekendExcessTax = weekendExcessGross * taxRate;
+  const weekendExcessNet = weekendExcessGross - weekendExcessTax;
+
+  const weekendGross = weekendBaseGross + weekendExcessGross;
+  const weekendTax = weekendBaseTax + weekendExcessTax;
+  const weekendNet = weekendBaseNet + weekendExcessNet;
+
+  const gross = weekdayGross + weekendGross;
+  const tax = weekdayTax + weekendTax;
+  const net = gross - tax;
+
+  return {
+    weekdayRate,
+    weekendRate,
+    weekendOtRate,
+    taxRatePct,
+    taxRate,
+    weekdayHours,
+    weekendHours,
+    weekendOtHours,
+    totalHours: weekdayHours + weekendHours + weekendOtHours,
+    weekdayGross,
+    weekdayTax,
+    weekdayNet,
+    weekendBaseGross,
+    weekendBaseTax,
+    weekendBaseNet,
+    weekendExcessGross,
+    weekendExcessTax,
+    weekendExcessNet,
+    weekendGross,
+    weekendTax,
+    weekendNet,
+    weekdayEarned: weekdayGross,
+    weekendEarned: weekendGross,
+    gross,
+    tax,
+    net,
+  };
 }
 
-export function calcSummary(period = {}) {
-  const otCalc = calcOT(period.ot);
+export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG) {
+  const otCalc = calcOT(period.ot, otConfig);
   const salary = Number(period.salary) || 0;
   const expenses = Array.isArray(period.expenses) ? period.expenses : [];
   const totalIncome = salary + otCalc.net;
@@ -76,11 +177,11 @@ export function calcSummary(period = {}) {
   };
 }
 
-export function calcMonth(md = {}) {
-  const p5 = md['5th'] || { salary: 0, ot: { weekday: 0, weekend: 0 }, expenses: [] };
-  const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0 }, expenses: [] };
-  const s5 = calcSummary(p5);
-  const s20 = calcSummary(p20);
+export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG) {
+  const p5 = md['5th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, expenses: [] };
+  const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, expenses: [] };
+  const s5 = calcSummary(p5, otConfig);
+  const s20 = calcSummary(p20, otConfig);
   const income = s5.totalIncome + s20.totalIncome;
   const expenses = s5.totalExpenses + s20.totalExpenses;
   const budgeted = s5.totalBudgeted + s20.totalBudgeted;
@@ -93,7 +194,9 @@ export function calcMonth(md = {}) {
     s5,
     s20,
     otIncome: s5.otCalc.net + s20.otCalc.net,
-    otHours: (Number(p5.ot?.weekday) || 0) + (Number(p5.ot?.weekend) || 0) + (Number(p20.ot?.weekday) || 0) + (Number(p20.ot?.weekend) || 0),
+    otGross: s5.otCalc.gross + s20.otCalc.gross,
+    otTax: s5.otCalc.tax + s20.otCalc.tax,
+    otHours: s5.otCalc.totalHours + s20.otCalc.totalHours,
     savingsRate: income > 0 ? (savings / income) * 100 : 0,
   };
 }
@@ -126,7 +229,7 @@ export function makeDefaultPeriod(withTemplate = false) {
   ];
   return {
     salary: withTemplate ? 27000 : 0,
-    ot: { weekday: 0, weekend: 0 },
+    ot: { weekday: 0, weekend: 0, weekendOt: 0 },
     expenses: withTemplate ? tpl.map((e) => ({ ...e, done: false })) : [],
   };
 }
@@ -190,7 +293,8 @@ const CATEGORY_COLORS = {
 };
 
 export function calcCutoffInsights(periodData = {}, budgetData = {}, year, monthIdx, periodKey) {
-  const summary = calcSummary(periodData);
+  const otConfig = getOtConfig(budgetData);
+  const summary = calcSummary(periodData, otConfig);
   const expenses = Array.isArray(periodData.expenses) ? periodData.expenses : [];
 
   const totalsByCat = { Fixed: 0, Debt: 0, Investment: 0, Variable: 0 };
@@ -266,15 +370,16 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
 }
 
 export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
+  const otConfig = getOtConfig(budgetData);
   const curKey = makeKey(year, monthIdx);
   const curMd = budgetData[curKey] || makeDefaultMonthData(false);
-  const curStats = calcMonth(curMd);
+  const curStats = calcMonth(curMd, otConfig);
 
   const prevYear = monthIdx === 0 ? year - 1 : year;
   const prevMonthIdx = monthIdx === 0 ? 11 : monthIdx - 1;
   const prevKey = makeKey(prevYear, prevMonthIdx);
   const prevMd = budgetData[prevKey];
-  const prevStats = prevMd ? calcMonth(prevMd) : null;
+  const prevStats = prevMd ? calcMonth(prevMd, otConfig) : null;
   const hasPrevData = Boolean(prevStats && (prevStats.income > 0 || prevStats.expenses > 0));
   const prevMonthLabel = (MONTH_NAMES[prevMonthIdx] || 'Prev').slice(0, 3);
 
@@ -358,23 +463,23 @@ export function getExpenseBalanceMeta(item = {}) {
   const diff = budget - actual;
   const isDebtOrRevolving =
     category === 'Debt' ||
-    Boolean(item.linkedDebtId) ||
-    Boolean(item.carryOverFrom) ||
-    Boolean(item.carryOverTo);
+    Boolean(item.linkedDebtId);
   const isObligation = isDebtOrRevolving || category === 'Fixed';
+  const isDiscretionary = !isObligation;
+  const unspent = budget > 0 && actual < budget ? diff : 0;
   const remaining = isObligation && budget > 0 && actual < budget ? diff : 0;
   const isPartial = isObligation && budget > 0 && actual > 0 && actual < budget;
-  const canCarryOver =
-    (isDebtOrRevolving && budget > 0 && actual < budget) ||
-    (category === 'Fixed' && budget > 0 && actual > 0 && actual < budget);
+  const canCarryOver = budget > 0 && actual < budget;
 
   return {
     category,
     budget,
     actual,
     diff,
+    unspent,
     isDebtOrRevolving,
     isObligation,
+    isDiscretionary,
     remaining,
     isPartial,
     canCarryOver,

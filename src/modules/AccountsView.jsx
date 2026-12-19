@@ -81,7 +81,7 @@ export default function AccountsView({
   }, [accounts, filterType, search]);
 
   const accountsPagination = usePaginatedList(filtered, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${filterType}|${search}`,
   });
 

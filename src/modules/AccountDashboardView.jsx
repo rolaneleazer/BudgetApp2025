@@ -332,7 +332,7 @@ export default function AccountDashboardView({
 
   // Paginated Accounts Grid (helpful when users track 12+ accounts)
   const accountsPagination = usePaginatedList(enrichedAccounts, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${selectedAccFilter}-${periodRange}`,
   });
 
@@ -406,7 +406,7 @@ export default function AccountDashboardView({
   }, [scopedTransactions, flowFilter, sourceFilter, searchQuery]);
 
   const logsPagination = usePaginatedList(filteredLogs, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${selectedAccFilter}-${periodRange}-${customFrom}-${customTo}-${flowFilter}-${sourceFilter}-${searchQuery}`,
   });
 
@@ -438,7 +438,7 @@ export default function AccountDashboardView({
   }, [passbookAccount, allTransactions, passbookFlow, passbookSearch]);
 
   const passbookPagination = usePaginatedList(passbookEntries, {
-    defaultPageSize: 10,
+    defaultPageSize: 20,
     resetKey: `${passbookAccId}-${passbookFlow}-${passbookSearch}`,
   });
 

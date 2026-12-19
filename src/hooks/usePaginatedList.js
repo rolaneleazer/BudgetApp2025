@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+export const PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
 export function useIsMobile(breakpoint = 768) {
   const [isMobile, setIsMobile] = useState(() =>
@@ -25,10 +25,10 @@ export function useIsMobile(breakpoint = 768) {
 
 /**
  * Unified Desktop Pagination + Mobile Infinite Scroll hook.
- * - Desktop (>=768px): slices current page [start, end] by pageSize (10 | 25 | 50 | 100).
+ * - Desktop (>=768px): slices current page [start, end] by pageSize (10 | 20 | 50 | 100).
  * - Mobile (<768px): slices [0, loadedCount] and appends pageSize items on scroll / loadMore.
  */
-export function usePaginatedList(items = [], { defaultPageSize = 10, resetKey = '' } = {}) {
+export function usePaginatedList(items = [], { defaultPageSize = 20, resetKey = '' } = {}) {
   const isMobile = useIsMobile(768);
   const [pageSize, setPageSizeState] = useState(defaultPageSize);
   const [page, setPageState] = useState(1);
@@ -51,7 +51,7 @@ export function usePaginatedList(items = [], { defaultPageSize = 10, resetKey = 
   }, [page, totalPages]);
 
   const setPageSize = useCallback((nextSize) => {
-    const parsed = Number(nextSize) || 10;
+    const parsed = Number(nextSize) || 20;
     setPageSizeState(parsed);
     setPageState(1);
     setLoadedCount(parsed);
