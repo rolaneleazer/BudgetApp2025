@@ -21,6 +21,9 @@ import {
   SlidersHorizontal,
   RotateCcw,
   Wallet,
+  LayoutTemplate,
+  RefreshCw,
+  Download,
 } from 'lucide-react';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -50,7 +53,9 @@ import {
 import {
   DEFAULT_OT_CONFIG,
   MONTH_NAMES,
+  applyMasterTemplateToMonth,
   buildCutoffInfo,
+  buildMasterTemplateSnapshot,
   calcCutoffInsights,
   calcMonth,
   calcMonthlyHealth,
@@ -61,8 +66,10 @@ import {
   cutoffToOrdinal,
   describeCutoffDistance,
   formatPeso,
+  getCardBudgetPlan,
   getExpenseBalanceMeta,
   getExpenseOffsetMeta,
+  getMasterTemplate,
   getNextCutoff,
   getNextMonthSameCutoff,
   getOtConfig,
@@ -71,6 +78,7 @@ import {
   makeKey,
   matchDebtByName,
   parseKey,
+  resolveCardBillingAmount,
 } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
@@ -134,6 +142,7 @@ export default function BudgetView({
     amount: '',
     done: false,
     linkedDebtId: '',
+    billingMode: 'manual',
     syncToDebt: false,
     offsetAccountId: '',
     offsetAmount: '',
@@ -183,7 +192,32 @@ export default function BudgetView({
     taxRatePct: String(DEFAULT_OT_CONFIG.taxRatePct),
   });
 
+  // Master Monthly Budget Template Modal State
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateModalTab, setTemplateModalTab] = useState('edit');
+  const [templateEditPeriod, setTemplateEditPeriod] = useState('5th');
+  const [templateDraft, setTemplateDraft] = useState({
+    '5th': { salary: '', items: [] },
+    '20th': { salary: '', items: [] },
+  });
+  const [templateCardPlans, setTemplateCardPlans] = useState({});
+  const [newTplItem, setNewTplItem] = useState({
+    name: '',
+    budget: '',
+    defaultActualMode: 'same',
+  });
+  const [applyOptions, setApplyOptions] = useState({
+    mode: 'merge',
+    refreshLinkedCards: true,
+    preserveRollovers: true,
+  });
+
   const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
+  const instPlans = useMemo(
+    () => (Array.isArray(budgetData?.installmentPlans) ? budgetData.installmentPlans : []),
+    [budgetData?.installmentPlans]
+  );
+  const masterTemplate = useMemo(() => getMasterTemplate(budgetData), [budgetData]);
 
   const monthKey = makeKey(year, monthIdx);
   const monthData = budgetData[monthKey] || makeDefaultMonthData(false);
@@ -558,6 +592,224 @@ export default function BudgetView({
     return { nextOffsetObj, txMutation, syncToastNote };
   };
 
+  const openMasterTemplateModal = (initialTab = 'edit') => {
+    const tpl = getMasterTemplate(budgetData);
+    setTemplateDraft({
+      '5th': {
+        salary: tpl['5th'].salary > 0 ? String(tpl['5th'].salary) : '',
+        items: tpl['5th'].items.map((it) => ({ ...it, budget: String(it.budget ?? 0) })),
+      },
+      '20th': {
+        salary: tpl['20th'].salary > 0 ? String(tpl['20th'].salary) : '',
+        items: tpl['20th'].items.map((it) => ({ ...it, budget: String(it.budget ?? 0) })),
+      },
+    });
+    const planMap = {};
+    (debts || []).forEach((card) => {
+      const p = getCardBudgetPlan(card);
+      planMap[card.id] = {
+        included: p.included,
+        periodKey: p.periodKey,
+        billingMode: p.billingMode,
+        manualAmount: p.manualAmount > 0 ? String(p.manualAmount) : '',
+      };
+    });
+    setTemplateCardPlans(planMap);
+    setNewTplItem({ name: '', budget: '', defaultActualMode: 'same' });
+    setTemplateEditPeriod(activeTab === '20th' ? '20th' : '5th');
+    const existingCount =
+      (monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0);
+    setApplyOptions({
+      mode: existingCount > 0 ? 'merge' : 'replace',
+      refreshLinkedCards: true,
+      preserveRollovers: true,
+    });
+    setTemplateModalTab(initialTab);
+    setTemplateModalOpen(true);
+  };
+
+  const handleCaptureCurrentMonthToTemplate = () => {
+    const nextCardPlans = { ...templateCardPlans };
+    const extractPeriod = (pKey) => {
+      const pd = monthData[pKey] || makeDefaultPeriod(false);
+      const fixedRows = [];
+      (pd.expenses || []).forEach((exp, idx) => {
+        const matchedDebt = exp.linkedDebtId
+          ? debtsById[exp.linkedDebtId]
+          : matchDebtByName(exp.name, debts);
+        if (matchedDebt) {
+          const curPlan = nextCardPlans[matchedDebt.id] || getCardBudgetPlan(matchedDebt);
+          nextCardPlans[matchedDebt.id] = {
+            included: true,
+            periodKey: pKey,
+            billingMode: exp.billingMode || curPlan.billingMode || 'statement',
+            manualAmount:
+              (exp.billingMode || curPlan.billingMode) === 'manual'
+                ? String(Math.max(0, Number(exp.budget) || 0))
+                : curPlan.manualAmount
+                  ? String(curPlan.manualAmount)
+                  : '',
+          };
+          return;
+        }
+        const budgetNum = Math.max(0, Number(exp.budget) || 0);
+        const actualNum = Math.max(0, Number(exp.amount) || 0);
+        fixedRows.push({
+          id: `tpl-${pKey}-${Date.now()}-${idx}`,
+          name: String(exp.name || '').trim(),
+          budget: String(budgetNum),
+          defaultActualMode: actualNum === 0 && budgetNum > 0 ? 'zero' : 'same',
+        });
+      });
+      return {
+        salary: Number(pd.salary) > 0 ? String(Number(pd.salary)) : '',
+        items: fixedRows.filter((r) => r.name),
+      };
+    };
+
+    setTemplateDraft({
+      '5th': extractPeriod('5th'),
+      '20th': extractPeriod('20th'),
+    });
+    setTemplateCardPlans(nextCardPlans);
+    toast.success(`Captured ${MONTH_NAMES[monthIdx]} ${year} bills & credit cards into template draft`);
+  };
+
+  const buildDraftMasterTemplateObj = () => {
+    const normalizePeriod = (pKey) => ({
+      salary: Math.max(0, Number(templateDraft[pKey]?.salary) || 0),
+      items: (templateDraft[pKey]?.items || [])
+        .filter((it) => String(it.name || '').trim())
+        .map((it) => ({
+          id: it.id || `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: String(it.name).trim(),
+          budget: Math.max(0, Number(it.budget) || 0),
+          defaultActualMode: it.defaultActualMode === 'zero' ? 'zero' : 'same',
+        })),
+    });
+
+    return {
+      '5th': normalizePeriod('5th'),
+      '20th': normalizePeriod('20th'),
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
+  const buildDraftDebtsWithPlans = () =>
+    (debts || []).map((card) => {
+      const p = templateCardPlans[card.id];
+      if (!p) return card;
+      return {
+        ...card,
+        budgetPlan: {
+          included: Boolean(p.included),
+          periodKey: p.periodKey === '5th' ? '5th' : '20th',
+          billingMode: p.billingMode || 'statement',
+          manualAmount: Math.max(0, Number(p.manualAmount) || 0),
+        },
+      };
+    });
+
+  const handleAddTemplateFixedItem = () => {
+    const name = newTplItem.name.trim();
+    if (!name) {
+      toast.error('Enter a fixed bill name to add.');
+      return;
+    }
+    const item = {
+      id: `tpl-${templateEditPeriod}-${Date.now()}`,
+      name,
+      budget: String(Math.max(0, Number(newTplItem.budget) || 0)),
+      defaultActualMode: newTplItem.defaultActualMode === 'zero' ? 'zero' : 'same',
+    };
+    setTemplateDraft((prev) => ({
+      ...prev,
+      [templateEditPeriod]: {
+        ...prev[templateEditPeriod],
+        items: [...(prev[templateEditPeriod]?.items || []), item],
+      },
+    }));
+    setNewTplItem({ name: '', budget: '', defaultActualMode: 'same' });
+  };
+
+  const handleSaveMasterTemplate = (switchToApply = false) => {
+    if (readOnly || !canWrite) return;
+    const savedTemplate = buildDraftMasterTemplateObj();
+    const updatedDebts = buildDraftDebtsWithPlans();
+
+    setBudgetData((prev) => ({
+      ...prev,
+      masterTemplate: savedTemplate,
+    }));
+    if (setDebts && updatedDebts.length > 0) {
+      setDebts(updatedDebts);
+    }
+
+    if (switchToApply) {
+      setTemplateModalTab('apply');
+      toast.success('Master template saved — review and apply below');
+    } else {
+      setTemplateModalOpen(false);
+      toast.success('Master Monthly Budget template saved');
+    }
+  };
+
+  const handleApplyMasterTemplate = () => {
+    if (readOnly || !canWrite) return;
+    const savedTemplate = buildDraftMasterTemplateObj();
+    const updatedDebts = buildDraftDebtsWithPlans();
+    const snapshot = buildMasterTemplateSnapshot(savedTemplate, updatedDebts, instPlans);
+
+    if (snapshot.totalItems === 0 && snapshot['5th'].salary === 0 && snapshot['20th'].salary === 0) {
+      toast.error('Your Master Template is empty. Add fixed bills or include credit cards first.');
+      setTemplateModalTab('edit');
+      return;
+    }
+
+    const { nextMonthData, stats } = applyMasterTemplateToMonth(monthData, snapshot, applyOptions);
+
+    setBudgetData((prev) => ({
+      ...prev,
+      masterTemplate: savedTemplate,
+      [monthKey]: nextMonthData,
+    }));
+    if (setDebts && updatedDebts.length > 0) {
+      setDebts(updatedDebts);
+    }
+
+    const parts = [];
+    if (stats.addedFixed > 0) parts.push(`${stats.addedFixed} fixed`);
+    if (stats.addedCards > 0) parts.push(`${stats.addedCards} live ${stats.addedCards === 1 ? 'card' : 'cards'}`);
+    if (stats.updatedCards > 0) parts.push(`${stats.updatedCards} ${stats.updatedCards === 1 ? 'card' : 'cards'} refreshed`);
+    if (stats.preservedRollovers > 0) parts.push(`${stats.preservedRollovers} rolled kept`);
+
+    toast.success(
+      `Applied Master Template to ${MONTH_NAMES[monthIdx]} ${year}${parts.length ? ` (${parts.join(' · ')})` : ''}`
+    );
+    setTemplateModalOpen(false);
+  };
+
+  const handleSyncSingleCardBill = (idx, linkedCard, billingMode) => {
+    if (readOnly || !canUpdate || !linkedCard) return;
+    const billing = resolveCardBillingAmount(linkedCard, instPlans, billingMode);
+    const liveAmt = billing.resolvedAmount;
+    updatePeriod((pd) => {
+      const list = [...(pd.expenses || [])];
+      const cur = list[idx];
+      if (!cur) return pd;
+      const prevBudget = Math.max(0, Number(cur.budget) || 0);
+      const prevActual = Math.max(0, Number(cur.amount) || 0);
+      const shouldMatchActual = prevActual === prevBudget || prevActual === 0;
+      list[idx] = {
+        ...cur,
+        budget: liveAmt,
+        amount: shouldMatchActual ? liveAmt : prevActual,
+      };
+      return { ...pd, expenses: list };
+    });
+    toast.success(`Synced ${linkedCard.name} to latest ${billing.modeLabel} (${formatPeso(liveAmt, fakeMode)})`);
+  };
+
   const openAddExpense = () => {
     setEditingIdx(null);
     setExpenseForm({
@@ -566,6 +818,7 @@ export default function BudgetView({
       amount: '',
       done: false,
       linkedDebtId: '',
+      billingMode: 'manual',
       syncToDebt: false,
       offsetAccountId: '',
       offsetAmount: '',
@@ -577,6 +830,9 @@ export default function BudgetView({
 
   const openEditExpense = (exp, idx) => {
     const om = getExpenseOffsetMeta(exp);
+    const linkedCard = exp.linkedDebtId ? debtsById[exp.linkedDebtId] : null;
+    const defaultBillingMode =
+      exp.billingMode || (linkedCard ? getCardBudgetPlan(linkedCard).billingMode : 'manual');
     setEditingIdx(idx);
     setExpenseForm({
       name: exp.name || '',
@@ -584,6 +840,7 @@ export default function BudgetView({
       amount: String(exp.amount ?? 0),
       done: Boolean(exp.done),
       linkedDebtId: exp.linkedDebtId || '',
+      billingMode: defaultBillingMode,
       syncToDebt: false,
       offsetAccountId: om.accountId || '',
       offsetAmount: om.hasOffset ? String(om.offsetAmount) : '',
@@ -753,10 +1010,14 @@ export default function BudgetView({
       amount,
       done: Boolean(expenseForm.done),
       linkedDebtId: linkedDebtId || undefined,
+      billingMode: linkedDebtId ? expenseForm.billingMode || 'manual' : undefined,
       syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
       offset: nextOffsetObj,
     };
 
+    if (!linkedDebtId) {
+      delete entry.billingMode;
+    }
     if (!nextOffsetObj) {
       delete entry.offset;
     }
@@ -1289,6 +1550,24 @@ export default function BudgetView({
       : 0;
   const carrySyncDelta = carrySrcActual - carryPrevSynced;
 
+  const editLinkedCardBilling = useMemo(() => {
+    if (!editLinkedCard) return null;
+    return resolveCardBillingAmount(editLinkedCard, instPlans, expenseForm.billingMode);
+  }, [editLinkedCard, instPlans, expenseForm.billingMode]);
+
+  const templateDraftSnapshot = useMemo(() => {
+    if (!templateModalOpen) return null;
+    const draftTpl = buildDraftMasterTemplateObj();
+    const draftDebts = buildDraftDebtsWithPlans();
+    return buildMasterTemplateSnapshot(draftTpl, draftDebts, instPlans);
+  }, [templateModalOpen, templateDraft, templateCardPlans, debts, instPlans]);
+
+  const targetMonthExistingCount =
+    (monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0);
+  const targetMonthRolloverCount =
+    (monthData['5th']?.expenses || []).filter((e) => Boolean(e.carryOverFrom)).length +
+    (monthData['20th']?.expenses || []).filter((e) => Boolean(e.carryOverFrom)).length;
+
   const billingCyclesAhead = cutoffsAhead >= 3 ? Math.round(cutoffsAhead / 2) : 0;
   const baseMonthlyRateForHint =
     carryLinkedCard && Number(carryLinkedCard.apr) > 0 ? Number(carryLinkedCard.apr) : 3;
@@ -1343,10 +1622,21 @@ export default function BudgetView({
           </div>
 
           {canWrite && !readOnly && (
-            <Button variant="outline" size="sm" onClick={handleCopyPreviousMonth} title="Copy previous month expenses">
-              <Copy className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Copy Prev Month</span>
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openMasterTemplateModal('edit')}
+                title="Edit your Master Monthly Budget template or apply it to this month"
+              >
+                <LayoutTemplate className="h-3.5 w-3.5" />
+                <span>Template</span>
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleCopyPreviousMonth} title="Copy previous month expenses">
+                <Copy className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Copy Prev Month</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -2151,10 +2441,26 @@ export default function BudgetView({
                           Show all bills
                         </Button>
                       ) : !onlyUnpaid && canWrite && !readOnly ? (
-                        <Button size="sm" onClick={openAddExpense}>
-                          <Plus className="h-4 w-4" />
-                          Add Expense
-                        </Button>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              openMasterTemplateModal(
+                                masterTemplate.hasSavedTemplate ||
+                                  debts.some((d) => getCardBudgetPlan(d).included)
+                                  ? 'apply'
+                                  : 'edit'
+                              )
+                            }
+                          >
+                            <LayoutTemplate className="h-4 w-4" />
+                            Apply Master Template
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={openAddExpense}>
+                            <Plus className="h-4 w-4" />
+                            Add Expense
+                          </Button>
+                        </div>
                       ) : null
                     }
                   />
@@ -2180,6 +2486,16 @@ export default function BudgetView({
                             const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
                             const rolledInfo = item.carryOverTo;
                             const carriedFromInfo = item.carryOverFrom;
+                            const liveCardBilling =
+                              linkedCard && item.billingMode && item.billingMode !== 'manual'
+                                ? resolveCardBillingAmount(linkedCard, instPlans, item.billingMode)
+                                : null;
+                            const hasStaleCardBill = Boolean(
+                              liveCardBilling &&
+                                !item.done &&
+                                !carriedFromInfo &&
+                                liveCardBilling.resolvedAmount !== meta.budget
+                            );
 
                             return (
                               <TableRow
@@ -2209,9 +2525,25 @@ export default function BudgetView({
                                         <span aria-hidden="true">·</span>
                                         <CreditCard className="h-3 w-3" />
                                         {linkedCard.name}
+                                        {liveCardBilling ? ` · ${liveCardBilling.modeShortLabel}` : ''}
                                       </span>
                                     )}
                                   </div>
+                                  {hasStaleCardBill && canUpdate && !readOnly && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleSyncSingleCardBill(idx, linkedCard, item.billingMode)
+                                      }
+                                      className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 hover:text-amber-700 dark:text-amber-400 dark:hover:text-amber-300 hover:underline cursor-pointer leading-snug"
+                                    >
+                                      <RefreshCw className="h-3 w-3 shrink-0" />
+                                      <span>
+                                        Sync latest {liveCardBilling.modeShortLabel}:{' '}
+                                        {formatPeso(liveCardBilling.resolvedAmount, fakeMode)}
+                                      </span>
+                                    </button>
+                                  )}
                                   {offsetMeta.hasOffset && (
                                     <button
                                       type="button"
@@ -2372,6 +2704,16 @@ export default function BudgetView({
                         const rolledInfo = item.carryOverTo;
                         const carriedFromInfo = item.carryOverFrom;
                         const canOffsetRow = accounts.length > 0 && meta.actual > 0;
+                        const liveCardBilling =
+                          linkedCard && item.billingMode && item.billingMode !== 'manual'
+                            ? resolveCardBillingAmount(linkedCard, instPlans, item.billingMode)
+                            : null;
+                        const hasStaleCardBill = Boolean(
+                          liveCardBilling &&
+                            !item.done &&
+                            !carriedFromInfo &&
+                            liveCardBilling.resolvedAmount !== meta.budget
+                        );
 
                         return (
                           <div key={`${item.name}-${idx}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
@@ -2461,6 +2803,23 @@ export default function BudgetView({
                                 )}
                               </div>
                             </div>
+
+                            {hasStaleCardBill && canUpdate && !readOnly && !isConfirming && (
+                              <div className="pl-11">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="w-full min-h-[36px] text-xs border-amber-500/40 bg-amber-500/5 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+                                  onClick={() =>
+                                    handleSyncSingleCardBill(idx, linkedCard, item.billingMode)
+                                  }
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  Sync latest {liveCardBilling.modeShortLabel}:{' '}
+                                  {formatPeso(liveCardBilling.resolvedAmount, fakeMode)}
+                                </Button>
+                              </div>
+                            )}
 
                             {canUpdate && !readOnly && !isConfirming && (meta.canCarryOver || canOffsetRow) && (
                               <div className="pl-11 flex flex-wrap items-center gap-2">
@@ -2919,9 +3278,17 @@ export default function BudgetView({
                 <NativeSelect
                   id="exp-debt-link"
                   value={expenseForm.linkedDebtId}
-                  onChange={(e) =>
-                    setExpenseForm((f) => ({ ...f, linkedDebtId: e.target.value, syncToDebt: false }))
-                  }
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const card = nextId ? debtsById[nextId] : null;
+                    const cardPlan = card ? getCardBudgetPlan(card) : null;
+                    setExpenseForm((f) => ({
+                      ...f,
+                      linkedDebtId: nextId,
+                      billingMode: cardPlan ? cardPlan.billingMode : 'manual',
+                      syncToDebt: false,
+                    }));
+                  }}
                 >
                   <option value="">Not linked to a card</option>
                   {debts.map((d) => (
@@ -2930,6 +3297,56 @@ export default function BudgetView({
                     </option>
                   ))}
                 </NativeSelect>
+
+                {editLinkedCard && editLinkedCardBilling && (
+                  <div className="space-y-2 pt-1">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      Pull Billing From {editLinkedCard.name} (or enter manually above)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {[
+                        { key: 'statement', label: 'Statement', amt: editLinkedCardBilling.statement },
+                        { key: 'minimum', label: 'Minimum', amt: editLinkedCardBilling.minimum },
+                        { key: 'installments', label: 'Installments', amt: editLinkedCardBilling.installments },
+                        { key: 'manual', label: 'Manual', amt: null },
+                      ].map((opt) => {
+                        const active = expenseForm.billingMode === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setExpenseForm((f) => {
+                                if (opt.key === 'manual') {
+                                  return { ...f, billingMode: 'manual' };
+                                }
+                                const nextStr = String(opt.amt);
+                                const prevMatches = f.amount === '' || f.amount === f.budget;
+                                return {
+                                  ...f,
+                                  billingMode: opt.key,
+                                  budget: nextStr,
+                                  amount: prevMatches ? nextStr : f.amount,
+                                };
+                              });
+                            }}
+                            className={cn(
+                              'rounded-md border px-2 py-1.5 text-left transition-colors cursor-pointer',
+                              active
+                                ? 'border-primary bg-primary/10 text-foreground'
+                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            )}
+                          >
+                            <div className="text-[11px] font-semibold truncate">{opt.label}</div>
+                            <div className="font-mono text-[10px] tabular-nums truncate">
+                              {opt.amt !== null ? formatPeso(opt.amt, fakeMode) : 'Custom ₱'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {editLinkedCard && editActualNum > 0 && (
                   <label className="flex items-center justify-between gap-3 pt-1 text-xs cursor-pointer select-none">
@@ -4402,6 +4819,677 @@ export default function BudgetView({
               </div>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── MASTER MONTHLY BUDGET TEMPLATE MODAL (EDIT & APPLY) ─────────── */}
+      <Dialog open={templateModalOpen} onOpenChange={setTemplateModalOpen}>
+        <DialogContent className="p-0 pb-0 pt-2.5 sm:p-0 sm:max-w-[680px] max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden">
+          <DialogHeader className="px-4 sm:px-6 pt-1 pb-3.5 sm:pt-5 sm:pb-4 mb-0 border-b border-border shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pr-6">
+              <div className="min-w-0">
+                <DialogTitle className="flex items-center gap-2">
+                  <LayoutTemplate className="h-4 w-4 text-primary shrink-0" />
+                  <span className="truncate">Master Monthly Budget Template</span>
+                </DialogTitle>
+                <DialogDescription className="mt-0.5">
+                  Maintain your fixed 5th &amp; 20th budget and pull live credit card bills into any month.
+                </DialogDescription>
+              </div>
+            </div>
+
+            {/* Modal Mode Switcher: Edit Template vs Apply to Month */}
+            <div className="mt-3 grid grid-cols-2 rounded-lg border border-border bg-secondary/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setTemplateModalTab('edit')}
+                className={cn(
+                  'h-9 md:h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                  templateModalTab === 'edit'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                Edit Template
+              </button>
+              <button
+                type="button"
+                onClick={() => setTemplateModalTab('apply')}
+                className={cn(
+                  'h-9 md:h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer',
+                  templateModalTab === 'apply'
+                    ? 'bg-background text-foreground shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                Apply to {MONTH_NAMES[monthIdx].slice(0, 3)} {year}
+              </button>
+            </div>
+          </DialogHeader>
+
+          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
+            {templateModalTab === 'edit' ? (
+              <>
+                {/* Cutoff Switcher + Capture from Current Month */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5">
+                    {['5th', '20th'].map((pKey) => (
+                      <button
+                        key={pKey}
+                        type="button"
+                        onClick={() => setTemplateEditPeriod(pKey)}
+                        className={cn(
+                          'px-3.5 h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                          templateEditPeriod === pKey
+                            ? 'bg-background text-foreground shadow-xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {pKey} Payday
+                      </button>
+                    ))}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCaptureCurrentMonthToTemplate}
+                    className="w-full sm:w-auto whitespace-nowrap"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Capture from {MONTH_NAMES[monthIdx].slice(0, 3)} {year}
+                  </Button>
+                </div>
+
+                {/* Base Salary for Active Template Cutoff */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="tpl-base-salary">
+                    Base Salary ({templateEditPeriod} Payday)
+                  </Label>
+                  <div className="relative">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                    >
+                      ₱
+                    </span>
+                    <Input
+                      id="tpl-base-salary"
+                      type="number"
+                      inputMode="decimal"
+                      step="any"
+                      min="0"
+                      value={templateDraft[templateEditPeriod]?.salary ?? ''}
+                      onChange={(e) =>
+                        setTemplateDraft((prev) => ({
+                          ...prev,
+                          [templateEditPeriod]: {
+                            ...prev[templateEditPeriod],
+                            salary: e.target.value,
+                          },
+                        }))
+                      }
+                      placeholder="0"
+                      className="pl-7 font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {/* Fixed & Recurring Bills List */}
+                <div className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-foreground">
+                      Fixed &amp; Recurring Bills ({templateEditPeriod} Payday)
+                    </h4>
+                    <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                      {(templateDraft[templateEditPeriod]?.items || []).length} items
+                    </span>
+                  </div>
+
+                  {(templateDraft[templateEditPeriod]?.items || []).length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border bg-secondary/15 px-4 py-5 text-center space-y-1">
+                      <div className="text-xs font-medium text-foreground">
+                        No fixed bills in {templateEditPeriod} Payday yet
+                      </div>
+                      <div className="text-[11px] text-muted-foreground">
+                        Add recurring bills below or click Capture from {MONTH_NAMES[monthIdx].slice(0, 3)} {year} above.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-border divide-y divide-border/70">
+                      {(templateDraft[templateEditPeriod]?.items || []).map((it, i) => (
+                        <div
+                          key={it.id || i}
+                          className="p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center gap-2"
+                        >
+                          <Input
+                            value={it.name}
+                            onChange={(e) =>
+                              setTemplateDraft((prev) => ({
+                                ...prev,
+                                [templateEditPeriod]: {
+                                  ...prev[templateEditPeriod],
+                                  items: prev[templateEditPeriod].items.map((row, rIdx) =>
+                                    rIdx === i ? { ...row, name: e.target.value } : row
+                                  ),
+                                },
+                              }))
+                            }
+                            placeholder="Bill name"
+                            className="flex-1 min-w-0 h-9 md:h-8 text-xs"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative w-32 sm:w-28 shrink-0">
+                              <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                              >
+                                ₱
+                              </span>
+                              <Input
+                                type="number"
+                                inputMode="decimal"
+                                step="any"
+                                min="0"
+                                value={it.budget}
+                                onChange={(e) =>
+                                  setTemplateDraft((prev) => ({
+                                    ...prev,
+                                    [templateEditPeriod]: {
+                                      ...prev[templateEditPeriod],
+                                      items: prev[templateEditPeriod].items.map((row, rIdx) =>
+                                        rIdx === i ? { ...row, budget: e.target.value } : row
+                                      ),
+                                    },
+                                  }))
+                                }
+                                className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTemplateDraft((prev) => ({
+                                  ...prev,
+                                  [templateEditPeriod]: {
+                                    ...prev[templateEditPeriod],
+                                    items: prev[templateEditPeriod].items.map((row, rIdx) =>
+                                      rIdx === i
+                                        ? {
+                                            ...row,
+                                            defaultActualMode:
+                                              row.defaultActualMode === 'zero' ? 'same' : 'zero',
+                                          }
+                                        : row
+                                    ),
+                                  },
+                                }))
+                              }
+                              title="Toggle whether Actual starts equal to Budget or ₱0 until spent"
+                              className={cn(
+                                'h-9 md:h-8 px-2 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0',
+                                it.defaultActualMode === 'zero'
+                                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                  : 'border-border bg-secondary/35 text-muted-foreground hover:text-foreground'
+                              )}
+                            >
+                              {it.defaultActualMode === 'zero' ? 'Actual ₱0' : 'Auto-fill'}
+                            </button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="iconSm"
+                              className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                              onClick={() =>
+                                setTemplateDraft((prev) => ({
+                                  ...prev,
+                                  [templateEditPeriod]: {
+                                    ...prev[templateEditPeriod],
+                                    items: prev[templateEditPeriod].items.filter((_, rIdx) => rIdx !== i),
+                                  },
+                                }))
+                              }
+                              aria-label={`Remove ${it.name}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Add New Fixed Bill Row */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                    <Input
+                      value={newTplItem.name}
+                      onChange={(e) => setNewTplItem((f) => ({ ...f, name: e.target.value }))}
+                      placeholder="Add fixed bill (e.g. Rent, Parents, Derma)"
+                      className="flex-1 h-9 md:h-8 text-xs"
+                    />
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:w-28">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                        >
+                          ₱
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          min="0"
+                          value={newTplItem.budget}
+                          onChange={(e) => setNewTplItem((f) => ({ ...f, budget: e.target.value }))}
+                          placeholder="0"
+                          className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleAddTemplateFixedItem}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Linked Credit Cards Section */}
+                {debts.length > 0 && (
+                  <div className="border-t border-border pt-4 space-y-2.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h4 className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <CreditCard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                        Live Credit Cards (Always Pulls Latest Billing)
+                      </h4>
+                      <span className="text-[11px] text-muted-foreground">
+                        Synced with Debts &amp; Credit Cards
+                      </span>
+                    </div>
+
+                    <div className="rounded-lg border border-border divide-y divide-border/70">
+                      {debts.map((card) => {
+                        const plan = templateCardPlans[card.id] || getCardBudgetPlan(card);
+                        const liveBilling = resolveCardBillingAmount(
+                          card,
+                          instPlans,
+                          plan.billingMode,
+                          plan.manualAmount
+                        );
+                        const updatePlan = (patch) =>
+                          setTemplateCardPlans((prev) => ({
+                            ...prev,
+                            [card.id]: {
+                              ...(prev[card.id] || getCardBudgetPlan(card)),
+                              ...patch,
+                            },
+                          }));
+
+                        return (
+                          <div key={card.id} className="p-3 space-y-2.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-foreground truncate">
+                                  {card.name}
+                                </div>
+                                <div className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                                  Bal {formatPeso(liveBilling.statement, fakeMode)} · Min{' '}
+                                  {formatPeso(liveBilling.minimum, fakeMode)}
+                                  {liveBilling.installments > 0
+                                    ? ` · Inst ${formatPeso(liveBilling.installments, fakeMode)}`
+                                    : ''}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-3 shrink-0">
+                                {plan.included && (
+                                  <span className="font-mono text-xs font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                                    {formatPeso(liveBilling.resolvedAmount, fakeMode)}
+                                  </span>
+                                )}
+                                <Switch
+                                  checked={Boolean(plan.included)}
+                                  onCheckedChange={(checked) => updatePlan({ included: checked })}
+                                  aria-label={`Include ${card.name} in Master Template`}
+                                />
+                              </div>
+                            </div>
+
+                            {plan.included && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
+                                <NativeSelect
+                                  value={plan.periodKey}
+                                  onChange={(e) =>
+                                    updatePlan({ periodKey: e.target.value === '5th' ? '5th' : '20th' })
+                                  }
+                                  className="h-9 md:h-8 text-xs"
+                                  aria-label={`${card.name} cutoff`}
+                                >
+                                  <option value="5th">5th Payday</option>
+                                  <option value="20th">20th Payday</option>
+                                </NativeSelect>
+                                <NativeSelect
+                                  value={plan.billingMode}
+                                  onChange={(e) => updatePlan({ billingMode: e.target.value })}
+                                  className={cn(
+                                    'h-9 md:h-8 text-xs',
+                                    plan.billingMode !== 'manual' && 'sm:col-span-2'
+                                  )}
+                                  aria-label={`${card.name} billing source`}
+                                >
+                                  <option value="statement">
+                                    Statement ({formatPeso(liveBilling.statement, fakeMode)})
+                                  </option>
+                                  <option value="minimum">
+                                    Minimum ({formatPeso(liveBilling.minimum, fakeMode)})
+                                  </option>
+                                  <option value="installments">
+                                    Installments ({formatPeso(liveBilling.installments, fakeMode)})
+                                  </option>
+                                  <option value="manual">Manual Amount</option>
+                                </NativeSelect>
+                                {plan.billingMode === 'manual' && (
+                                  <div className="relative">
+                                    <span
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                                    >
+                                      ₱
+                                    </span>
+                                    <Input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="any"
+                                      min="0"
+                                      value={plan.manualAmount ?? ''}
+                                      onChange={(e) => updatePlan({ manualAmount: e.target.value })}
+                                      placeholder="Amount"
+                                      className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              /* ─── APPLY TO MONTH TAB ─────────────────────────────────── */
+              templateDraftSnapshot && (
+                <div className="space-y-5">
+                  {/* Live Snapshot Preview for Both 5th & 20th */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {['5th', '20th'].map((pKey) => {
+                      const c = templateDraftSnapshot[pKey];
+                      return (
+                        <div
+                          key={pKey}
+                          className="rounded-lg border border-border bg-secondary/20 p-3.5 space-y-2 text-xs"
+                        >
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="font-semibold text-foreground">{pKey} Payday</span>
+                            <span className="font-mono font-semibold tabular-nums text-foreground">
+                              {formatPeso(c.totalBudgeted, fakeMode)}
+                            </span>
+                          </div>
+                          <div className="space-y-1 text-[11px] text-muted-foreground">
+                            <div className="flex justify-between">
+                              <span>Base Salary</span>
+                              <span className="font-mono tabular-nums text-foreground">
+                                {formatPeso(c.salary, fakeMode)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Fixed Bills ({c.fixedItems.length})</span>
+                              <span className="font-mono tabular-nums text-foreground">
+                                {formatPeso(c.fixedTotal, fakeMode)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Live Credit Cards ({c.liveCards.length})</span>
+                              <span className="font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                                {formatPeso(c.cardsTotal, fakeMode)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Live Credit Card Billing Breakdown Being Pulled */}
+                  {templateDraftSnapshot.totalCardCount > 0 && (
+                    <div className="rounded-lg border border-border bg-secondary/15 p-3.5 space-y-2">
+                      <div className="flex items-baseline justify-between gap-2 text-xs">
+                        <span className="font-semibold text-foreground flex items-center gap-1.5">
+                          <CreditCard className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                          Latest Credit Card Bills Included
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                          {formatPeso(templateDraftSnapshot.totalCardAmount, fakeMode)}
+                        </span>
+                      </div>
+                      <div className="divide-y divide-border/60 text-xs">
+                        {[
+                          ...templateDraftSnapshot['5th'].liveCards.map((lc) => ({ ...lc, pKey: '5th' })),
+                          ...templateDraftSnapshot['20th'].liveCards.map((lc) => ({ ...lc, pKey: '20th' })),
+                        ].map((lc) => (
+                          <div key={lc.cardId} className="py-1.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0 truncate">
+                              <span className="font-medium text-foreground">{lc.name}</span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {' '}· {lc.pKey} · {lc.billing.modeShortLabel}
+                              </span>
+                            </div>
+                            <span className="font-mono font-semibold tabular-nums text-foreground shrink-0">
+                              {formatPeso(lc.budget, fakeMode)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Conflict Choice: Merge vs Replace */}
+                  {targetMonthExistingCount > 0 ? (
+                    <div className="space-y-3">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-foreground">
+                          {MONTH_NAMES[monthIdx]} {year} already has {targetMonthExistingCount}{' '}
+                          {targetMonthExistingCount === 1 ? 'item' : 'items'}
+                          {targetMonthRolloverCount > 0
+                            ? ` (${targetMonthRolloverCount} carried over)`
+                            : ''}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          Choose how to insert your Master Template:
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setApplyOptions((o) => ({ ...o, mode: 'merge' }))}
+                          className={cn(
+                            'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                            applyOptions.mode === 'merge'
+                              ? 'border-primary bg-primary/10'
+                              : 'border-border bg-background hover:bg-secondary/30'
+                          )}
+                        >
+                          <div className="text-xs font-semibold text-foreground">
+                            Merge (Recommended)
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            Keeps existing &amp; rolled bills, appends missing template items.
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setApplyOptions((o) => ({ ...o, mode: 'replace' }))}
+                          className={cn(
+                            'rounded-lg border p-3 text-left transition-colors cursor-pointer',
+                            applyOptions.mode === 'replace'
+                              ? 'border-primary bg-primary/10'
+                              : 'border-border bg-background hover:bg-secondary/30'
+                          )}
+                        >
+                          <div className="text-xs font-semibold text-foreground">
+                            Replace Month
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            Rebuilds both 5th &amp; 20th cutoffs fresh from this template.
+                          </div>
+                        </button>
+                      </div>
+
+                      {applyOptions.mode === 'merge' ? (
+                        <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/25 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground">
+                              Refresh existing unpaid Credit Card bills to latest
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              Updates matching unpaid card rows with current statement/minimum/installment amounts.
+                            </div>
+                          </div>
+                          <Switch
+                            checked={applyOptions.refreshLinkedCards}
+                            onCheckedChange={(checked) =>
+                              setApplyOptions((o) => ({ ...o, refreshLinkedCards: checked }))
+                            }
+                          />
+                        </label>
+                      ) : (
+                        targetMonthRolloverCount > 0 && (
+                          <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/25 px-3.5 py-2.5 text-xs cursor-pointer select-none">
+                            <div className="min-w-0">
+                              <div className="font-medium text-foreground">
+                                Keep {targetMonthRolloverCount} incoming carried-over{' '}
+                                {targetMonthRolloverCount === 1 ? 'bill' : 'bills'}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                Protects unpaid balances rolled forward from prior cutoffs.
+                              </div>
+                            </div>
+                            <Switch
+                              checked={applyOptions.preserveRollovers}
+                              onCheckedChange={(checked) =>
+                                setApplyOptions((o) => ({ ...o, preserveRollovers: checked }))
+                              }
+                            />
+                          </label>
+                        )
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-3 text-xs text-foreground">
+                      <span className="font-semibold">
+                        {MONTH_NAMES[monthIdx]} {year}
+                      </span>{' '}
+                      is empty — ready to insert{' '}
+                      <span className="font-mono font-semibold tabular-nums">
+                        {templateDraftSnapshot.totalItems}
+                      </span>{' '}
+                      items ({templateDraftSnapshot.totalFixedCount} fixed +{' '}
+                      {templateDraftSnapshot.totalCardCount} live credit{' '}
+                      {templateDraftSnapshot.totalCardCount === 1 ? 'card' : 'cards'}).
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+          </div>
+
+          {/* Sticky Thumb-Zone Footer */}
+          <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
+            {templateModalTab === 'edit' ? (
+              <>
+                <div className="flex flex-col gap-2 sm:hidden">
+                  <Button
+                    type="button"
+                    onClick={() => handleSaveMasterTemplate(true)}
+                    className="w-full"
+                  >
+                    Save &amp; Apply to {MONTH_NAMES[monthIdx].slice(0, 3)} {year}
+                  </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleSaveMasterTemplate(false)}
+                      className="w-full"
+                    >
+                      Save Only
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTemplateModalOpen(false)}
+                      className="w-full"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+                <div className="hidden sm:flex items-center justify-between gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setTemplateModalOpen(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleSaveMasterTemplate(false)}
+                    >
+                      Save Template
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => handleSaveMasterTemplate(true)}
+                    >
+                      Save &amp; Apply to {MONTH_NAMES[monthIdx].slice(0, 3)}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setTemplateModalOpen(false)}
+                  className="w-full sm:w-auto order-2 sm:order-1"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleApplyMasterTemplate}
+                  className="w-full sm:w-auto order-1 sm:order-2"
+                >
+                  <LayoutTemplate className="h-4 w-4" />
+                  Apply Template to {MONTH_NAMES[monthIdx]} {year}
+                </Button>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

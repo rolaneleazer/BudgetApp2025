@@ -631,3 +631,362 @@ export function matchDebtByName(expenseName = '', debts = []) {
   return null;
 }
 
+export const CARD_BILLING_MODES = [
+  { key: 'statement', label: 'Statement Balance', shortLabel: 'Statement' },
+  { key: 'minimum', label: 'Minimum Due', shortLabel: 'Minimum' },
+  { key: 'installments', label: 'Active Installments', shortLabel: 'Installments' },
+  { key: 'manual', label: 'Manual Amount', shortLabel: 'Manual' },
+];
+
+const BILLING_MODE_KEYS = new Set(CARD_BILLING_MODES.map((m) => m.key));
+
+export function getCardInstallmentsMonthly(card = {}, installmentPlans = []) {
+  const cardId = card?.id || '';
+  const normCardName = String(card?.name || '').trim().toLowerCase();
+  let monthlySum = 0;
+  let activeCount = 0;
+
+  (Array.isArray(installmentPlans) ? installmentPlans : []).forEach((plan) => {
+    const months = Math.max(1, Number(plan.months) || 12);
+    const paid = Math.max(0, Number(plan.paidMonths) || 0);
+    if (paid >= months) return;
+
+    const matchesId = Boolean(cardId && plan.cardId && plan.cardId === cardId);
+    const matchesName = Boolean(
+      !plan.cardId && normCardName && String(plan.cardName || '').trim().toLowerCase() === normCardName
+    );
+    if (!matchesId && !matchesName) return;
+
+    const monthly =
+      Number(plan.customMonthly) > 0
+        ? Number(plan.customMonthly)
+        : (Number(plan.total) || 0) / months;
+    if (monthly > 0) {
+      monthlySum += monthly;
+      activeCount += 1;
+    }
+  });
+
+  return {
+    monthlyTotal: Math.round(monthlySum),
+    activeCount,
+  };
+}
+
+export function getCardBudgetPlan(card = {}) {
+  const raw = card?.budgetPlan || {};
+  return {
+    included: Boolean(raw.included),
+    periodKey: raw.periodKey === '5th' ? '5th' : '20th',
+    billingMode: BILLING_MODE_KEYS.has(raw.billingMode) ? raw.billingMode : 'statement',
+    manualAmount: Math.max(0, Number(raw.manualAmount) || 0),
+  };
+}
+
+export function resolveCardBillingAmount(
+  card = {},
+  installmentPlans = [],
+  modeOverride = null,
+  manualOverride = null
+) {
+  const plan = getCardBudgetPlan(card);
+  const statement = Math.max(0, Number(card?.balance) || 0);
+  const minimum = Math.max(0, Number(card?.minPayment) || 0);
+  const { monthlyTotal: installments, activeCount: installmentCount } = getCardInstallmentsMonthly(
+    card,
+    installmentPlans
+  );
+  const manual =
+    manualOverride !== null && manualOverride !== undefined
+      ? Math.max(0, Number(manualOverride) || 0)
+      : plan.manualAmount;
+  const mode = BILLING_MODE_KEYS.has(modeOverride) ? modeOverride : plan.billingMode;
+
+  let resolvedAmount = statement;
+  if (mode === 'minimum') resolvedAmount = minimum;
+  else if (mode === 'installments') resolvedAmount = installments;
+  else if (mode === 'manual') resolvedAmount = manual;
+
+  const modeMeta = CARD_BILLING_MODES.find((m) => m.key === mode) || CARD_BILLING_MODES[0];
+
+  return {
+    mode,
+    modeLabel: modeMeta.label,
+    modeShortLabel: modeMeta.shortLabel,
+    resolvedAmount,
+    statement,
+    minimum,
+    installments,
+    installmentCount,
+    manual,
+    plan,
+  };
+}
+
+export function getMasterTemplate(budgetData = {}) {
+  const raw = budgetData?.masterTemplate;
+  const normalizePeriod = (p) => ({
+    salary: Math.max(0, Number(p?.salary) || 0),
+    items: Array.isArray(p?.items)
+      ? p.items
+          .filter((it) => it && String(it.name || '').trim())
+          .map((it, idx) => ({
+            id: it.id || `tpl-${idx}-${String(it.name).toLowerCase().replace(/\s+/g, '-')}`,
+            name: String(it.name).trim(),
+            budget: Math.max(0, Number(it.budget) || 0),
+            defaultActualMode: it.defaultActualMode === 'zero' ? 'zero' : 'same',
+          }))
+      : [],
+  });
+
+  return {
+    '5th': normalizePeriod(raw?.['5th']),
+    '20th': normalizePeriod(raw?.['20th']),
+    updatedAt: raw?.updatedAt || null,
+    hasSavedTemplate: Boolean(raw && raw.updatedAt),
+  };
+}
+
+export function buildMasterTemplateSnapshot(masterTemplate, debts = [], installmentPlans = []) {
+  const tpl = masterTemplate || getMasterTemplate({});
+  const buildCutoff = (pKey) => {
+    const fixedItems = (tpl[pKey]?.items || []).map((it) => ({
+      ...it,
+      budget: Math.max(0, Number(it.budget) || 0),
+      actual: it.defaultActualMode === 'zero' ? 0 : Math.max(0, Number(it.budget) || 0),
+    }));
+
+    const liveCards = (Array.isArray(debts) ? debts : [])
+      .filter((card) => {
+        const plan = getCardBudgetPlan(card);
+        return plan.included && plan.periodKey === pKey;
+      })
+      .map((card) => {
+        const billing = resolveCardBillingAmount(card, installmentPlans);
+        return {
+          card,
+          cardId: card.id,
+          name: card.name,
+          billing,
+          budget: billing.resolvedAmount,
+          actual: billing.resolvedAmount,
+        };
+      });
+
+    const fixedTotal = fixedItems.reduce((s, i) => s + i.budget, 0);
+    const cardsTotal = liveCards.reduce((s, c) => s + c.budget, 0);
+
+    return {
+      salary: Math.max(0, Number(tpl[pKey]?.salary) || 0),
+      fixedItems,
+      liveCards,
+      fixedTotal,
+      cardsTotal,
+      totalBudgeted: fixedTotal + cardsTotal,
+      totalCount: fixedItems.length + liveCards.length,
+    };
+  };
+
+  const c5 = buildCutoff('5th');
+  const c20 = buildCutoff('20th');
+
+  return {
+    '5th': c5,
+    '20th': c20,
+    totalFixedCount: c5.fixedItems.length + c20.fixedItems.length,
+    totalCardCount: c5.liveCards.length + c20.liveCards.length,
+    totalFixedAmount: c5.fixedTotal + c20.fixedTotal,
+    totalCardAmount: c5.cardsTotal + c20.cardsTotal,
+    totalItems: c5.totalCount + c20.totalCount,
+  };
+}
+
+export function applyMasterTemplateToMonth(targetMonthData, snapshot, options = {}) {
+  const {
+    mode = 'merge',
+    refreshLinkedCards = true,
+    preserveRollovers = true,
+  } = options;
+
+  const baseMd = targetMonthData || makeDefaultMonthData(false);
+  const stats = {
+    addedFixed: 0,
+    addedCards: 0,
+    updatedCards: 0,
+    preservedRollovers: 0,
+  };
+
+  const norm = (s) => String(s || '').trim().toLowerCase();
+
+  const processCutoff = (pKey) => {
+    const existingPd = baseMd[pKey] || makeDefaultPeriod(false);
+    const existingList = Array.isArray(existingPd.expenses) ? [...existingPd.expenses] : [];
+    const snap = snapshot[pKey];
+
+    const makeCardExpense = (lc) => ({
+      name: lc.name,
+      budget: lc.budget,
+      amount: lc.actual,
+      done: false,
+      linkedDebtId: lc.cardId,
+      billingMode: lc.billing.mode,
+    });
+
+    const makeFixedExpense = (fi) => ({
+      name: fi.name,
+      budget: fi.budget,
+      amount: fi.actual,
+      done: false,
+    });
+
+    if (mode === 'replace') {
+      const keptRollovers = preserveRollovers
+        ? existingList.filter((e) => Boolean(e.carryOverFrom))
+        : [];
+      stats.preservedRollovers += keptRollovers.length;
+
+      const result = [...keptRollovers];
+      const hasMatch = (name, linkedDebtId) =>
+        result.some(
+          (e) =>
+            (linkedDebtId && e.linkedDebtId === linkedDebtId) ||
+            norm(e.name) === norm(name)
+        );
+
+      snap.fixedItems.forEach((fi) => {
+        if (!hasMatch(fi.name, null)) {
+          result.push(makeFixedExpense(fi));
+          stats.addedFixed += 1;
+        }
+      });
+
+      snap.liveCards.forEach((lc) => {
+        if (!hasMatch(lc.name, lc.cardId)) {
+          result.push(makeCardExpense(lc));
+          stats.addedCards += 1;
+        }
+      });
+
+      return {
+        ...existingPd,
+        salary: snap.salary > 0 ? snap.salary : Math.max(0, Number(existingPd.salary) || 0),
+        ot: existingPd.ot || { weekday: 0, weekend: 0, weekendOt: 0 },
+        expenses: result,
+      };
+    }
+
+    // Merge mode: preserve existing items & carryovers, update linked cards if enabled, append missing items
+    const result = existingList.map((e) => ({ ...e }));
+
+    snap.liveCards.forEach((lc) => {
+      const idx = result.findIndex(
+        (e) => e.linkedDebtId === lc.cardId || norm(e.name) === norm(lc.name)
+      );
+      if (idx >= 0) {
+        const cur = result[idx];
+        if (refreshLinkedCards && !cur.done && !cur.carryOverFrom) {
+          const prevBudget = Math.max(0, Number(cur.budget) || 0);
+          const prevActual = Math.max(0, Number(cur.amount) || 0);
+          const shouldMatchActual = prevActual === prevBudget || prevActual === 0;
+          result[idx] = {
+            ...cur,
+            budget: lc.budget,
+            amount: shouldMatchActual ? lc.budget : prevActual,
+            linkedDebtId: lc.cardId,
+            billingMode: lc.billing.mode,
+          };
+          stats.updatedCards += 1;
+        }
+      } else {
+        result.push(makeCardExpense(lc));
+        stats.addedCards += 1;
+      }
+    });
+
+    snap.fixedItems.forEach((fi) => {
+      const exists = result.some((e) => norm(e.name) === norm(fi.name));
+      if (!exists) {
+        result.push(makeFixedExpense(fi));
+        stats.addedFixed += 1;
+      }
+    });
+
+    const curSalary = Math.max(0, Number(existingPd.salary) || 0);
+    return {
+      ...existingPd,
+      salary: curSalary > 0 ? curSalary : snap.salary,
+      ot: existingPd.ot || { weekday: 0, weekend: 0, weekendOt: 0 },
+      expenses: result,
+    };
+  };
+
+  return {
+    nextMonthData: {
+      ...baseMd,
+      '5th': processCutoff('5th'),
+      '20th': processCutoff('20th'),
+    },
+    stats,
+  };
+}
+
+export function upsertCardIntoBudgetPeriod(periodData, card, installmentPlans = [], action = 'upsert') {
+  const pd = periodData || makeDefaultPeriod(false);
+  const list = Array.isArray(pd.expenses) ? [...pd.expenses] : [];
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const idx = list.findIndex(
+    (e) => e.linkedDebtId === card.id || norm(e.name) === norm(card.name)
+  );
+
+  if (action === 'remove') {
+    if (idx < 0) {
+      return { nextPeriodData: pd, actionTaken: 'unchanged', amount: 0 };
+    }
+    list.splice(idx, 1);
+    return {
+      nextPeriodData: { ...pd, expenses: list },
+      actionTaken: 'removed',
+      amount: 0,
+    };
+  }
+
+  const billing = resolveCardBillingAmount(card, installmentPlans);
+  const liveAmt = billing.resolvedAmount;
+
+  if (idx >= 0) {
+    const cur = list[idx];
+    const prevBudget = Math.max(0, Number(cur.budget) || 0);
+    const prevActual = Math.max(0, Number(cur.amount) || 0);
+    const shouldMatchActual = prevActual === prevBudget || prevActual === 0;
+    list[idx] = {
+      ...cur,
+      name: cur.name || card.name,
+      budget: liveAmt,
+      amount: shouldMatchActual ? liveAmt : prevActual,
+      linkedDebtId: card.id,
+      billingMode: billing.mode,
+    };
+    return {
+      nextPeriodData: { ...pd, expenses: list },
+      actionTaken: 'updated',
+      amount: liveAmt,
+    };
+  }
+
+  list.push({
+    name: card.name,
+    budget: liveAmt,
+    amount: liveAmt,
+    done: false,
+    linkedDebtId: card.id,
+    billingMode: billing.mode,
+  });
+
+  return {
+    nextPeriodData: { ...pd, expenses: list },
+    actionTaken: 'added',
+    amount: liveAmt,
+  };
+}
+
+

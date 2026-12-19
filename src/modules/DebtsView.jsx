@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Plus, CreditCard, Pencil, Trash2, Check, X, DollarSign, Layers } from 'lucide-react';
+import { Plus, CreditCard, Pencil, Trash2, Check, X, DollarSign, Layers, CalendarCheck } from 'lucide-react';
 import { KpiCard, CategoryBar } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -14,8 +14,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Progress, EmptyState } from '@/components/ui/primitives';
-import { cn, formatPeso } from '@/lib/utils';
+import { Progress, EmptyState, Switch } from '@/components/ui/primitives';
+import {
+  MONTH_NAMES,
+  cn,
+  formatPeso,
+  getCardBudgetPlan,
+  makeDefaultMonthData,
+  makeDefaultPeriod,
+  makeKey,
+  resolveCardBillingAmount,
+  upsertCardIntoBudgetPeriod,
+} from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
@@ -36,8 +46,28 @@ export default function DebtsView({
   const [activeTab, setActiveTab] = useState('cards');
   const [cardDialogOpen, setCardDialogOpen] = useState(false);
   const [editingCardId, setEditingCardId] = useState(null);
-  const [cardForm, setCardForm] = useState({ name: '', balance: '', limit: '', apr: '3.5', minPayment: '' });
+  const [cardForm, setCardForm] = useState({
+    name: '',
+    balance: '',
+    limit: '',
+    apr: '3.5',
+    minPayment: '',
+    includeInBudget: false,
+    budgetPeriodKey: '20th',
+    billingMode: 'statement',
+    manualAmount: '',
+    syncToCurrentMonth: false,
+  });
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  const [budgetPlanCard, setBudgetPlanCard] = useState(null);
+  const [budgetPlanForm, setBudgetPlanForm] = useState({
+    included: true,
+    periodKey: '20th',
+    billingMode: 'statement',
+    manualAmount: '',
+    syncToCurrentMonth: true,
+  });
 
   const [payDialogCard, setPayDialogCard] = useState(null);
   const [payAmount, setPayAmount] = useState('');
@@ -51,6 +81,10 @@ export default function DebtsView({
     months: '12',
     customMonthly: '',
   });
+
+  const now = new Date();
+  const curMonthKey = makeKey(now.getFullYear(), now.getMonth());
+  const curMonthShort = `${(MONTH_NAMES[now.getMonth()] || 'Jan').slice(0, 3)} ${now.getFullYear()}`;
 
   const instPlans = budgetData?.installmentPlans || [];
   const debtsPagination = usePaginatedList(debts, {
@@ -92,11 +126,23 @@ export default function DebtsView({
 
   const openAddCard = () => {
     setEditingCardId(null);
-    setCardForm({ name: '', balance: '', limit: '', apr: '3.5', minPayment: '' });
+    setCardForm({
+      name: '',
+      balance: '',
+      limit: '',
+      apr: '3.5',
+      minPayment: '',
+      includeInBudget: true,
+      budgetPeriodKey: '20th',
+      billingMode: 'statement',
+      manualAmount: '',
+      syncToCurrentMonth: false,
+    });
     setCardDialogOpen(true);
   };
 
   const openEditCard = (card) => {
+    const plan = getCardBudgetPlan(card);
     setEditingCardId(card.id);
     setCardForm({
       name: card.name || '',
@@ -104,8 +150,80 @@ export default function DebtsView({
       limit: String(card.limit ?? 0),
       apr: String(card.apr ?? 0),
       minPayment: String(card.minPayment ?? 0),
+      includeInBudget: plan.included,
+      budgetPeriodKey: plan.periodKey,
+      billingMode: plan.billingMode,
+      manualAmount: plan.manualAmount > 0 ? String(plan.manualAmount) : '',
+      syncToCurrentMonth: false,
     });
     setCardDialogOpen(true);
+  };
+
+  const openBudgetPlanModal = (card) => {
+    const plan = getCardBudgetPlan(card);
+    const billing = resolveCardBillingAmount(card, instPlans);
+    setBudgetPlanCard(card);
+    setBudgetPlanForm({
+      included: plan.included ? true : true,
+      periodKey: plan.periodKey,
+      billingMode: plan.billingMode,
+      manualAmount:
+        plan.manualAmount > 0
+          ? String(plan.manualAmount)
+          : String(billing.statement || billing.minimum || ''),
+      syncToCurrentMonth: true,
+    });
+  };
+
+  const syncCardToCurrentMonthBudget = (cardObj, prevPeriodKey = null) => {
+    if (!setBudgetData) return { actionTaken: 'unchanged', amount: 0 };
+    const plan = getCardBudgetPlan(cardObj);
+    let outcome = { actionTaken: 'unchanged', amount: 0 };
+    setBudgetData((prev) => {
+      const md = prev[curMonthKey] || makeDefaultMonthData(false);
+      let next5 = md['5th'] || makeDefaultPeriod(false);
+      let next20 = md['20th'] || makeDefaultPeriod(false);
+
+      if (!plan.included) {
+        const targetP = prevPeriodKey || plan.periodKey;
+        if (targetP === '5th') {
+          const r = upsertCardIntoBudgetPeriod(next5, cardObj, instPlans, 'remove');
+          next5 = r.nextPeriodData;
+          outcome = r;
+        } else {
+          const r = upsertCardIntoBudgetPeriod(next20, cardObj, instPlans, 'remove');
+          next20 = r.nextPeriodData;
+          outcome = r;
+        }
+      } else {
+        if (prevPeriodKey && prevPeriodKey !== plan.periodKey) {
+          if (prevPeriodKey === '5th') {
+            next5 = upsertCardIntoBudgetPeriod(next5, cardObj, instPlans, 'remove').nextPeriodData;
+          } else {
+            next20 = upsertCardIntoBudgetPeriod(next20, cardObj, instPlans, 'remove').nextPeriodData;
+          }
+        }
+        if (plan.periodKey === '5th') {
+          const r = upsertCardIntoBudgetPeriod(next5, cardObj, instPlans, 'upsert');
+          next5 = r.nextPeriodData;
+          outcome = r;
+        } else {
+          const r = upsertCardIntoBudgetPeriod(next20, cardObj, instPlans, 'upsert');
+          next20 = r.nextPeriodData;
+          outcome = r;
+        }
+      }
+
+      return {
+        ...prev,
+        [curMonthKey]: {
+          ...md,
+          '5th': next5,
+          '20th': next20,
+        },
+      };
+    });
+    return outcome;
   };
 
   const handleSaveCard = (e) => {
@@ -116,22 +234,105 @@ export default function DebtsView({
       toast.error('Please enter a card or loan name.');
       return;
     }
+    const existing = editingCardId ? debts.find((d) => d.id === editingCardId) : null;
+    const prevPlan = existing ? getCardBudgetPlan(existing) : null;
+    const nextBudgetPlan = {
+      included: Boolean(cardForm.includeInBudget),
+      periodKey: cardForm.budgetPeriodKey === '5th' ? '5th' : '20th',
+      billingMode: cardForm.billingMode || 'statement',
+      manualAmount: Math.max(0, Number(cardForm.manualAmount) || 0),
+    };
     const payload = {
       name,
       balance: Math.max(0, Number(cardForm.balance) || 0),
       limit: Math.max(0, Number(cardForm.limit) || 0),
       apr: Math.max(0, Number(cardForm.apr) || 0),
       minPayment: Math.max(0, Number(cardForm.minPayment) || 0),
+      budgetPlan: nextBudgetPlan,
     };
+
+    const nextCardId = editingCardId || `d-${Date.now()}`;
+    const fullCard = { ...(existing || {}), id: nextCardId, ...payload };
+
     if (editingCardId) {
-      setDebts((prev) => prev.map((d) => (d.id === editingCardId ? { ...d, ...payload } : d)));
-      toast.success(`Updated ${name}`);
+      setDebts((prev) => prev.map((d) => (d.id === editingCardId ? fullCard : d)));
     } else {
-      setDebts((prev) => [...prev, { id: `d-${Date.now()}`, ...payload }]);
-      toast.success(`Added ${name}`);
+      setDebts((prev) => [...prev, fullCard]);
     }
+
+    let syncSuffix = '';
+    if (cardForm.syncToCurrentMonth) {
+      const billing = resolveCardBillingAmount(fullCard, instPlans);
+      syncCardToCurrentMonthBudget(fullCard, prevPlan?.periodKey);
+      syncSuffix = nextBudgetPlan.included
+        ? ` · Synced ${formatPeso(billing.resolvedAmount, fakeMode)} to ${curMonthShort} (${nextBudgetPlan.periodKey})`
+        : ` · Removed from ${curMonthShort}`;
+    }
+
+    toast.success(`${editingCardId ? 'Updated' : 'Added'} ${name}${syncSuffix}`);
     setCardDialogOpen(false);
   };
+
+  const handleSaveBudgetPlan = (e) => {
+    e.preventDefault();
+    if (!budgetPlanCard || readOnly || !canUpdate) return;
+    const prevPlan = getCardBudgetPlan(budgetPlanCard);
+    const nextBudgetPlan = {
+      included: Boolean(budgetPlanForm.included),
+      periodKey: budgetPlanForm.periodKey === '5th' ? '5th' : '20th',
+      billingMode: budgetPlanForm.billingMode || 'statement',
+      manualAmount: Math.max(0, Number(budgetPlanForm.manualAmount) || 0),
+    };
+    const updatedCard = { ...budgetPlanCard, budgetPlan: nextBudgetPlan };
+
+    setDebts((prev) => prev.map((d) => (d.id === budgetPlanCard.id ? updatedCard : d)));
+
+    const billing = resolveCardBillingAmount(updatedCard, instPlans);
+    let syncMsg = '';
+    if (budgetPlanForm.syncToCurrentMonth) {
+      syncCardToCurrentMonthBudget(updatedCard, prevPlan.periodKey);
+      syncMsg = nextBudgetPlan.included
+        ? ` · Synced ${formatPeso(billing.resolvedAmount, fakeMode)} to ${curMonthShort} (${nextBudgetPlan.periodKey})`
+        : ` · Removed from ${curMonthShort}`;
+    }
+
+    toast.success(
+      nextBudgetPlan.included
+        ? `${budgetPlanCard.name} set to ${nextBudgetPlan.periodKey} Payday · ${billing.modeLabel}${syncMsg}`
+        : `Excluded ${budgetPlanCard.name} from Monthly Budget${syncMsg}`
+    );
+    setBudgetPlanCard(null);
+  };
+
+  const includedCardsCount = useMemo(
+    () => debts.filter((d) => getCardBudgetPlan(d).included).length,
+    [debts]
+  );
+
+  const budgetPlanPreview = useMemo(() => {
+    if (!budgetPlanCard) return null;
+    return resolveCardBillingAmount(
+      budgetPlanCard,
+      instPlans,
+      budgetPlanForm.billingMode,
+      budgetPlanForm.manualAmount
+    );
+  }, [budgetPlanCard, instPlans, budgetPlanForm.billingMode, budgetPlanForm.manualAmount]);
+
+  const cardFormBillingPreview = useMemo(() => {
+    const tempCard = {
+      id: editingCardId || '',
+      name: cardForm.name,
+      balance: Number(cardForm.balance) || 0,
+      minPayment: Number(cardForm.minPayment) || 0,
+    };
+    return resolveCardBillingAmount(
+      tempCard,
+      instPlans,
+      cardForm.billingMode,
+      cardForm.manualAmount
+    );
+  }, [editingCardId, cardForm.name, cardForm.balance, cardForm.minPayment, cardForm.billingMode, cardForm.manualAmount, instPlans]);
 
   const handleLogPayment = (e) => {
     e.preventDefault();
@@ -264,7 +465,7 @@ export default function DebtsView({
         <KpiCard
           label="Statement Balances"
           value={formatPeso(totals.owed, fakeMode)}
-          subtext={`${debts.length} tracked accounts`}
+          subtext={`${debts.length} cards · ${includedCardsCount} in Monthly Budget`}
           tone="negative"
         />
         <KpiCard
@@ -346,6 +547,15 @@ export default function DebtsView({
                 const lim = Number(card.limit) || 0;
                 const util = lim > 0 ? Math.min(100, (bal / lim) * 100) : 0;
                 const isConfirming = confirmDeleteId === card.id;
+                const plan = getCardBudgetPlan(card);
+                const billing = resolveCardBillingAmount(card, instPlans);
+                const curMonthExpenses = budgetData?.[curMonthKey]?.[plan.periodKey]?.expenses || [];
+                const inCurrentMonth = curMonthExpenses.some(
+                  (e) =>
+                    e.linkedDebtId === card.id ||
+                    String(e.name || '').trim().toLowerCase() === String(card.name || '').trim().toLowerCase()
+                );
+
                 return (
                   <Card key={card.id}>
                     <CardHeader className="pb-3">
@@ -394,6 +604,43 @@ export default function DebtsView({
                         />
                       </div>
 
+                      {/* Monthly Budget Plan Status Line (Unboxed, Zero-Pill) */}
+                      <div className="border-t border-border/70 pt-2.5 flex items-center justify-between gap-2 text-xs">
+                        {plan.included ? (
+                          <>
+                            <div className="min-w-0">
+                              <div className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400 truncate max-w-full">
+                                <CalendarCheck className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">
+                                  In Budget · {plan.periodKey} · {billing.modeShortLabel}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                {inCurrentMonth
+                                  ? `Active in ${curMonthShort} & Master Template`
+                                  : `Included in Master Template`}
+                              </div>
+                            </div>
+                            <span className="font-mono font-semibold tabular-nums text-foreground shrink-0">
+                              {formatPeso(billing.resolvedAmount, fakeMode)}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-muted-foreground">Not in Monthly Budget</span>
+                            {canUpdate && !readOnly && (
+                              <button
+                                type="button"
+                                onClick={() => openBudgetPlanModal(card)}
+                                className="text-xs font-medium text-primary hover:underline cursor-pointer shrink-0"
+                              >
+                                Include
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+
                       {isConfirming ? (
                         <div className="flex items-center gap-2 pt-1">
                           <Button
@@ -415,19 +662,33 @@ export default function DebtsView({
                         </div>
                       ) : (
                         canUpdate && !readOnly && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full"
-                            onClick={() => {
-                              setPayDialogCard(card);
-                              setPayAmount(String(card.minPayment || ''));
-                              setPayFromAccountId('none');
-                            }}
-                          >
-                            <DollarSign className="h-3.5 w-3.5" />
-                            Log Payment
-                          </Button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full"
+                              onClick={() => {
+                                setPayDialogCard(card);
+                                setPayAmount(String(card.minPayment || ''));
+                                setPayFromAccountId('none');
+                              }}
+                            >
+                              <DollarSign className="h-3.5 w-3.5" />
+                              Log Payment
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className={cn(
+                                'w-full',
+                                plan.included && 'border-emerald-500/35 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300'
+                              )}
+                              onClick={() => openBudgetPlanModal(card)}
+                            >
+                              <CalendarCheck className="h-3.5 w-3.5" />
+                              Budget Plan
+                            </Button>
+                          </div>
                         )
                       )}
                     </CardContent>
@@ -569,6 +830,7 @@ export default function DebtsView({
                 <Input
                   id="debt-apr"
                   type="number"
+                  inputMode="decimal"
                   step="0.1"
                   value={cardForm.apr}
                   onChange={(e) => setCardForm((f) => ({ ...f, apr: e.target.value }))}
@@ -579,6 +841,7 @@ export default function DebtsView({
                 <Input
                   id="debt-min"
                   type="number"
+                  inputMode="decimal"
                   step="any"
                   value={cardForm.minPayment}
                   onChange={(e) => setCardForm((f) => ({ ...f, minPayment: e.target.value }))}
@@ -586,11 +849,328 @@ export default function DebtsView({
                 />
               </div>
             </div>
+
+            {/* Monthly Budget Inclusion & Billing Basis */}
+            <div className="rounded-lg border border-border bg-secondary/25 p-3.5 space-y-3">
+              <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <CalendarCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                    Include in Monthly Budget &amp; Master Template
+                  </div>
+                  <div className="text-[11px] text-muted-foreground">
+                    Automatically pulls the latest selected billing amount into Monthly Budget
+                  </div>
+                </div>
+                <Switch
+                  checked={cardForm.includeInBudget}
+                  onCheckedChange={(checked) =>
+                    setCardForm((f) => ({ ...f, includeInBudget: checked }))
+                  }
+                />
+              </label>
+
+              {cardForm.includeInBudget && (
+                <div className="space-y-3 border-t border-border/70 pt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="debt-budget-cutoff" className="text-[11px] text-muted-foreground">
+                        Payday Cutoff
+                      </Label>
+                      <NativeSelect
+                        id="debt-budget-cutoff"
+                        value={cardForm.budgetPeriodKey}
+                        onChange={(e) =>
+                          setCardForm((f) => ({ ...f, budgetPeriodKey: e.target.value === '5th' ? '5th' : '20th' }))
+                        }
+                      >
+                        <option value="5th">5th Payday</option>
+                        <option value="20th">20th Payday</option>
+                      </NativeSelect>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="debt-billing-mode" className="text-[11px] text-muted-foreground">
+                        Billing Amount Source
+                      </Label>
+                      <NativeSelect
+                        id="debt-billing-mode"
+                        value={cardForm.billingMode}
+                        onChange={(e) =>
+                          setCardForm((f) => ({ ...f, billingMode: e.target.value }))
+                        }
+                      >
+                        <option value="statement">
+                          Statement Balance ({formatPeso(cardFormBillingPreview.statement, fakeMode)})
+                        </option>
+                        <option value="minimum">
+                          Minimum Due ({formatPeso(cardFormBillingPreview.minimum, fakeMode)})
+                        </option>
+                        <option value="installments">
+                          Active Installments ({formatPeso(cardFormBillingPreview.installments, fakeMode)})
+                        </option>
+                        <option value="manual">Manual Amount</option>
+                      </NativeSelect>
+                    </div>
+                  </div>
+
+                  {cardForm.billingMode === 'manual' && (
+                    <div className="space-y-1">
+                      <Label htmlFor="debt-manual-amt" className="text-[11px] text-muted-foreground">
+                        Manual Monthly Budget Amount (₱)
+                      </Label>
+                      <Input
+                        id="debt-manual-amt"
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min="0"
+                        value={cardForm.manualAmount}
+                        onChange={(e) =>
+                          setCardForm((f) => ({ ...f, manualAmount: e.target.value }))
+                        }
+                        placeholder="0"
+                        className="font-mono tabular-nums"
+                      />
+                    </div>
+                  )}
+
+                  <label className="flex items-center justify-between gap-2 text-xs cursor-pointer select-none">
+                    <span className="text-muted-foreground">
+                      Also sync <strong className="font-mono tabular-nums text-foreground">{formatPeso(cardFormBillingPreview.resolvedAmount, fakeMode)}</strong> to {curMonthShort} ({cardForm.budgetPeriodKey}) now
+                    </span>
+                    <Switch
+                      checked={cardForm.syncToCurrentMonth}
+                      onCheckedChange={(checked) =>
+                        setCardForm((f) => ({ ...f, syncToCurrentMonth: checked }))
+                      }
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
             <DialogFooter>
               <Button variant="outline" onClick={() => setCardDialogOpen(false)} className="w-full sm:w-auto">Cancel</Button>
               <Button type="submit" className="w-full sm:w-auto">{editingCardId ? 'Save Changes' : 'Add Card'}</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dedicated Card Monthly Budget Plan Sheet / Modal */}
+      <Dialog open={Boolean(budgetPlanCard)} onOpenChange={(open) => !open && setBudgetPlanCard(null)}>
+        <DialogContent className="p-0 pb-0 pt-2.5 sm:p-0 sm:max-w-[560px] max-h-[90dvh] sm:max-h-[86vh] flex flex-col overflow-hidden">
+          <DialogHeader className="px-4 sm:px-6 pt-1 pb-3.5 sm:pt-5 sm:pb-4 mb-0 border-b border-border shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="truncate">Monthly Budget Plan — {budgetPlanCard?.name}</span>
+            </DialogTitle>
+            <DialogDescription>
+              Choose how this credit card flows into your Monthly Budget and Master Template.
+            </DialogDescription>
+          </DialogHeader>
+
+          {budgetPlanCard && budgetPlanPreview && (
+            <form onSubmit={handleSaveBudgetPlan} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
+                {/* Live Reference Figures */}
+                <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-secondary/25 text-center">
+                  <div className="p-3">
+                    <div className="text-[11px] text-muted-foreground">Statement</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
+                      {formatPeso(budgetPlanPreview.statement, fakeMode)}
+                    </div>
+                  </div>
+                  <div className="p-3">
+                    <div className="text-[11px] text-muted-foreground">Minimum Due</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
+                      {formatPeso(budgetPlanPreview.minimum, fakeMode)}
+                    </div>
+                  </div>
+                  <div className="p-3">
+                    <div className="text-[11px] text-muted-foreground">Installments</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
+                      {formatPeso(budgetPlanPreview.installments, fakeMode)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Master Toggle */}
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-border bg-secondary/25 px-3.5 py-3 cursor-pointer select-none">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground">
+                      Include in Monthly Budget
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {budgetPlanForm.included
+                        ? 'Appears in your Master Template and pulls the latest amount each month.'
+                        : 'Card is tracked here only and excluded from your Monthly Budget template.'}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={budgetPlanForm.included}
+                    onCheckedChange={(checked) =>
+                      setBudgetPlanForm((f) => ({ ...f, included: checked }))
+                    }
+                  />
+                </label>
+
+                {budgetPlanForm.included && (
+                  <>
+                    {/* Payday Cutoff Segmented Control */}
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold text-foreground">Target Payday Cutoff</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {['5th', '20th'].map((pKey) => {
+                          const active = budgetPlanForm.periodKey === pKey;
+                          return (
+                            <button
+                              key={pKey}
+                              type="button"
+                              onClick={() => setBudgetPlanForm((f) => ({ ...f, periodKey: pKey }))}
+                              className={cn(
+                                'min-h-[44px] rounded-lg border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer',
+                                active
+                                  ? 'border-primary bg-primary/10 text-foreground'
+                                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                              )}
+                            >
+                              {pKey} Payday
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 4-Option Billing Basis Grid */}
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold text-foreground">Billing Amount Source</Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {[
+                          {
+                            key: 'statement',
+                            title: 'Statement Balance',
+                            sub: 'Latest full card balance',
+                            val: formatPeso(budgetPlanPreview.statement, fakeMode),
+                          },
+                          {
+                            key: 'minimum',
+                            title: 'Minimum Due',
+                            sub: 'Latest monthly minimum',
+                            val: formatPeso(budgetPlanPreview.minimum, fakeMode),
+                          },
+                          {
+                            key: 'installments',
+                            title: 'Active Installments',
+                            sub:
+                              budgetPlanPreview.installmentCount > 0
+                                ? `${budgetPlanPreview.installmentCount} active ${budgetPlanPreview.installmentCount === 1 ? 'plan' : 'plans'}`
+                                : 'No active installments',
+                            val: formatPeso(budgetPlanPreview.installments, fakeMode),
+                          },
+                          {
+                            key: 'manual',
+                            title: 'Manual Amount',
+                            sub: 'Fixed custom peso input',
+                            val: formatPeso(budgetPlanPreview.manual, fakeMode),
+                          },
+                        ].map((opt) => {
+                          const active = budgetPlanForm.billingMode === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() => setBudgetPlanForm((f) => ({ ...f, billingMode: opt.key }))}
+                              className={cn(
+                                'rounded-lg border p-3 text-left transition-colors cursor-pointer min-h-[60px]',
+                                active
+                                  ? 'border-primary bg-primary/10'
+                                  : 'border-border bg-background hover:bg-secondary/30'
+                              )}
+                            >
+                              <div className="flex items-baseline justify-between gap-2">
+                                <span className="text-xs font-semibold text-foreground">{opt.title}</span>
+                                <span className="font-mono text-xs font-semibold tabular-nums text-foreground shrink-0">
+                                  {opt.val}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-muted-foreground">{opt.sub}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {budgetPlanForm.billingMode === 'manual' && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="bp-manual-amount">Manual Monthly Amount</Label>
+                        <div className="relative">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                          >
+                            ₱
+                          </span>
+                          <Input
+                            id="bp-manual-amount"
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0"
+                            value={budgetPlanForm.manualAmount}
+                            onChange={(e) =>
+                              setBudgetPlanForm((f) => ({ ...f, manualAmount: e.target.value }))
+                            }
+                            className="pl-7 font-mono tabular-nums"
+                            required
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {/* Instant Current Month Sync Switch */}
+                <label className="flex items-start justify-between gap-3 rounded-lg border border-border bg-secondary/25 px-3.5 py-3 text-xs cursor-pointer select-none">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-foreground">
+                      {budgetPlanForm.included
+                        ? `Also update ${curMonthShort} (${budgetPlanForm.periodKey} Payday) now`
+                        : `Also remove from ${curMonthShort} budget`}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                      {budgetPlanForm.included
+                        ? `Sets ${budgetPlanCard.name} to ${formatPeso(budgetPlanPreview.resolvedAmount, fakeMode)} in this month's budget immediately.`
+                        : `Removes ${budgetPlanCard.name} from this month's budget while keeping your card balance intact.`}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={budgetPlanForm.syncToCurrentMonth}
+                    onCheckedChange={(checked) =>
+                      setBudgetPlanForm((f) => ({ ...f, syncToCurrentMonth: checked }))
+                    }
+                    className="mt-0.5 shrink-0"
+                  />
+                </label>
+              </div>
+
+              <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
+                <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setBudgetPlanCard(null)}
+                    className="w-full sm:w-auto order-2 sm:order-1"
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="w-full sm:w-auto order-1 sm:order-2">
+                    Save Budget Plan
+                  </Button>
+                </div>
+              </div>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 
