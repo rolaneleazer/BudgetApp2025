@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Plus,
   Trash2,
   Pencil,
@@ -154,6 +155,7 @@ export default function BudgetView({
   });
 
   const [otConfigOpen, setOtConfigOpen] = useState(false);
+  const [doleCalcExpanded, setDoleCalcExpanded] = useState(false);
   const [otConfigForm, setOtConfigForm] = useState({
     monthlyBaseSalary: String(DEFAULT_OT_CONFIG.monthlyBaseSalary),
     workHoursPerMonth: String(DEFAULT_OT_CONFIG.workHoursPerMonth),
@@ -244,6 +246,7 @@ export default function BudgetView({
       weekendOtRate: String(otConfig.weekendOtRate),
       taxRatePct: String(otConfig.taxRatePct),
     });
+    setDoleCalcExpanded(false);
     setOtConfigOpen(true);
   };
 
@@ -292,17 +295,25 @@ export default function BudgetView({
     const dole = computeDoleRates(otConfigForm.monthlyBaseSalary, otConfigForm.workHoursPerMonth);
     const wdRate = Math.max(0, Number(otConfigForm.weekdayRate) || 0);
     const weRate = Math.max(0, Number(otConfigForm.weekendRate) || 0);
+    const weOtRate = Math.max(0, Number(otConfigForm.weekendOtRate) || 0);
     const taxPct = Math.min(100, Math.max(0, Number(otConfigForm.taxRatePct) || 0));
     const taxMul = taxPct / 100;
+    const makeRow = (label, shortLabel, rate) => ({
+      label,
+      shortLabel,
+      gross: rate,
+      tax: rate * taxMul,
+      net: rate * (1 - taxMul),
+    });
     return {
       hourlyRate: dole.hourlyRate,
-      wdGross: wdRate,
-      wdTax: wdRate * taxMul,
-      wdNet: wdRate * (1 - taxMul),
-      weGross: weRate,
-      weTax: weRate * taxMul,
-      weNet: weRate * (1 - taxMul),
+      baseSalaryNum: Math.max(0, Number(otConfigForm.monthlyBaseSalary) || 0),
       taxPct,
+      rows: [
+        makeRow('Weekday OT', 'Weekday OT', wdRate),
+        makeRow('Weekend / Rest Day', 'Weekend', weRate),
+        makeRow('Rest Day >8h', 'Rest Day >8h', weOtRate),
+      ],
     };
   }, [otConfigForm]);
 
@@ -1000,11 +1011,13 @@ export default function BudgetView({
           <TabsContent key={pKey} value={pKey} className="space-y-4">
             {/* Salary & Overtime Panel */}
             <Card>
-              <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 space-y-0">
+              <CardHeader className="pb-3 flex flex-row items-start justify-between gap-3 space-y-0">
                 <div className="min-w-0">
-                  <CardTitle>Income &amp; Overtime Calculator ({pKey} Payday)</CardTitle>
-                  <CardDescription className="mt-0.5">
-                    Weekday ₱{otConfig.weekdayRate.toLocaleString('en-PH')}/hr · Weekend / Rest Day ₱{otConfig.weekendRate.toLocaleString('en-PH')}/hr · Excess &gt;8h ₱{otConfig.weekendOtRate.toLocaleString('en-PH')}/hr · {otConfig.taxRatePct}% tax
+                  <CardTitle className="truncate">
+                    Income &amp; Overtime ({pKey} Payday)
+                  </CardTitle>
+                  <CardDescription className="mt-1 text-xs font-mono tabular-nums leading-relaxed">
+                    WD ₱{otConfig.weekdayRate.toLocaleString('en-PH')} · WE ₱{otConfig.weekendRate.toLocaleString('en-PH')} · &gt;8h ₱{otConfig.weekendOtRate.toLocaleString('en-PH')} · {otConfig.taxRatePct}% tax
                   </CardDescription>
                 </div>
                 {!readOnly && (
@@ -1013,173 +1026,295 @@ export default function BudgetView({
                     variant="outline"
                     size="sm"
                     onClick={openOtConfigModal}
-                    className="shrink-0 w-full sm:w-auto"
+                    className="shrink-0 whitespace-nowrap"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
-                    Configure OT Rates
+                    <span className="sm:hidden">Rates</span>
+                    <span className="hidden sm:inline">Configure OT Rates</span>
                   </Button>
                 )}
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
-                  <div className="space-y-1.5">
-                    <Label htmlFor={`salary-${pKey}`}>Base Salary ({pKey} Cutoff, ₱)</Label>
-                    <Input
-                      id={`salary-${pKey}`}
-                      type="number"
-                      step="any"
-                      disabled={readOnly}
-                      value={periodData.salary ?? ''}
-                      onChange={(e) =>
-                        updatePeriod((pd) => ({ ...pd, salary: Number(e.target.value) || 0 }))
-                      }
-                    />
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5 items-end">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor={`salary-${pKey}`} className="truncate">
+                      Base Salary ({pKey})
+                    </Label>
+                    <div className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                      >
+                        ₱
+                      </span>
+                      <Input
+                        id={`salary-${pKey}`}
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        disabled={readOnly}
+                        value={periodData.salary ?? ''}
+                        onChange={(e) =>
+                          updatePeriod((pd) => ({ ...pd, salary: Number(e.target.value) || 0 }))
+                        }
+                        className="pl-7 font-mono tabular-nums"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor={`ot-wd-${pKey}`}>Weekday OT (hrs)</Label>
-                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                        ₱{otConfig.weekdayRate.toLocaleString('en-PH')}/hr
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Label htmlFor={`ot-wd-${pKey}`} className="truncate">
+                        Weekday OT
+                      </Label>
+                      <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+                        ₱{otConfig.weekdayRate.toLocaleString('en-PH')}/h
                       </span>
                     </div>
-                    <Input
-                      id={`ot-wd-${pKey}`}
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      disabled={readOnly}
-                      value={periodData.ot?.weekday ?? ''}
-                      onChange={(e) =>
-                        updatePeriod((pd) => ({
-                          ...pd,
-                          ot: { ...(pd.ot || {}), weekday: Number(e.target.value) || 0 },
-                        }))
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor={`ot-we-${pKey}`}>Weekend / Rest Day (hrs)</Label>
-                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                        ₱{otConfig.weekendRate.toLocaleString('en-PH')}/hr
+                    <div className="relative">
+                      <Input
+                        id={`ot-wd-${pKey}`}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.5"
+                        min="0"
+                        disabled={readOnly}
+                        value={periodData.ot?.weekday ?? ''}
+                        onChange={(e) =>
+                          updatePeriod((pd) => ({
+                            ...pd,
+                            ot: { ...(pd.ot || {}), weekday: Number(e.target.value) || 0 },
+                          }))
+                        }
+                        className="pr-10 font-mono tabular-nums"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        hrs
                       </span>
                     </div>
-                    <Input
-                      id={`ot-we-${pKey}`}
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      disabled={readOnly}
-                      value={periodData.ot?.weekend ?? ''}
-                      onChange={(e) =>
-                        updatePeriod((pd) => ({
-                          ...pd,
-                          ot: { ...(pd.ot || {}), weekend: Number(e.target.value) || 0 },
-                        }))
-                      }
-                    />
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor={`ot-we-excess-${pKey}`}>Rest Day OT &gt;8h (hrs)</Label>
-                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                        ₱{otConfig.weekendOtRate.toLocaleString('en-PH')}/hr
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Label htmlFor={`ot-we-${pKey}`} className="truncate">
+                        <span className="sm:hidden">Weekend (≤8h)</span>
+                        <span className="hidden sm:inline">Weekend / Rest Day</span>
+                      </Label>
+                      <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+                        ₱{otConfig.weekendRate.toLocaleString('en-PH')}/h
                       </span>
                     </div>
-                    <Input
-                      id={`ot-we-excess-${pKey}`}
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      disabled={readOnly}
-                      value={periodData.ot?.weekendOt ?? ''}
-                      onChange={(e) =>
-                        updatePeriod((pd) => ({
-                          ...pd,
-                          ot: { ...(pd.ot || {}), weekendOt: Number(e.target.value) || 0 },
-                        }))
-                      }
-                    />
+                    <div className="relative">
+                      <Input
+                        id={`ot-we-${pKey}`}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.5"
+                        min="0"
+                        disabled={readOnly}
+                        value={periodData.ot?.weekend ?? ''}
+                        onChange={(e) =>
+                          updatePeriod((pd) => ({
+                            ...pd,
+                            ot: { ...(pd.ot || {}), weekend: Number(e.target.value) || 0 },
+                          }))
+                        }
+                        className="pr-10 font-mono tabular-nums"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        hrs
+                      </span>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <Label htmlFor={`ot-we-excess-${pKey}`} className="truncate">
+                        Rest Day &gt;8h
+                      </Label>
+                      <span className="hidden sm:inline text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+                        ₱{otConfig.weekendOtRate.toLocaleString('en-PH')}/h
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <Input
+                        id={`ot-we-excess-${pKey}`}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.5"
+                        min="0"
+                        disabled={readOnly}
+                        value={periodData.ot?.weekendOt ?? ''}
+                        onChange={(e) =>
+                          updatePeriod((pd) => ({
+                            ...pd,
+                            ot: { ...(pd.ot || {}), weekendOt: Number(e.target.value) || 0 },
+                          }))
+                        }
+                        className="pr-10 font-mono tabular-nums"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        hrs
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Separated Weekday vs. Weekend Gross / Tax / Net Breakdown */}
-                <div className="rounded-lg border border-border bg-secondary/25 overflow-x-auto">
-                  <table className="w-full min-w-[460px] text-xs">
+                {/* Desktop Separated Weekday vs. Weekend Gross / Tax / Net Table */}
+                <div className="hidden md:block rounded-lg border border-border bg-secondary/25 overflow-hidden">
+                  <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-border text-[11px] font-medium text-muted-foreground">
-                        <th className="text-left font-medium py-2 px-3">Overtime Breakdown</th>
-                        <th className="text-right font-medium py-2 px-3">Hours</th>
-                        <th className="text-right font-medium py-2 px-3">Gross (Before Tax)</th>
-                        <th className="text-right font-medium py-2 px-3">Tax ({otConfig.taxRatePct}%)</th>
-                        <th className="text-right font-medium py-2 px-3">Net (After Tax)</th>
+                        <th className="text-left font-medium py-2.5 px-3.5">Overtime Breakdown</th>
+                        <th className="text-right font-medium py-2.5 px-3.5">Hours</th>
+                        <th className="text-right font-medium py-2.5 px-3.5">Gross (Before Tax)</th>
+                        <th className="text-right font-medium py-2.5 px-3.5">Tax ({otConfig.taxRatePct}%)</th>
+                        <th className="text-right font-medium py-2.5 px-3.5">Net (After Tax)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
                       <tr className={cn(periodStats.otCalc.weekdayHours === 0 && 'text-muted-foreground')}>
-                        <td className="py-2 px-3 font-medium">Weekday OT</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 font-medium">Weekday OT</td>
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {periodStats.otCalc.weekdayHours}h
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {formatPeso(periodStats.otCalc.weekdayGross, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
                           -{formatPeso(periodStats.otCalc.weekdayTax, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono font-semibold tabular-nums">
                           {formatPeso(periodStats.otCalc.weekdayNet, fakeMode)}
                         </td>
                       </tr>
                       <tr className={cn(periodStats.otCalc.weekendHours === 0 && 'text-muted-foreground')}>
-                        <td className="py-2 px-3 font-medium">Weekend / Rest Day (≤8h)</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 font-medium">Weekend / Rest Day (≤8h)</td>
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {periodStats.otCalc.weekendHours}h
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {formatPeso(periodStats.otCalc.weekendBaseGross, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
                           -{formatPeso(periodStats.otCalc.weekendBaseTax, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono font-semibold tabular-nums">
                           {formatPeso(periodStats.otCalc.weekendBaseNet, fakeMode)}
                         </td>
                       </tr>
                       <tr className={cn(periodStats.otCalc.weekendOtHours === 0 && 'text-muted-foreground')}>
-                        <td className="py-2 px-3 font-medium">Rest Day Excess OT (&gt;8h)</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 font-medium">Rest Day Excess OT (&gt;8h)</td>
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {periodStats.otCalc.weekendOtHours}h
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums">
                           {formatPeso(periodStats.otCalc.weekendExcessGross, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-rose-600/85 dark:text-rose-400/85">
                           -{formatPeso(periodStats.otCalc.weekendExcessTax, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                        <td className="py-2.5 px-3.5 text-right font-mono font-semibold tabular-nums">
                           {formatPeso(periodStats.otCalc.weekendExcessNet, fakeMode)}
                         </td>
                       </tr>
                     </tbody>
                     <tfoot>
                       <tr className="border-t border-border bg-secondary/45 font-semibold">
-                        <td className="py-2 px-3 text-foreground">Total Overtime</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-foreground">
+                        <td className="py-2.5 px-3.5 text-foreground">Total Overtime</td>
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-foreground">
                           {periodStats.otCalc.totalHours}h
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-foreground">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-foreground">
                           {formatPeso(periodStats.otCalc.gross, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
                           -{formatPeso(periodStats.otCalc.tax, fakeMode)}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <td className="py-2.5 px-3.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                           {formatPeso(periodStats.otCalc.net, fakeMode)}
                         </td>
                       </tr>
                     </tfoot>
                   </table>
+                </div>
+
+                {/* Mobile iPhone 15 Pro Zero-Scroll Stacked Breakdown */}
+                <div className="md:hidden rounded-lg border border-border bg-secondary/25 divide-y divide-border/70">
+                  {[
+                    {
+                      label: 'Weekday OT',
+                      hours: periodStats.otCalc.weekdayHours,
+                      gross: periodStats.otCalc.weekdayGross,
+                      tax: periodStats.otCalc.weekdayTax,
+                      net: periodStats.otCalc.weekdayNet,
+                    },
+                    {
+                      label: 'Weekend / Rest Day (≤8h)',
+                      hours: periodStats.otCalc.weekendHours,
+                      gross: periodStats.otCalc.weekendBaseGross,
+                      tax: periodStats.otCalc.weekendBaseTax,
+                      net: periodStats.otCalc.weekendBaseNet,
+                    },
+                    {
+                      label: 'Rest Day Excess (>8h)',
+                      hours: periodStats.otCalc.weekendOtHours,
+                      gross: periodStats.otCalc.weekendExcessGross,
+                      tax: periodStats.otCalc.weekendExcessTax,
+                      net: periodStats.otCalc.weekendExcessNet,
+                    },
+                  ].map((row) => (
+                    <div
+                      key={row.label}
+                      className={cn(
+                        'px-3.5 py-2.5 space-y-0.5',
+                        row.hours === 0 && 'opacity-65'
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between gap-2 text-xs">
+                        <span className="font-medium text-foreground truncate">
+                          {row.label}{' '}
+                          <span className="font-mono tabular-nums text-muted-foreground">
+                            · {row.hours}h
+                          </span>
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums text-foreground shrink-0">
+                          {formatPeso(row.net, fakeMode)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-muted-foreground">
+                        <span>Gross {formatPeso(row.gross, fakeMode)}</span>
+                        <span className="text-rose-600/85 dark:text-rose-400/85">
+                          Tax ({otConfig.taxRatePct}%) -{formatPeso(row.tax, fakeMode)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="px-3.5 py-2.5 bg-secondary/45 space-y-0.5">
+                    <div className="flex items-baseline justify-between gap-2 text-xs font-semibold">
+                      <span className="text-foreground">
+                        Total Overtime{' '}
+                        <span className="font-mono tabular-nums text-muted-foreground font-medium">
+                          · {periodStats.otCalc.totalHours}h
+                        </span>
+                      </span>
+                      <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">
+                        {formatPeso(periodStats.otCalc.net, fakeMode)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums text-muted-foreground">
+                      <span>Gross {formatPeso(periodStats.otCalc.gross, fakeMode)}</span>
+                      <span className="text-rose-600 dark:text-rose-400">
+                        Tax -{formatPeso(periodStats.otCalc.tax, fakeMode)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -2774,210 +2909,386 @@ export default function BudgetView({
 
       {/* ─── OVERTIME RATES & TAX CONFIGURATION DIALOG ───────────────────── */}
       <Dialog open={otConfigOpen} onOpenChange={setOtConfigOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="p-0 pb-0 pt-2.5 sm:p-0 sm:max-w-[600px] max-h-[90dvh] sm:max-h-[86vh] flex flex-col overflow-hidden">
+          {/* Fixed Modal Header */}
+          <DialogHeader className="px-4 sm:px-6 pt-1 pb-3.5 sm:pt-5 sm:pb-4 mb-0 border-b border-border shrink-0">
             <DialogTitle className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-primary" />
-              Overtime Rates &amp; Tax Configuration
+              <SlidersHorizontal className="h-4 w-4 text-primary shrink-0" />
+              <span className="truncate">Overtime Rates &amp; Tax</span>
             </DialogTitle>
             <DialogDescription>
-              Customize hourly overtime rates and withholding tax to match your actual payslip. Applies across all pay periods.
+              Match hourly overtime rates and withholding tax to your actual payslip. Applies across all pay periods.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSaveOtConfig} className="space-y-4">
-            {/* Base Salary DOLE Auto-Calculator */}
-            <div className="space-y-3 rounded-lg border border-border bg-secondary/25 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-semibold text-foreground">
-                    Base Salary Auto-Calculator (PH DOLE)
+          <form
+            onSubmit={handleSaveOtConfig}
+            className="flex flex-col flex-1 min-h-0 overflow-hidden"
+          >
+            {/* Independently Scrollable Form Body */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
+              {/* 1. Compact Collapsible DOLE Base Salary Auto-Calculator */}
+              <div className="rounded-lg border border-border bg-secondary/25 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setDoleCalcExpanded((v) => !v)}
+                  aria-expanded={doleCalcExpanded}
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-secondary/45 cursor-pointer min-h-[44px]"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground">
+                      DOLE Auto-Calculator
+                    </div>
+                    <div className="text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+                      Base ₱{otConfigPreview.baseSalaryNum.toLocaleString('en-PH')}/mo · Regular ₱
+                      {otConfigPreview.hourlyRate.toLocaleString('en-PH', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                      /hr
+                    </div>
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Regular hourly rate:{' '}
-                    <span className="font-mono font-semibold tabular-nums text-foreground">
-                      ₱{otConfigPreview.hourlyRate.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/hr
-                    </span>
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-primary shrink-0 whitespace-nowrap">
+                    <span>{doleCalcExpanded ? 'Hide' : 'Adjust Base'}</span>
+                    <ChevronDown
+                      className={cn(
+                        'h-3.5 w-3.5 transition-transform duration-150',
+                        doleCalcExpanded && 'rotate-180'
+                      )}
+                    />
+                  </span>
+                </button>
+
+                {doleCalcExpanded && (
+                  <div className="border-t border-border/70 px-3.5 py-3.5 space-y-3.5 bg-background/40">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                      <div className="space-y-1.5 min-w-0">
+                        <Label htmlFor="ot-cfg-base" className="whitespace-nowrap">
+                          Monthly Base Salary
+                        </Label>
+                        <div className="relative">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                          >
+                            ₱
+                          </span>
+                          <Input
+                            id="ot-cfg-base"
+                            type="number"
+                            inputMode="decimal"
+                            step="any"
+                            min="0"
+                            value={otConfigForm.monthlyBaseSalary}
+                            onChange={(e) =>
+                              setOtConfigForm((f) => ({ ...f, monthlyBaseSalary: e.target.value }))
+                            }
+                            className="pl-7 font-mono tabular-nums"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        <Label htmlFor="ot-cfg-hours" className="whitespace-nowrap">
+                          Work Hours / Month
+                        </Label>
+                        <NativeSelect
+                          id="ot-cfg-hours"
+                          value={otConfigForm.workHoursPerMonth}
+                          onChange={(e) =>
+                            setOtConfigForm((f) => ({ ...f, workHoursPerMonth: e.target.value }))
+                          }
+                          className="font-mono text-sm md:text-xs"
+                        >
+                          <option value="174">174 hrs · 21.75d (DOLE)</option>
+                          <option value="176">176 hrs · 22 days</option>
+                          <option value="160">160 hrs · 20 days</option>
+                          <option value="208">208 hrs · 26 days</option>
+                        </NativeSelect>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
+                      <span className="text-[11px] text-muted-foreground">
+                        125% Weekday · 130% Rest Day · 169% Excess (&gt;8h)
+                      </span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={applyDoleRatesToForm}
+                        className="w-full sm:w-auto whitespace-nowrap shrink-0"
+                      >
+                        Apply DOLE Rates
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Hourly Overtime Rates (Strict Single-Line Labels & Baseline Alignment) */}
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-foreground">
+                    Hourly Overtime Rates
+                  </h4>
+                  <span className="text-[11px] text-muted-foreground">
+                    Override any rate directly
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="ot-cfg-wd" className="whitespace-nowrap">
+                      Weekday OT
+                    </Label>
+                    <div className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                      >
+                        ₱
+                      </span>
+                      <Input
+                        id="ot-cfg-wd"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0"
+                        value={otConfigForm.weekdayRate}
+                        onChange={(e) =>
+                          setOtConfigForm((f) => ({ ...f, weekdayRate: e.target.value }))
+                        }
+                        className="pl-7 pr-10 font-mono tabular-nums"
+                        required
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        /hr
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="ot-cfg-we" className="whitespace-nowrap">
+                      Weekend / Rest Day
+                    </Label>
+                    <div className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                      >
+                        ₱
+                      </span>
+                      <Input
+                        id="ot-cfg-we"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0"
+                        value={otConfigForm.weekendRate}
+                        onChange={(e) =>
+                          setOtConfigForm((f) => ({ ...f, weekendRate: e.target.value }))
+                        }
+                        className="pl-7 pr-10 font-mono tabular-nums"
+                        required
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        /hr
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 min-w-0">
+                    <Label htmlFor="ot-cfg-we-ot" className="whitespace-nowrap">
+                      Rest Day &gt;8h
+                    </Label>
+                    <div className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                      >
+                        ₱
+                      </span>
+                      <Input
+                        id="ot-cfg-we-ot"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0"
+                        value={otConfigForm.weekendOtRate}
+                        onChange={(e) =>
+                          setOtConfigForm((f) => ({ ...f, weekendOtRate: e.target.value }))
+                        }
+                        className="pl-7 pr-10 font-mono tabular-nums"
+                        required
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                      >
+                        /hr
+                      </span>
+                    </div>
                   </div>
                 </div>
+              </div>
+
+              {/* 3. Withholding Tax Rate */}
+              <div className="border-t border-border pt-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="ot-cfg-tax" className="text-xs font-semibold text-foreground">
+                    Withholding Tax
+                  </Label>
+                  <div className="inline-flex items-center rounded-lg border border-border bg-secondary/40 p-0.5">
+                    {['0', '20', '25', '30'].map((pct) => {
+                      const isActive = String(Number(otConfigForm.taxRatePct)) === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setOtConfigForm((f) => ({ ...f, taxRatePct: pct }))}
+                          className={cn(
+                            'px-2.5 h-8 md:h-7 rounded-md text-xs font-mono font-medium transition-colors cursor-pointer whitespace-nowrap',
+                            isActive
+                              ? 'bg-background text-foreground shadow-xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          {pct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Input
+                    id="ot-cfg-tax"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.5"
+                    min="0"
+                    max="100"
+                    value={otConfigForm.taxRatePct}
+                    onChange={(e) =>
+                      setOtConfigForm((f) => ({ ...f, taxRatePct: e.target.value }))
+                    }
+                    className="pr-9 font-mono tabular-nums"
+                    required
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                  >
+                    %
+                  </span>
+                </div>
+              </div>
+
+              {/* 4. Structured Tabular Live Per-Hour Take-Home Preview */}
+              <div className="border-t border-border pt-4 space-y-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <h4 className="text-xs font-semibold text-foreground">
+                    Per-Hour Take-Home Preview
+                  </h4>
+                  <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                    1 hr @ {otConfigPreview.taxPct}% tax
+                  </span>
+                </div>
+
+                <div className="rounded-lg border border-border bg-secondary/20 overflow-hidden">
+                  <div className="grid grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))] gap-2 px-3 py-2 border-b border-border text-[11px] font-medium text-muted-foreground">
+                    <span className="truncate">Rate Type</span>
+                    <span className="text-right whitespace-nowrap">Gross</span>
+                    <span className="text-right whitespace-nowrap">Tax</span>
+                    <span className="text-right whitespace-nowrap">Net</span>
+                  </div>
+                  <div className="divide-y divide-border/60">
+                    {otConfigPreview.rows.map((row) => (
+                      <div
+                        key={row.label}
+                        className="grid grid-cols-[minmax(0,1.35fr)_repeat(3,minmax(0,1fr))] gap-2 px-3 py-2 text-xs items-center"
+                      >
+                        <span className="font-medium text-foreground truncate">
+                          <span className="sm:hidden">{row.shortLabel}</span>
+                          <span className="hidden sm:inline">{row.label}</span>
+                        </span>
+                        <span className="text-right font-mono tabular-nums text-foreground whitespace-nowrap">
+                          ₱{row.gross.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-right font-mono tabular-nums text-rose-600/90 dark:text-rose-400/90 whitespace-nowrap">
+                          -₱{row.tax.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        <span className="text-right font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                          ₱{row.net.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Sticky Thumb-Zone Footer (iPhone Safe-Area + Balanced Web Alignment) */}
+            <div className="shrink-0 border-t border-border bg-card px-4 sm:px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:pb-4">
+              {/* Mobile Layout: Primary full-width CTA on top, Reset + Cancel side-by-side */}
+              <div className="flex flex-col gap-2 sm:hidden">
+                <Button type="submit" className="w-full">
+                  Save Rates
+                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={resetOtConfigFormToDefaults}
+                    className="w-full text-muted-foreground"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset Defaults
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOtConfigOpen(false)}
+                    className="w-full"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+
+              {/* Desktop Layout: Left subtle Reset, Right Cancel + Primary Save */}
+              <div className="hidden sm:flex items-center justify-between gap-3">
                 <Button
                   type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={applyDoleRatesToForm}
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetOtConfigFormToDefaults}
+                  className="text-muted-foreground"
                 >
-                  Auto-Fill DOLE Rates
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Reset Defaults
                 </Button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label htmlFor="ot-cfg-base" className="text-xs">
-                    Monthly Base Salary (₱)
-                  </Label>
-                  <Input
-                    id="ot-cfg-base"
-                    type="number"
-                    step="any"
-                    min="0"
-                    value={otConfigForm.monthlyBaseSalary}
-                    onChange={(e) =>
-                      setOtConfigForm((f) => ({ ...f, monthlyBaseSalary: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="ot-cfg-hours" className="text-xs">
-                    Standard Work Hours / Month
-                  </Label>
-                  <NativeSelect
-                    id="ot-cfg-hours"
-                    value={otConfigForm.workHoursPerMonth}
-                    onChange={(e) =>
-                      setOtConfigForm((f) => ({ ...f, workHoursPerMonth: e.target.value }))
-                    }
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setOtConfigOpen(false)}
                   >
-                    <option value="174">174 hrs (21.75 days · DOLE 5-day)</option>
-                    <option value="176">176 hrs (22 working days)</option>
-                    <option value="160">160 hrs (20 working days)</option>
-                    <option value="208">208 hrs (26 working days · 6-day)</option>
-                  </NativeSelect>
+                    Cancel
+                  </Button>
+                  <Button type="submit">
+                    Save Rates
+                  </Button>
                 </div>
               </div>
-              <div className="text-[11px] text-muted-foreground">
-                DOLE multipliers: 125% Weekday OT · 130% Rest Day / Weekend (≤8h) · 169% Rest Day Excess (&gt;8h). You can override any rate below to match your payslip.
-              </div>
             </div>
-
-            {/* Editable Hourly Rates */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="ot-cfg-wd" className="text-xs">
-                  Weekday OT (₱/hr)
-                </Label>
-                <Input
-                  id="ot-cfg-wd"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={otConfigForm.weekdayRate}
-                  onChange={(e) =>
-                    setOtConfigForm((f) => ({ ...f, weekdayRate: e.target.value }))
-                  }
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ot-cfg-we" className="text-xs">
-                  Weekend / Rest Day (₱/hr)
-                </Label>
-                <Input
-                  id="ot-cfg-we"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={otConfigForm.weekendRate}
-                  onChange={(e) =>
-                    setOtConfigForm((f) => ({ ...f, weekendRate: e.target.value }))
-                  }
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ot-cfg-we-ot" className="text-xs">
-                  Rest Day &gt;8h (₱/hr)
-                </Label>
-                <Input
-                  id="ot-cfg-we-ot"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={otConfigForm.weekendOtRate}
-                  onChange={(e) =>
-                    setOtConfigForm((f) => ({ ...f, weekendOtRate: e.target.value }))
-                  }
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Withholding Tax % */}
-            <div className="space-y-2 rounded-lg border border-border bg-secondary/20 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label htmlFor="ot-cfg-tax" className="text-xs font-semibold text-foreground">
-                  Withholding Tax Rate (%)
-                </Label>
-                <div className="flex items-center gap-1">
-                  {['0', '20', '25', '30'].map((pct) => (
-                    <Button
-                      key={pct}
-                      type="button"
-                      size="xs"
-                      variant={otConfigForm.taxRatePct === pct ? 'secondary' : 'outline'}
-                      onClick={() => setOtConfigForm((f) => ({ ...f, taxRatePct: pct }))}
-                    >
-                      {pct}%
-                    </Button>
-                  ))}
-                </div>
-              </div>
-              <Input
-                id="ot-cfg-tax"
-                type="number"
-                step="0.5"
-                min="0"
-                max="100"
-                value={otConfigForm.taxRatePct}
-                onChange={(e) =>
-                  setOtConfigForm((f) => ({ ...f, taxRatePct: e.target.value }))
-                }
-                required
-              />
-            </div>
-
-            {/* Live Per-Hour Gross / Tax / Net Preview */}
-            <div className="rounded-lg border border-border bg-secondary/25 p-3 space-y-1.5 text-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Live Per-Hour Take-Home Preview
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">1 hr Weekday OT</span>
-                <span className="font-mono tabular-nums">
-                  Gross ₱{otConfigPreview.wdGross.toFixed(2)} · Tax -₱{otConfigPreview.wdTax.toFixed(2)} ·{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    Net ₱{otConfigPreview.wdNet.toFixed(2)}
-                  </strong>
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">1 hr Weekend / Rest Day</span>
-                <span className="font-mono tabular-nums">
-                  Gross ₱{otConfigPreview.weGross.toFixed(2)} · Tax -₱{otConfigPreview.weTax.toFixed(2)} ·{' '}
-                  <strong className="text-emerald-600 dark:text-emerald-400">
-                    Net ₱{otConfigPreview.weNet.toFixed(2)}
-                  </strong>
-                </span>
-              </div>
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={resetOtConfigFormToDefaults}
-                className="w-full sm:w-auto sm:mr-auto text-muted-foreground"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset ₱109k DOLE Defaults
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setOtConfigOpen(false)} className="w-full sm:w-auto">
-                Cancel
-              </Button>
-              <Button type="submit" className="w-full sm:w-auto">
-                Save Rates
-              </Button>
-            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
