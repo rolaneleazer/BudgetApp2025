@@ -318,8 +318,9 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
     }
   });
 
-  const safeToSpend = summary.totalIncome - summary.totalExpenses;
-  const cashLeftToday = summary.totalIncome - summary.paidExpenses;
+  const salaryRunway = calcSalaryRunway(periodData, otConfig);
+  const safeToSpend = salaryRunway.remainingSalary;
+  const cashLeftToday = salaryRunway.cashOnHandToday;
   const debtTotal = totalsByCat.Debt;
   const dtiPct = summary.totalIncome > 0 ? (debtTotal / summary.totalIncome) * 100 : 0;
   const dtiStatus = dtiPct <= 25 ? 'Healthy' : dtiPct <= 40 ? 'Watch' : 'High';
@@ -351,6 +352,7 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
 
   return {
     summary,
+    salaryRunway,
     safeToSpend,
     cashLeftToday,
     debtTotal,
@@ -389,6 +391,8 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     let rolledOut = 0;
     let rolledOutCount = 0;
     let baseSalary = 0;
+    let offsetTotal = 0;
+    let offsetCount = 0;
     ['5th', '20th'].forEach((p) => {
       const pd = md?.[p];
       if (!pd) return;
@@ -404,9 +408,14 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
           rolledOut += Math.max(0, Number(e.carryOverTo.amount) || 0);
           rolledOutCount += 1;
         }
+        const om = getExpenseOffsetMeta(e);
+        if (om.hasOffset) {
+          offsetTotal += om.offsetAmount;
+          offsetCount += 1;
+        }
       });
     });
-    return { debt, interestIn, rolledOut, rolledOutCount, baseSalary };
+    return { debt, interestIn, rolledOut, rolledOutCount, baseSalary, offsetTotal, offsetCount };
   };
 
   const curExtra = sumDebtAndRollovers(curMd);
@@ -420,13 +429,16 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
   const monthlyDtiPct = curStats.income > 0 ? (curExtra.debt / curStats.income) * 100 : 0;
   const monthlyDtiStatus = monthlyDtiPct <= 25 ? 'Healthy' : monthlyDtiPct <= 40 ? 'Watch' : 'High';
 
+  const monthlySalaryFunded = Math.max(0, curStats.expenses - curExtra.offsetTotal);
+  const monthlyRemainingSalary = curStats.income - monthlySalaryFunded;
+
   const baseCoveragePct =
-    curStats.expenses > 0
-      ? (curExtra.baseSalary / curStats.expenses) * 100
+    monthlySalaryFunded > 0
+      ? (curExtra.baseSalary / monthlySalaryFunded) * 100
       : curExtra.baseSalary > 0
         ? 100
         : 0;
-  const baseSurplus = curExtra.baseSalary - curStats.expenses;
+  const baseSurplus = curExtra.baseSalary - monthlySalaryFunded;
   const otNeededForBills = baseSurplus < 0 ? Math.abs(baseSurplus) : 0;
   const otShareOfSavingsPct =
     curStats.savings > 0 ? Math.min(100, (curStats.otIncome / curStats.savings) * 100) : 0;
@@ -453,6 +465,10 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     monthlyInterestIn: curExtra.interestIn,
     monthlyRolledOut: curExtra.rolledOut,
     monthlyRolledOutCount: curExtra.rolledOutCount,
+    monthlyOffsetTotal: curExtra.offsetTotal,
+    monthlyOffsetCount: curExtra.offsetCount,
+    monthlySalaryFunded,
+    monthlyRemainingSalary,
   };
 }
 
@@ -483,6 +499,118 @@ export function getExpenseBalanceMeta(item = {}) {
     remaining,
     isPartial,
     canCarryOver,
+  };
+}
+
+export function getExpenseOffsetMeta(item = {}) {
+  const actual = Math.max(0, Number(item.amount) || 0);
+  const raw = item.offset;
+  const rawAmt = raw ? Math.max(0, Number(raw.amount) || 0) : 0;
+  const hasOffset = Boolean(raw && raw.accountId && rawAmt > 0);
+  const offsetAmount = hasOffset ? (actual > 0 ? Math.min(actual, rawAmt) : rawAmt) : 0;
+  const salaryPortion = Math.max(0, actual - offsetAmount);
+  const isFullOffset = hasOffset && actual > 0 && offsetAmount >= actual;
+  const isPartialOffset = hasOffset && actual > 0 && offsetAmount > 0 && offsetAmount < actual;
+  const syncedAccountAmount = raw ? Math.max(0, Number(raw.syncedAccountAmount) || 0) : 0;
+  const syncedAccountId = raw?.syncedAccountId || '';
+  const isSynced = Boolean(hasOffset && syncedAccountId && syncedAccountAmount > 0);
+
+  return {
+    hasOffset,
+    accountId: raw?.accountId || '',
+    accountName: raw?.accountName || '',
+    offsetAmount,
+    salaryPortion,
+    isFullOffset,
+    isPartialOffset,
+    isSynced,
+    syncedAccountId,
+    syncedAccountAmount,
+    txId: raw?.txId || '',
+    note: raw?.note || '',
+    date: raw?.date || '',
+  };
+}
+
+export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG) {
+  const summary = calcSummary(periodData, otConfig);
+  const baseSalary = Math.max(0, Number(periodData.salary) || 0);
+  const otNet = summary.otCalc.net;
+  const takeHome = summary.totalIncome;
+  const expenses = Array.isArray(periodData.expenses) ? periodData.expenses : [];
+
+  let paidFromSalary = 0;
+  let paidSalaryCount = 0;
+  let pendingFromSalary = 0;
+  let pendingSalaryCount = 0;
+  let offsetTotal = 0;
+  let offsetCount = 0;
+  let syncedOffsetTotal = 0;
+  const accountMap = new Map();
+
+  expenses.forEach((item) => {
+    const om = getExpenseOffsetMeta(item);
+    if (om.salaryPortion > 0) {
+      if (item.done) {
+        paidFromSalary += om.salaryPortion;
+        paidSalaryCount += 1;
+      } else {
+        pendingFromSalary += om.salaryPortion;
+        pendingSalaryCount += 1;
+      }
+    }
+    if (om.hasOffset) {
+      offsetTotal += om.offsetAmount;
+      offsetCount += 1;
+      if (om.isSynced) syncedOffsetTotal += om.syncedAccountAmount;
+      const key = om.accountId || om.accountName || 'other';
+      const prev = accountMap.get(key) || {
+        accountId: om.accountId,
+        accountName: om.accountName || 'Account',
+        amount: 0,
+        count: 0,
+      };
+      prev.amount += om.offsetAmount;
+      prev.count += 1;
+      accountMap.set(key, prev);
+    }
+  });
+
+  const totalSalaryFunded = paidFromSalary + pendingFromSalary;
+  const remainingSalary = takeHome - totalSalaryFunded;
+  const cashOnHandToday = takeHome - paidFromSalary;
+  const shortfall = remainingSalary < 0 ? Math.abs(remainingSalary) : 0;
+
+  const denom = Math.max(takeHome, totalSalaryFunded, 1);
+  const paidPctOfBar = takeHome > 0 || totalSalaryFunded > 0 ? Math.min(100, (paidFromSalary / denom) * 100) : 0;
+  const pendingPctOfBar =
+    takeHome > 0 || totalSalaryFunded > 0
+      ? Math.min(100 - paidPctOfBar, (pendingFromSalary / denom) * 100)
+      : 0;
+  const freePctOfTakeHome = takeHome > 0 ? (remainingSalary / takeHome) * 100 : 0;
+
+  const byAccount = [...accountMap.values()].sort((a, b) => b.amount - a.amount);
+
+  return {
+    baseSalary,
+    otNet,
+    takeHome,
+    totalExpenses: summary.totalExpenses,
+    paidFromSalary,
+    paidSalaryCount,
+    pendingFromSalary,
+    pendingSalaryCount,
+    totalSalaryFunded,
+    offsetTotal,
+    offsetCount,
+    syncedOffsetTotal,
+    byAccount,
+    remainingSalary,
+    cashOnHandToday,
+    shortfall,
+    paidPctOfBar,
+    pendingPctOfBar,
+    freePctOfTakeHome,
   };
 }
 
