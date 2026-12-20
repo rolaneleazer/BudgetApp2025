@@ -298,6 +298,7 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
   const christmasBudgetIncluded = mode === 'mixed' ? xmas.totalBudget : xmas.salarySplitSpent;
   const christmasPaidIncluded = mode === 'mixed' ? xmas.paidActual : xmas.paidSalarySplitSpent;
   const christmasAccountFunded = mode === 'mixed' ? xmas.accountSpent : 0;
+  const christmasCardFunded = mode === 'mixed' ? xmas.cardSpent : 0;
 
   const expenses = regularExpenses + christmasExpensesIncluded;
   const budgeted = regularBudgeted + christmasBudgetIncluded;
@@ -321,6 +322,7 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
     christmasExpensesIncluded,
     christmasPaidIncluded,
     christmasAccountFunded,
+    christmasCardFunded,
     otIncome,
     otGross: s5.otCalc.gross + s20.otCalc.gross,
     otTax: s5.otCalc.tax + s20.otCalc.tax,
@@ -591,7 +593,10 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx, incomeMode = 
 
   const monthlySalaryFunded = Math.max(
     0,
-    curStats.expenses - curExtra.offsetTotal - (curStats.christmasAccountFunded || 0)
+    curStats.expenses -
+      curExtra.offsetTotal -
+      (curStats.christmasAccountFunded || 0) -
+      (curStats.christmasCardFunded || 0)
   );
   const monthlyRemainingSalary = curStats.income - monthlySalaryFunded;
   const monthlyShortfall = monthlyRemainingSalary < 0 ? Math.abs(monthlyRemainingSalary) : 0;
@@ -645,6 +650,7 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx, incomeMode = 
     christmasTotal: curStats.christmas?.totalActual || 0,
     christmasIncluded: curStats.christmasExpensesIncluded || 0,
     christmasAccountFunded: curStats.christmasAccountFunded || 0,
+    christmasCardFunded: curStats.christmasCardFunded || 0,
     christmasCount: curStats.christmas?.count || 0,
   };
 }
@@ -1337,8 +1343,9 @@ export const CHRISTMAS_CATEGORIES = [
 export const CHRISTMAS_FUNDING_SOURCES = [
   { key: '13th_month', label: '13th Month', shortLabel: '13th Month', color: 'var(--chart-1)' },
   { key: 'other_income', label: 'Other Income', shortLabel: 'Other Income', color: 'var(--chart-2)' },
-  { key: 'mixed', label: 'Mixed Split', shortLabel: 'Mixed Split', color: 'var(--chart-3)' },
+  { key: 'credit_card', label: 'Credit Card', shortLabel: 'Credit Card', color: 'var(--chart-5)' },
   { key: 'account', label: 'Bank Account', shortLabel: 'Bank Account', color: 'var(--chart-4)' },
+  { key: 'mixed', label: 'Mixed Split', shortLabel: 'Mixed Split', color: 'var(--chart-3)' },
 ];
 
 export function getChristmasCategoryMeta(key) {
@@ -1356,6 +1363,108 @@ export function isChristmasSeasonEnabled(budgetData = {}) {
   return true;
 }
 
+export function evaluateBudgetLimitStatus(spent = 0, limit = 0, warningThresholdPct = 80) {
+  const cleanSpent = Math.max(0, Number(spent) || 0);
+  const cleanLimit = Math.max(0, Number(limit) || 0);
+  const threshold = Math.min(99, Math.max(1, Math.round(Number(warningThresholdPct) || 80)));
+
+  if (cleanLimit <= 0) {
+    return {
+      limit: 0,
+      spent: cleanSpent,
+      remaining: 0,
+      overBy: 0,
+      usedPct: 0,
+      barPct: 0,
+      warningThresholdPct: threshold,
+      status: 'none',
+      statusLabel: 'No limit set',
+    };
+  }
+
+  const usedPct = (cleanSpent / cleanLimit) * 100;
+  const barPct = Math.min(100, usedPct);
+  const remaining = Math.max(0, cleanLimit - cleanSpent);
+  const overBy = Math.max(0, cleanSpent - cleanLimit);
+  const status =
+    cleanSpent > cleanLimit
+      ? 'over_limit'
+      : usedPct >= threshold
+        ? 'near_limit'
+        : 'on_track';
+  const statusLabel =
+    status === 'over_limit'
+      ? 'Over Limit'
+      : status === 'near_limit'
+        ? 'Near Limit'
+        : 'On Track';
+
+  return {
+    limit: cleanLimit,
+    spent: cleanSpent,
+    remaining,
+    overBy,
+    usedPct,
+    barPct,
+    warningThresholdPct: threshold,
+    status,
+    statusLabel,
+  };
+}
+
+export function getChristmasYearConfig(budgetData = {}, year) {
+  const yrKey = String(year);
+  const raw = budgetData?.christmasConfig?.[yrKey] || budgetData?.christmasConfig?.[year] || {};
+
+  const wholeBudgetLimit = Math.max(0, Number(raw.wholeBudgetLimit) || 0);
+  const warningThresholdPct = Math.min(
+    99,
+    Math.max(1, Math.round(Number(raw.warningThresholdPct) || 80))
+  );
+
+  // Graceful fallback to legacy per-month budgetCap values if no explicit whole-year limit is configured yet
+  let legacyMonthCapSum = 0;
+  for (let m = 0; m < 12; m += 1) {
+    const mk = makeKey(year, m);
+    const cap = Math.max(0, Number(budgetData?.[mk]?.christmas?.budgetCap) || 0);
+    if (cap > 0) legacyMonthCapSum += cap;
+  }
+
+  const effectiveWholeBudgetLimit = wholeBudgetLimit > 0 ? wholeBudgetLimit : legacyMonthCapSum;
+  const isLegacyFallback = wholeBudgetLimit === 0 && legacyMonthCapSum > 0;
+
+  const categoryLimits = {};
+  let categoryLimitsSum = 0;
+  let configuredCategoryCount = 0;
+  CHRISTMAS_CATEGORIES.forEach((c) => {
+    const val = Math.max(0, Number(raw?.categoryLimits?.[c.key]) || 0);
+    categoryLimits[c.key] = val;
+    if (val > 0) {
+      categoryLimitsSum += val;
+      configuredCategoryCount += 1;
+    }
+  });
+
+  const validSources = new Set(CHRISTMAS_FUNDING_SOURCES.map((s) => s.key));
+  const defaultFundingSource = validSources.has(raw.defaultFundingSource)
+    ? raw.defaultFundingSource
+    : '13th_month';
+
+  return {
+    year: Number(year),
+    wholeBudgetLimit,
+    legacyMonthCapSum,
+    effectiveWholeBudgetLimit,
+    isLegacyFallback,
+    warningThresholdPct,
+    categoryLimits,
+    categoryLimitsSum,
+    configuredCategoryCount,
+    defaultFundingSource,
+    updatedAt: raw.updatedAt || null,
+  };
+}
+
 export function isThirteenthMonthIncomeEntry(item = {}) {
   if (!item) return false;
   if (item.category === 'bonus') return true;
@@ -1368,7 +1477,10 @@ export function getChristmasItemFundingBreakdown(item = {}) {
   const actual = Math.max(0, Number(item.amount) || 0);
   const rawSource = item.fundingSource;
   const fundingSource =
-    rawSource === 'other_income' || rawSource === 'mixed' || rawSource === 'account'
+    rawSource === 'other_income' ||
+    rawSource === 'mixed' ||
+    rawSource === 'account' ||
+    rawSource === 'credit_card'
       ? rawSource
       : '13th_month';
 
@@ -1376,6 +1488,7 @@ export function getChristmasItemFundingBreakdown(item = {}) {
   let otherIncomeAmount = 0;
   let salaryAmount = 0;
   let accountAmount = 0;
+  let cardAmount = 0;
 
   if (fundingSource === '13th_month') {
     thirteenthAmount = actual;
@@ -1383,22 +1496,47 @@ export function getChristmasItemFundingBreakdown(item = {}) {
     otherIncomeAmount = actual;
   } else if (fundingSource === 'account') {
     accountAmount = actual;
+  } else if (fundingSource === 'credit_card') {
+    cardAmount = actual;
   } else {
     const sp = item.split || {};
     thirteenthAmount = Math.max(0, Number(sp.thirteenthAmount) || 0);
     otherIncomeAmount = Math.max(0, Number(sp.otherIncomeAmount) || 0);
     salaryAmount = Math.max(0, Number(sp.salaryAmount) || 0);
     accountAmount = Math.max(0, Number(sp.accountAmount) || 0);
-    const sum = thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount;
+    cardAmount = Math.max(0, Number(sp.cardAmount) || 0);
+    const sum = thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount + cardAmount;
     if (sum === 0 && actual > 0) {
       thirteenthAmount = actual;
     } else if (sum > 0 && actual > 0 && Math.abs(sum - actual) > 0.01) {
       // Scale proportionally if actual was edited without updating split
       const ratio = actual / sum;
-      thirteenthAmount = Math.round(thirteenthAmount * ratio * 100) / 100;
-      otherIncomeAmount = Math.round(otherIncomeAmount * ratio * 100) / 100;
-      salaryAmount = Math.round(salaryAmount * ratio * 100) / 100;
-      accountAmount = Math.max(0, Math.round((actual - thirteenthAmount - otherIncomeAmount - salaryAmount) * 100) / 100);
+      const buckets = [
+        ['thirteenthAmount', thirteenthAmount],
+        ['otherIncomeAmount', otherIncomeAmount],
+        ['salaryAmount', salaryAmount],
+        ['accountAmount', accountAmount],
+        ['cardAmount', cardAmount],
+      ];
+      const lastNonZeroIdx = buckets.reduce((acc, [, v], i) => (v > 0 ? i : acc), 0);
+      let running = 0;
+      const scaled = {};
+      buckets.forEach(([key, val], idx) => {
+        if (val <= 0) {
+          scaled[key] = 0;
+        } else if (idx === lastNonZeroIdx) {
+          scaled[key] = Math.max(0, Math.round((actual - running) * 100) / 100);
+        } else {
+          const next = Math.round(val * ratio * 100) / 100;
+          scaled[key] = next;
+          running += next;
+        }
+      });
+      thirteenthAmount = scaled.thirteenthAmount;
+      otherIncomeAmount = scaled.otherIncomeAmount;
+      salaryAmount = scaled.salaryAmount;
+      accountAmount = scaled.accountAmount;
+      cardAmount = scaled.cardAmount;
     }
   }
 
@@ -1409,6 +1547,10 @@ export function getChristmasItemFundingBreakdown(item = {}) {
   );
   const isSynced = Boolean(syncedAccountId && syncedAccountAmount > 0);
 
+  const syncedCardId = item.cardSync?.syncedCardId || '';
+  const syncedCardAmount = Math.max(0, Number(item.cardSync?.syncedCardAmount) || 0);
+  const isCardSynced = Boolean(syncedCardId && syncedCardAmount > 0);
+
   return {
     fundingSource,
     budget,
@@ -1417,13 +1559,21 @@ export function getChristmasItemFundingBreakdown(item = {}) {
     otherIncomeAmount,
     salaryAmount,
     accountAmount,
-    totalAllocated: thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount,
+    cardAmount,
+    totalAllocated:
+      thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount + cardAmount,
     accountId: item.accountId || syncedAccountId || '',
     accountName: item.accountName || item.sync?.accountName || '',
     isSynced,
     syncedAccountId,
     syncedAccountAmount,
     txId: item.sync?.txId || item.txId || '',
+    cardId: item.cardId || syncedCardId || '',
+    cardName: item.cardName || item.cardSync?.cardName || '',
+    isCardSynced,
+    syncedCardId,
+    syncedCardAmount,
+    ccTxId: item.cardSync?.ccTxId || '',
   };
 }
 
@@ -1437,6 +1587,7 @@ export function calcMonthChristmasSummary(md = {}) {
     catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
   });
   const recMap = new Map();
+  const cardMap = new Map();
 
   let totalBudget = 0;
   let totalActual = 0;
@@ -1450,6 +1601,8 @@ export function calcMonthChristmasSummary(md = {}) {
   let paidSalarySplitSpent = 0;
   let accountSpent = 0;
   let syncedAccountSpent = 0;
+  let cardSpent = 0;
+  let syncedCardSpent = 0;
 
   const items = rawItems.map((it, idx) => {
     const fb = getChristmasItemFundingBreakdown(it);
@@ -1472,6 +1625,31 @@ export function calcMonthChristmasSummary(md = {}) {
     salarySplitSpent += fb.salaryAmount;
     accountSpent += fb.accountAmount;
     if (fb.isSynced) syncedAccountSpent += fb.syncedAccountAmount;
+
+    cardSpent += fb.cardAmount;
+    if (fb.isCardSynced) syncedCardSpent += fb.syncedCardAmount;
+
+    if (fb.cardAmount > 0 || fb.fundingSource === 'credit_card') {
+      const cName = fb.cardName || 'Unassigned Credit Card';
+      const cKey = fb.cardId || cName.toLowerCase();
+      const prev = cardMap.get(cKey) || {
+        cardId: fb.cardId || '',
+        cardName: cName,
+        amount: 0,
+        count: 0,
+        paidCount: 0,
+        syncedAmount: 0,
+        syncedCount: 0,
+      };
+      prev.amount += fb.cardAmount;
+      prev.count += 1;
+      if (done) prev.paidCount += 1;
+      if (fb.isCardSynced) {
+        prev.syncedAmount += fb.syncedCardAmount;
+        prev.syncedCount += 1;
+      }
+      cardMap.set(cKey, prev);
+    }
 
     const bucket = catMap[catMeta.key];
     bucket.budget += fb.budget;
@@ -1515,14 +1693,22 @@ export function calcMonthChristmasSummary(md = {}) {
   const byFunding = [
     { key: '13th_month', label: '13th Month', value: thirteenthSpent, color: 'var(--chart-1)' },
     { key: 'other_income', label: 'Other Income', value: otherIncomeSpent, color: 'var(--chart-2)' },
-    { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
+    { key: 'credit_card', label: 'Credit Card', value: cardSpent, color: 'var(--chart-5)' },
     { key: 'account', label: 'Bank Account', value: accountSpent, color: 'var(--chart-4)' },
+    { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
   ].map((f) => ({
     ...f,
     sharePct: totalActual > 0 ? (f.value / totalActual) * 100 : 0,
   }));
 
   const byRecipient = [...recMap.values()].sort((a, b) => b.actual - a.actual || b.budget - a.budget);
+  const byCard = [...cardMap.values()]
+    .sort((a, b) => b.amount - a.amount || b.count - a.count)
+    .map((c) => ({
+      ...c,
+      shareOfCardPct: cardSpent > 0 ? (c.amount / cardSpent) * 100 : 0,
+      shareOfTotalPct: totalActual > 0 ? (c.amount / totalActual) * 100 : 0,
+    }));
 
   return {
     items,
@@ -1541,9 +1727,12 @@ export function calcMonthChristmasSummary(md = {}) {
     paidSalarySplitSpent,
     accountSpent,
     syncedAccountSpent,
+    cardSpent,
+    syncedCardSpent,
     byCategory,
     byFunding,
     byRecipient,
+    byCard,
   };
 }
 
@@ -1598,14 +1787,20 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
     const { year: y } = parseKey(k);
     if (Number.isFinite(y)) yearSet.add(y);
   });
+  Object.keys(budgetData?.christmasConfig || {}).forEach((k) => {
+    const y = Number(k);
+    if (Number.isFinite(y) && y > 2000) yearSet.add(y);
+  });
   const availableYears = [...yearSet].sort((a, b) => b - a);
 
   const summarizeYear = (yr) => {
+    const config = getChristmasYearConfig(budgetData, yr);
     const catMap = {};
     CHRISTMAS_CATEGORIES.forEach((c) => {
       catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
     });
     const recMap = new Map();
+    const cardMap = new Map();
     const monthlyBreakdown = [];
     const allItems = [];
 
@@ -1621,6 +1816,8 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
     let otherIncomeSpent = 0;
     let salarySplitSpent = 0;
     let accountSpent = 0;
+    let cardSpent = 0;
+    let syncedCardSpent = 0;
 
     for (let m = 0; m < 12; m += 1) {
       const mk = makeKey(yr, m);
@@ -1650,6 +1847,8 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       otherIncomeSpent += summary.otherIncomeSpent;
       salarySplitSpent += summary.salarySplitSpent;
       accountSpent += summary.accountSpent;
+      cardSpent += summary.cardSpent;
+      syncedCardSpent += summary.syncedCardSpent;
 
       summary.byCategory.forEach((c) => {
         catMap[c.key].budget += c.budget;
@@ -1674,6 +1873,25 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
         recMap.set(key, prev);
       });
 
+      summary.byCard.forEach((c) => {
+        const key = c.cardId || c.cardName.toLowerCase();
+        const prev = cardMap.get(key) || {
+          cardId: c.cardId || '',
+          cardName: c.cardName,
+          amount: 0,
+          count: 0,
+          paidCount: 0,
+          syncedAmount: 0,
+          syncedCount: 0,
+        };
+        prev.amount += c.amount;
+        prev.count += c.count;
+        prev.paidCount += c.paidCount;
+        prev.syncedAmount += c.syncedAmount;
+        prev.syncedCount += c.syncedCount;
+        cardMap.set(key, prev);
+      });
+
       summary.items.forEach((it) => {
         allItems.push({
           ...it,
@@ -1690,28 +1908,47 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       pools.thirteenthPool > 0 ? (thirteenthSpent / pools.thirteenthPool) * 100 : 0;
     const paidPct = totalActual > 0 ? Math.min(100, (paidActual / totalActual) * 100) : 0;
 
+    const limitStatus = evaluateBudgetLimitStatus(
+      totalActual,
+      config.effectiveWholeBudgetLimit,
+      config.warningThresholdPct
+    );
+
     const byCategory = CHRISTMAS_CATEGORIES.map((c) => {
       const b = catMap[c.key];
+      const catLimit = config.categoryLimits[c.key] || 0;
       return {
         ...b,
         sharePct: totalActual > 0 ? (b.actual / totalActual) * 100 : 0,
+        limit: catLimit,
+        limitStatus: evaluateBudgetLimitStatus(b.actual, catLimit, config.warningThresholdPct),
       };
     });
 
     const byFunding = [
       { key: '13th_month', label: '13th Month', value: thirteenthSpent, color: 'var(--chart-1)' },
       { key: 'other_income', label: 'Other Income', value: otherIncomeSpent, color: 'var(--chart-2)' },
-      { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
+      { key: 'credit_card', label: 'Credit Card', value: cardSpent, color: 'var(--chart-5)' },
       { key: 'account', label: 'Bank Account', value: accountSpent, color: 'var(--chart-4)' },
+      { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
     ].map((f) => ({
       ...f,
       sharePct: totalActual > 0 ? (f.value / totalActual) * 100 : 0,
     }));
 
     const byRecipient = [...recMap.values()].sort((a, b) => b.actual - a.actual || b.budget - a.budget);
+    const byCard = [...cardMap.values()]
+      .sort((a, b) => b.amount - a.amount || b.count - a.count)
+      .map((c) => ({
+        ...c,
+        shareOfCardPct: cardSpent > 0 ? (c.amount / cardSpent) * 100 : 0,
+        shareOfTotalPct: totalActual > 0 ? (c.amount / totalActual) * 100 : 0,
+      }));
 
     return {
       year: yr,
+      config,
+      limitStatus,
       totalBudget,
       totalActual,
       paidActual,
@@ -1727,11 +1964,14 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       otherIncomeSpent,
       salarySplitSpent,
       accountSpent,
+      cardSpent,
+      syncedCardSpent,
       thirteenthRemaining,
       thirteenthUsagePct,
       byCategory,
       byFunding,
       byRecipient,
+      byCard,
       monthlyBreakdown,
       allItems,
     };
@@ -1748,11 +1988,19 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
         label: String(yr),
         budget: yData.totalBudget,
         actual: yData.totalActual,
+        wholeBudgetLimit: yData.config.effectiveWholeBudgetLimit,
         thirteenthPool: yData.pools.thirteenthPool,
         itemCount: yData.itemCount,
       };
     })
-    .filter((row) => row.year === selectedYear || row.actual > 0 || row.budget > 0 || row.thirteenthPool > 0);
+    .filter(
+      (row) =>
+        row.year === selectedYear ||
+        row.actual > 0 ||
+        row.budget > 0 ||
+        row.thirteenthPool > 0 ||
+        row.wholeBudgetLimit > 0
+    );
 
   return {
     availableYears,
@@ -1760,5 +2008,6 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
     yearComparison,
   };
 }
+
 
 

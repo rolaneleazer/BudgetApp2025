@@ -7,8 +7,10 @@ import {
   Trash2,
   BarChart3,
   Wallet,
+  CreditCard,
   Sparkles,
-  Check,
+  SlidersHorizontal,
+  AlertTriangle,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,16 +34,19 @@ import {
   EmptyState,
 } from '@/components/ui/primitives';
 import { CategoryBar } from '@/components/tremor/AnalyticsKit';
+import ChristmasBudgetConfigModal from '@/components/budget/ChristmasBudgetConfigModal';
+import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
 import {
   CHRISTMAS_CATEGORIES,
   CHRISTMAS_FUNDING_SOURCES,
   MONTH_NAMES,
+  calcChristmasYearAnalytics,
   calcHolidayIncomePools,
   calcMonthChristmasSummary,
   cn,
+  evaluateBudgetLimitStatus,
   formatPeso,
   getChristmasCategoryMeta,
-  getChristmasFundingMeta,
   getChristmasItemFundingBreakdown,
 } from '@/lib/utils';
 
@@ -54,6 +59,8 @@ export default function ChristmasBudgetPanel({
   setBudgetData,
   accounts = [],
   setAccounts,
+  debts = [],
+  setDebts,
   fakeMode = false,
   readOnly = false,
   canWrite = true,
@@ -64,9 +71,7 @@ export default function ChristmasBudgetPanel({
   const [fundingFilter, setFundingFilter] = useState('all');
   const [onlyUnpaid, setOnlyUnpaid] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
-
-  const [capEditing, setCapEditing] = useState(false);
-  const [capInput, setCapInput] = useState('');
+  const [configOpen, setConfigOpen] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -82,8 +87,11 @@ export default function ChristmasBudgetPanel({
     otherIncomeAmount: '',
     salaryAmount: '',
     accountAmount: '',
+    cardAmount: '',
     accountId: '',
     syncToAccount: false,
+    cardId: '',
+    syncToCard: false,
     date: new Date().toISOString().slice(0, 10),
     note: '',
   });
@@ -96,7 +104,28 @@ export default function ChristmasBudgetPanel({
     return map;
   }, [accounts]);
 
+  const debtsById = useMemo(() => {
+    const map = {};
+    (debts || []).forEach((d) => {
+      if (d?.id) map[d.id] = d;
+    });
+    return map;
+  }, [debts]);
+
   const xmas = useMemo(() => calcMonthChristmasSummary(monthData), [monthData]);
+  const yearAnalytics = useMemo(
+    () => calcChristmasYearAnalytics(budgetData, year).current,
+    [budgetData, year]
+  );
+
+  const categorySpentByKey = useMemo(() => {
+    const map = {};
+    (yearAnalytics.byCategory || []).forEach((c) => {
+      map[c.key] = c.actual;
+    });
+    return map;
+  }, [yearAnalytics.byCategory]);
+
   const monthPools = useMemo(
     () => calcHolidayIncomePools(budgetData, year, monthIdx),
     [budgetData, year, monthIdx]
@@ -118,13 +147,6 @@ export default function ChristmasBudgetPanel({
 
   const thirteenthRemaining = activeThirteenthPool - xmas.thirteenthSpent;
   const otherRemaining = activeOtherPool - xmas.otherIncomeSpent;
-  const capPct =
-    xmas.budgetCap > 0
-      ? Math.min(100, (xmas.totalActual / xmas.budgetCap) * 100)
-      : xmas.totalBudget > 0
-        ? Math.min(100, (xmas.totalActual / xmas.totalBudget) * 100)
-        : 0;
-  const isOverCap = xmas.budgetCap > 0 && xmas.totalActual > xmas.budgetCap;
 
   const filteredItems = useMemo(() => {
     return xmas.items.filter((item) => {
@@ -140,12 +162,18 @@ export default function ChristmasBudgetPanel({
     return accounts[0].id || '';
   }, [accounts]);
 
+  const defaultCardId = useMemo(() => {
+    if (!debts?.length) return '';
+    return debts[0].id || '';
+  }, [debts]);
+
   const updateMonthChristmas = (updater) => {
     setBudgetData((prev) => {
       const md = prev?.[monthKey] || {};
-      const curXmas = md.christmas && typeof md.christmas === 'object'
-        ? md.christmas
-        : { budgetCap: 0, items: [] };
+      const curXmas =
+        md.christmas && typeof md.christmas === 'object'
+          ? md.christmas
+          : { budgetCap: 0, items: [] };
       const nextXmas = updater(curXmas);
       return {
         ...(prev || {}),
@@ -185,10 +213,10 @@ export default function ChristmasBudgetPanel({
           (prevAccs || []).map((acc) => {
             let bal = Number(acc.balance) || 0;
             if (hasPrev && acc.id === prevSyncedAccId) {
-              bal += prevSyncedAmt; // refund previous synced deduction
+              bal += prevSyncedAmt;
             }
             if (hasNext && acc.id === nextAccountId) {
-              bal = Math.max(0, bal - cleanAmt); // apply new deduction
+              bal = Math.max(0, bal - cleanAmt);
             }
             return bal === acc.balance ? acc : { ...acc, balance: bal };
           })
@@ -230,6 +258,86 @@ export default function ChristmasBudgetPanel({
     };
   };
 
+  // Atomic Credit Card charge / delta / reversal helper
+  const reconcileChristmasCardSync = ({
+    prevItem,
+    nextCardId,
+    nextCardAmount,
+    wantSync,
+    itemLabel,
+    categoryLabel,
+    date,
+    note,
+  }) => {
+    const prevFb = prevItem ? getChristmasItemFundingBreakdown(prevItem) : null;
+    const prevSyncedCardId = prevFb?.isCardSynced ? prevFb.syncedCardId : '';
+    const prevSyncedAmt = prevFb?.isCardSynced ? prevFb.syncedCardAmount : 0;
+    const prevCcTxId = prevFb?.ccTxId || '';
+
+    const cleanAmt = wantSync && nextCardId ? Math.max(0, Number(nextCardAmount) || 0) : 0;
+    const targetCard = nextCardId ? debtsById[nextCardId] : null;
+
+    if (typeof setDebts === 'function') {
+      const hasPrev = Boolean(prevSyncedCardId && prevSyncedAmt > 0);
+      const hasNext = Boolean(cleanAmt > 0 && nextCardId);
+
+      if (hasPrev || hasNext) {
+        setDebts((prevDebts) =>
+          (prevDebts || []).map((card) => {
+            let bal = Number(card.balance) || 0;
+            if (hasPrev && card.id === prevSyncedCardId) {
+              bal = Math.max(0, bal - prevSyncedAmt); // reverse previous synced card charge
+            }
+            if (hasNext && card.id === nextCardId) {
+              bal += cleanAmt; // apply new synced card charge
+            }
+            return bal === card.balance ? card : { ...card, balance: bal };
+          })
+        );
+      }
+    }
+
+    const ccTxId =
+      cleanAmt > 0 && nextCardId
+        ? prevCcTxId || `xmas-cc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        : '';
+
+    const txDate = date || new Date().toISOString().slice(0, 10);
+    const dayNum = parseInt(txDate.split('-')[2] || '1', 10);
+
+    const nextCcEntry =
+      cleanAmt > 0 && nextCardId
+        ? {
+            id: ccTxId,
+            cardId: nextCardId,
+            cardName: targetCard?.name || 'Credit Card',
+            accountName: targetCard?.name || 'Credit Card',
+            amount: cleanAmt,
+            category: `Christmas · ${categoryLabel}`,
+            description: `Christmas (${categoryLabel}) · ${itemLabel}${note ? ` — ${note}` : ''}`,
+            note: `Christmas (${categoryLabel}) · ${itemLabel}${note ? ` — ${note}` : ''}`,
+            date: txDate,
+            period: dayNum <= 15 ? '5th' : '20th',
+            source: 'christmas-cc',
+            timestamp: new Date().toISOString(),
+          }
+        : null;
+
+    return {
+      prevCcTxId,
+      nextCcEntry,
+      cardSyncMeta:
+        cleanAmt > 0 && nextCardId
+          ? {
+              syncedCardId: nextCardId,
+              syncedCardAmount: cleanAmt,
+              cardName: targetCard?.name || '',
+              ccTxId,
+            }
+          : null,
+    };
+  };
+
   const openAddModal = (presetCategory = 'gifts') => {
     setEditingId(null);
     setForm({
@@ -239,13 +347,16 @@ export default function ChristmasBudgetPanel({
       budget: '',
       amount: '',
       done: false,
-      fundingSource: '13th_month',
+      fundingSource: yearAnalytics.config.defaultFundingSource || '13th_month',
       thirteenthAmount: '',
       otherIncomeAmount: '',
       salaryAmount: '',
       accountAmount: '',
+      cardAmount: '',
       accountId: defaultAccountId,
       syncToAccount: false,
+      cardId: defaultCardId,
+      syncToCard: false,
       date: new Date().toISOString().slice(0, 10),
       note: '',
     });
@@ -267,8 +378,11 @@ export default function ChristmasBudgetPanel({
       otherIncomeAmount: fb.otherIncomeAmount > 0 ? String(fb.otherIncomeAmount) : '',
       salaryAmount: fb.salaryAmount > 0 ? String(fb.salaryAmount) : '',
       accountAmount: fb.accountAmount > 0 ? String(fb.accountAmount) : '',
+      cardAmount: fb.cardAmount > 0 ? String(fb.cardAmount) : '',
       accountId: fb.accountId || defaultAccountId,
       syncToAccount: fb.isSynced,
+      cardId: fb.cardId || defaultCardId,
+      syncToCard: fb.isCardSynced,
       date: item.date || new Date().toISOString().slice(0, 10),
       note: item.note || '',
     });
@@ -290,17 +404,52 @@ export default function ChristmasBudgetPanel({
         otherIncomeAmount: Number(form.otherIncomeAmount) || 0,
         salaryAmount: Number(form.salaryAmount) || 0,
         accountAmount: Number(form.accountAmount) || 0,
+        cardAmount: Number(form.cardAmount) || 0,
       },
     };
     const nextFb = getChristmasItemFundingBreakdown(draftItem);
     const splitSum =
-      (Math.max(0, Number(form.thirteenthAmount) || 0)) +
-      (Math.max(0, Number(form.otherIncomeAmount) || 0)) +
-      (Math.max(0, Number(form.salaryAmount) || 0)) +
-      (Math.max(0, Number(form.accountAmount) || 0));
+      Math.max(0, Number(form.thirteenthAmount) || 0) +
+      Math.max(0, Number(form.otherIncomeAmount) || 0) +
+      Math.max(0, Number(form.salaryAmount) || 0) +
+      Math.max(0, Number(form.accountAmount) || 0) +
+      Math.max(0, Number(form.cardAmount) || 0);
 
     const delta13th = nextFb.thirteenthAmount - (prevFb?.thirteenthAmount || 0);
     const deltaOther = nextFb.otherIncomeAmount - (prevFb?.otherIncomeAmount || 0);
+
+    // Live Whole Season Limit & Per-Category Cap projection
+    const prevActual = prevItem ? Math.max(0, Number(prevItem.amount) || 0) : 0;
+    const projectedYearSpend = Math.max(0, yearAnalytics.totalActual - prevActual + enteredActual);
+    const wholeLimit = yearAnalytics.config.effectiveWholeBudgetLimit || 0;
+    const thresholdPct = yearAnalytics.config.warningThresholdPct || 80;
+    const projectedWholeStatus = evaluateBudgetLimitStatus(
+      projectedYearSpend,
+      wholeLimit,
+      thresholdPct
+    );
+
+    const catLimit = yearAnalytics.config.categoryLimits?.[form.category] || 0;
+    const curCatSpent = categorySpentByKey[form.category] || 0;
+    const prevSameCatActual = prevItem && prevItem.category === form.category ? prevActual : 0;
+    const projectedCatSpend = Math.max(0, curCatSpent - prevSameCatActual + enteredActual);
+    const projectedCatStatus = evaluateBudgetLimitStatus(
+      projectedCatSpend,
+      catLimit,
+      thresholdPct
+    );
+
+    // Live Credit Card Balance projection
+    const selectedCard = form.cardId ? debtsById[form.cardId] : null;
+    const curCardBalance = selectedCard ? Math.max(0, Number(selectedCard.balance) || 0) : 0;
+    const cardLimit = selectedCard ? Math.max(0, Number(selectedCard.limit) || 0) : 0;
+    const prevSameCardSynced =
+      prevFb?.isCardSynced && prevFb.syncedCardId === form.cardId ? prevFb.syncedCardAmount : 0;
+    const nextCardCharge = form.syncToCard ? nextFb.cardAmount : 0;
+    const projectedCardBalance = Math.max(0, curCardBalance - prevSameCardSynced + nextCardCharge);
+    const curCardAvail = cardLimit > 0 ? Math.max(0, cardLimit - curCardBalance) : 0;
+    const projectedCardAvail = cardLimit > 0 ? cardLimit - projectedCardBalance : 0;
+
     return {
       enteredBudget,
       enteredActual,
@@ -309,8 +458,27 @@ export default function ChristmasBudgetPanel({
       splitUnallocated: Math.max(0, enteredActual - splitSum),
       projectedThirteenthRemaining: thirteenthRemaining - delta13th,
       projectedOtherRemaining: otherRemaining - deltaOther,
+      projectedYearSpend,
+      projectedWholeStatus,
+      projectedCatSpend,
+      projectedCatStatus,
+      selectedCard,
+      curCardBalance,
+      cardLimit,
+      projectedCardBalance,
+      curCardAvail,
+      projectedCardAvail,
     };
-  }, [form, editingId, xmas.items, thirteenthRemaining, otherRemaining]);
+  }, [
+    form,
+    editingId,
+    xmas.items,
+    thirteenthRemaining,
+    otherRemaining,
+    yearAnalytics,
+    categorySpentByKey,
+    debtsById,
+  ]);
 
   const handleSaveItem = (e) => {
     e.preventDefault();
@@ -325,6 +493,7 @@ export default function ChristmasBudgetPanel({
     const cleanBudget = Math.max(0, Number(form.budget) || 0);
     const cleanActual = Math.max(0, Number(form.amount) || 0);
     const fundingSource = form.fundingSource;
+
     const rawAccountPortion =
       fundingSource === 'account'
         ? cleanActual
@@ -332,19 +501,67 @@ export default function ChristmasBudgetPanel({
           ? Math.max(0, Number(form.accountAmount) || 0)
           : 0;
 
-    if ((fundingSource === 'account' || (fundingSource === 'mixed' && rawAccountPortion > 0)) && form.syncToAccount && !form.accountId) {
+    const rawCardPortion =
+      fundingSource === 'credit_card'
+        ? cleanActual
+        : fundingSource === 'mixed'
+          ? Math.max(0, Number(form.cardAmount) || 0)
+          : 0;
+
+    if (
+      (fundingSource === 'account' || (fundingSource === 'mixed' && rawAccountPortion > 0)) &&
+      form.syncToAccount &&
+      !form.accountId
+    ) {
       toast.error('Select a bank or e-wallet account to deduct from.');
+      return;
+    }
+
+    if (
+      (fundingSource === 'credit_card' || (fundingSource === 'mixed' && rawCardPortion > 0)) &&
+      form.syncToCard &&
+      !form.cardId
+    ) {
+      toast.error('Select a credit card to add the charge to.');
       return;
     }
 
     const prevItem = editingId ? xmas.items.find((i) => i.id === editingId) : null;
     const catMeta = getChristmasCategoryMeta(form.category);
 
+    // Compute normalized breakdown so synced amounts match proportional split scaling if any
+    const draftBreakdown = getChristmasItemFundingBreakdown({
+      budget: cleanBudget,
+      amount: cleanActual,
+      fundingSource,
+      split:
+        fundingSource === 'mixed'
+          ? {
+              thirteenthAmount: Math.max(0, Number(form.thirteenthAmount) || 0),
+              otherIncomeAmount: Math.max(0, Number(form.otherIncomeAmount) || 0),
+              salaryAmount: Math.max(0, Number(form.salaryAmount) || 0),
+              accountAmount: Math.max(0, Number(form.accountAmount) || 0),
+              cardAmount: Math.max(0, Number(form.cardAmount) || 0),
+            }
+          : undefined,
+    });
+
     const { prevTxId, nextDebitEntry, syncMeta } = reconcileChristmasAccountSync({
       prevItem,
       nextAccountId: form.accountId,
-      nextAccountAmount: rawAccountPortion,
-      wantSync: form.syncToAccount && rawAccountPortion > 0,
+      nextAccountAmount: draftBreakdown.accountAmount,
+      wantSync: form.syncToAccount && draftBreakdown.accountAmount > 0,
+      itemLabel: cleanName,
+      categoryLabel: catMeta.shortLabel,
+      date: form.date,
+      note: form.note.trim(),
+    });
+
+    const { prevCcTxId, nextCcEntry, cardSyncMeta } = reconcileChristmasCardSync({
+      prevItem,
+      nextCardId: form.cardId,
+      nextCardAmount: draftBreakdown.cardAmount,
+      wantSync: form.syncToCard && draftBreakdown.cardAmount > 0,
       itemLabel: cleanName,
       categoryLabel: catMeta.shortLabel,
       date: form.date,
@@ -358,8 +575,12 @@ export default function ChristmasBudgetPanel({
             otherIncomeAmount: Math.max(0, Number(form.otherIncomeAmount) || 0),
             salaryAmount: Math.max(0, Number(form.salaryAmount) || 0),
             accountAmount: Math.max(0, Number(form.accountAmount) || 0),
+            cardAmount: Math.max(0, Number(form.cardAmount) || 0),
           }
         : undefined;
+
+    const hasCardPortion = fundingSource === 'credit_card' || rawCardPortion > 0;
+    const hasAccountPortion = fundingSource === 'account' || rawAccountPortion > 0;
 
     const newItem = {
       id: editingId || `xmas-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -371,18 +592,22 @@ export default function ChristmasBudgetPanel({
       done: Boolean(form.done),
       fundingSource,
       ...(splitObj ? { split: splitObj } : {}),
-      accountId: rawAccountPortion > 0 ? form.accountId : '',
-      accountName: rawAccountPortion > 0 ? accountsById[form.accountId]?.name || '' : '',
+      accountId: hasAccountPortion ? form.accountId : '',
+      accountName: hasAccountPortion ? accountsById[form.accountId]?.name || '' : '',
       sync: syncMeta,
+      cardId: hasCardPortion ? form.cardId : '',
+      cardName: hasCardPortion ? debtsById[form.cardId]?.name || '' : '',
+      cardSync: cardSyncMeta,
       date: form.date || new Date().toISOString().slice(0, 10),
       note: form.note.trim(),
     };
 
     setBudgetData((prev) => {
       const md = prev?.[monthKey] || {};
-      const curXmas = md.christmas && typeof md.christmas === 'object'
-        ? md.christmas
-        : { budgetCap: 0, items: [] };
+      const curXmas =
+        md.christmas && typeof md.christmas === 'object'
+          ? md.christmas
+          : { budgetCap: 0, items: [] };
       const list = Array.isArray(curXmas.items) ? [...curXmas.items] : [];
       const existingIdx = editingId ? list.findIndex((it) => it.id === editingId) : -1;
       if (existingIdx >= 0) {
@@ -399,9 +624,18 @@ export default function ChristmasBudgetPanel({
         debitHistory = [nextDebitEntry, ...debitHistory];
       }
 
+      let ccHistory = Array.isArray(prev?.ccHistory) ? [...prev.ccHistory] : [];
+      if (prevCcTxId) {
+        ccHistory = ccHistory.filter((tx) => tx.id !== prevCcTxId);
+      }
+      if (nextCcEntry) {
+        ccHistory = [nextCcEntry, ...ccHistory];
+      }
+
       return {
         ...(prev || {}),
         debitHistory,
+        ccHistory,
         [monthKey]: {
           ...md,
           christmas: { ...curXmas, items: list },
@@ -410,11 +644,16 @@ export default function ChristmasBudgetPanel({
     });
 
     setModalOpen(false);
+    const syncNotes = [];
+    if (syncMeta) syncNotes.push(`deducted from ${syncMeta.accountName}`);
+    if (cardSyncMeta) syncNotes.push(`charged to ${cardSyncMeta.cardName}`);
     toast.success(
       editingId
-        ? `Updated "${cleanName}"`
-        : syncMeta
-          ? `Added "${cleanName}" and synced deduction from ${syncMeta.accountName}`
+        ? syncNotes.length > 0
+          ? `Updated "${cleanName}" (${syncNotes.join(' & ')})`
+          : `Updated "${cleanName}"`
+        : syncNotes.length > 0
+          ? `Added "${cleanName}" and ${syncNotes.join(' & ')}`
           : `Added "${cleanName}" to Christmas Expenses`
     );
   };
@@ -431,30 +670,48 @@ export default function ChristmasBudgetPanel({
 
   const handleDeleteItem = (item) => {
     if (readOnly || !canUpdate) return;
+    const catShort = getChristmasCategoryMeta(item.category).shortLabel;
+
     const { prevTxId } = reconcileChristmasAccountSync({
       prevItem: item,
       nextAccountId: '',
       nextAccountAmount: 0,
       wantSync: false,
       itemLabel: item.name,
-      categoryLabel: getChristmasCategoryMeta(item.category).shortLabel,
+      categoryLabel: catShort,
+      date: item.date,
+      note: item.note,
+    });
+
+    const { prevCcTxId } = reconcileChristmasCardSync({
+      prevItem: item,
+      nextCardId: '',
+      nextCardAmount: 0,
+      wantSync: false,
+      itemLabel: item.name,
+      categoryLabel: catShort,
       date: item.date,
       note: item.note,
     });
 
     setBudgetData((prev) => {
       const md = prev?.[monthKey] || {};
-      const curXmas = md.christmas && typeof md.christmas === 'object'
-        ? md.christmas
-        : { budgetCap: 0, items: [] };
+      const curXmas =
+        md.christmas && typeof md.christmas === 'object'
+          ? md.christmas
+          : { budgetCap: 0, items: [] };
       const list = (curXmas.items || []).filter((it) => it.id !== item.id);
       const debitHistory = prevTxId
         ? (prev?.debitHistory || []).filter((tx) => tx.id !== prevTxId)
         : prev?.debitHistory;
+      const ccHistory = prevCcTxId
+        ? (prev?.ccHistory || []).filter((tx) => tx.id !== prevCcTxId)
+        : prev?.ccHistory;
 
       return {
         ...(prev || {}),
         ...(debitHistory ? { debitHistory } : {}),
+        ...(ccHistory ? { ccHistory } : {}),
         [monthKey]: {
           ...md,
           christmas: { ...curXmas, items: list },
@@ -462,19 +719,24 @@ export default function ChristmasBudgetPanel({
       };
     });
     setConfirmDeleteId(null);
+
+    const fb = item.breakdown || getChristmasItemFundingBreakdown(item);
+    const reversals = [];
+    if (fb.isSynced) {
+      reversals.push(
+        `refunded ${formatPeso(fb.syncedAccountAmount, fakeMode)} to ${fb.accountName || 'account'}`
+      );
+    }
+    if (fb.isCardSynced) {
+      reversals.push(
+        `reversed ${formatPeso(fb.syncedCardAmount, fakeMode)} on ${fb.cardName || 'card'}`
+      );
+    }
     toast.success(
-      item.breakdown?.isSynced
-        ? `Removed "${item.name}" and refunded ${formatPeso(item.breakdown.syncedAccountAmount, fakeMode)} to ${item.breakdown.accountName || 'account'}`
+      reversals.length > 0
+        ? `Removed "${item.name}" and ${reversals.join(' · ')}`
         : `Removed "${item.name}"`
     );
-  };
-
-  const handleSaveCap = () => {
-    if (readOnly || !canWrite) return;
-    const val = Math.max(0, Number(capInput) || 0);
-    updateMonthChristmas((cur) => ({ ...cur, budgetCap: val }));
-    setCapEditing(false);
-    toast.success(val > 0 ? `Christmas budget cap set to ${formatPeso(val, fakeMode)}` : 'Christmas budget cap cleared');
   };
 
   const formatFundingDetail = (item) => {
@@ -485,6 +747,10 @@ export default function ChristmasBudgetPanel({
       const acc = fb.accountName || accountsById[fb.accountId]?.name || 'Bank Account';
       return fb.isSynced ? `${acc} · Synced` : acc;
     }
+    if (fb.fundingSource === 'credit_card') {
+      const card = fb.cardName || debtsById[fb.cardId]?.name || 'Credit Card';
+      return fb.isCardSynced ? `${card} · Synced` : card;
+    }
     const parts = [];
     if (fb.thirteenthAmount > 0) parts.push(`13th ${formatPeso(fb.thirteenthAmount, fakeMode)}`);
     if (fb.otherIncomeAmount > 0) parts.push(`Other ${formatPeso(fb.otherIncomeAmount, fakeMode)}`);
@@ -493,8 +759,19 @@ export default function ChristmasBudgetPanel({
       const acc = fb.accountName || accountsById[fb.accountId]?.name || 'Account';
       parts.push(`${acc} ${formatPeso(fb.accountAmount, fakeMode)}`);
     }
+    if (fb.cardAmount > 0) {
+      const card = fb.cardName || debtsById[fb.cardId]?.name || 'Card';
+      parts.push(`${card} ${formatPeso(fb.cardAmount, fakeMode)}`);
+    }
     return parts.length > 0 ? `Split: ${parts.join(' + ')}` : 'Mixed Split';
   };
+
+  const showCardControls =
+    form.fundingSource === 'credit_card' ||
+    (form.fundingSource === 'mixed' && Number(form.cardAmount) > 0);
+  const showAccountControls =
+    form.fundingSource === 'account' ||
+    (form.fundingSource === 'mixed' && Number(form.accountAmount) > 0);
 
   return (
     <div className="space-y-4">
@@ -507,10 +784,22 @@ export default function ChristmasBudgetPanel({
               <span>Christmas Expenses — {MONTH_NAMES[monthIdx]} {year}</span>
             </CardTitle>
             <CardDescription className="mt-0.5">
-              Funded from your 13th Month, Other Income, Mixed Split, or Bank Accounts — fully preserved in Mixed &amp; Analytics even when seasonal mode is turned off
+              Funded from 13th Month, Other Income, Credit Cards, Bank Accounts, or Mixed Split — preserved in Mixed &amp; Analytics even when seasonal mode is off
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!readOnly && canWrite && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setConfigOpen(true)}
+                className="whitespace-nowrap"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Budget Config
+              </Button>
+            )}
             {onOpenAnalytics && (
               <Button
                 type="button"
@@ -587,10 +876,10 @@ export default function ChristmasBudgetPanel({
               </div>
             </div>
 
-            {/* 3. Total Christmas Spend */}
+            {/* 3. Month Christmas Spend */}
             <div className="p-3.5 sm:p-4">
               <div className="text-[11px] font-medium text-muted-foreground">
-                Total Christmas Spend
+                {MONTH_NAMES[monthIdx]} Christmas Spend
               </div>
               <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
                 {formatPeso(xmas.totalActual, fakeMode)}
@@ -600,61 +889,19 @@ export default function ChristmasBudgetPanel({
               </div>
             </div>
 
-            {/* 4. Optional Holiday Budget Cap */}
+            {/* 4. Credit Card Charges */}
             <div className="p-3.5 sm:p-4 border-l border-border lg:border-l-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  Holiday Budget Cap
-                </span>
-                {!readOnly && canWrite && !capEditing && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCapInput(xmas.budgetCap > 0 ? String(xmas.budgetCap) : '');
-                      setCapEditing(true);
-                    }}
-                    className="text-[11px] font-medium text-primary hover:underline cursor-pointer"
-                  >
-                    {xmas.budgetCap > 0 ? 'Edit' : 'Set Cap'}
-                  </button>
-                )}
+              <div className="text-[11px] font-medium text-muted-foreground">
+                Charged to Credit Cards
               </div>
-
-              {capEditing ? (
-                <div className="mt-1.5 flex items-center gap-1.5">
-                  <Input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={capInput}
-                    onChange={(e) => setCapInput(e.target.value)}
-                    placeholder="e.g. 40000"
-                    className="h-8 text-xs font-mono"
-                    aria-label="Christmas budget cap"
-                  />
-                  <Button type="button" size="sm" onClick={handleSaveCap} className="h-8 px-2.5">
-                    <Check className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div
-                    className={cn(
-                      'mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums',
-                      isOverCap ? 'text-rose-600 dark:text-rose-400' : 'text-foreground'
-                    )}
-                  >
-                    {xmas.budgetCap > 0 ? formatPeso(xmas.budgetCap, fakeMode) : 'No cap set'}
-                  </div>
-                  <div className="mt-1 text-[11px] font-mono tabular-nums text-muted-foreground truncate">
-                    {xmas.budgetCap > 0
-                      ? isOverCap
-                        ? `Over cap by ${formatPeso(xmas.totalActual - xmas.budgetCap, fakeMode)}`
-                        : `${formatPeso(xmas.budgetCap - xmas.totalActual, fakeMode)} under cap (${capPct.toFixed(0)}%)`
-                      : 'Optional ceiling to protect 13th month'}
-                  </div>
-                </>
-              )}
+              <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
+                {formatPeso(xmas.cardSpent, fakeMode)}
+              </div>
+              <div className="mt-1 text-[11px] font-mono tabular-nums text-muted-foreground truncate">
+                {xmas.byCard.length > 0
+                  ? `${xmas.byCard.length} ${xmas.byCard.length === 1 ? 'card' : 'cards'} · Synced ${formatPeso(xmas.syncedCardSpent, fakeMode)}`
+                  : 'Assign any item to a specific card'}
+              </div>
             </div>
           </div>
 
@@ -673,6 +920,19 @@ export default function ChristmasBudgetPanel({
         </CardContent>
       </Card>
 
+      {/* ─── WHOLE SEASON BUDGET LIMIT TRACKER ───────────────────────────── */}
+      <ChristmasLimitTrackerCard
+        year={year}
+        config={yearAnalytics.config}
+        limitStatus={yearAnalytics.limitStatus}
+        byCategory={yearAnalytics.byCategory}
+        fakeMode={fakeMode}
+        canEdit={!readOnly && canWrite}
+        onOpenConfig={() => setConfigOpen(true)}
+        monthActual={xmas.totalActual}
+        monthLabel={MONTH_NAMES[monthIdx]}
+      />
+
       {/* ─── CHRISTMAS EXPENSES TABLE & FILTERS ──────────────────────────── */}
       <Card>
         <CardHeader className="pb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between space-y-0">
@@ -680,7 +940,7 @@ export default function ChristmasBudgetPanel({
             <CardTitle>Holiday Expense List</CardTitle>
             <CardDescription className="mt-0.5">
               {xmas.count > 0
-                ? `${xmas.paidCount} of ${xmas.count} marked paid · Track gifts, Noche Buena, aguinaldo, travel, and recipients`
+                ? `${xmas.paidCount} of ${xmas.count} marked paid · Track gifts, Noche Buena, aguinaldo, travel, and card charges`
                 : 'Add Christmas gifts, Noche Buena food, aguinaldo, or holiday travel'}
             </CardDescription>
           </div>
@@ -726,7 +986,7 @@ export default function ChristmasBudgetPanel({
                 title={xmas.count === 0 ? 'No Christmas expenses yet' : 'No matching holiday items'}
                 description={
                   xmas.count === 0
-                    ? 'Start planning gifts, Noche Buena, aguinaldo, and travel funded from your 13th Month, Other Income, Mixed Split, or Bank Accounts.'
+                    ? 'Start planning gifts, Noche Buena, aguinaldo, and travel funded from 13th Month, Other Income, Credit Cards, Bank Accounts, or Mixed Split.'
                     : 'Adjust your category, funding source, or unpaid filter to see items.'
                 }
                 action={
@@ -977,6 +1237,20 @@ export default function ChristmasBudgetPanel({
         </CardContent>
       </Card>
 
+      {/* ─── WHOLE SEASON BUDGET CONFIG MODAL ────────────────────────────── */}
+      <ChristmasBudgetConfigModal
+        open={configOpen}
+        onOpenChange={setConfigOpen}
+        year={year}
+        budgetData={budgetData}
+        setBudgetData={setBudgetData}
+        yearSpent={yearAnalytics.totalActual}
+        categorySpentByKey={categorySpentByKey}
+        fakeMode={fakeMode}
+        readOnly={readOnly}
+        canWrite={canWrite}
+      />
+
       {/* ─── ADD / EDIT CHRISTMAS EXPENSE MODAL ──────────────────────────── */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
         <DialogContent className="w-[calc(100vw-1rem)] max-w-lg max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden">
@@ -986,7 +1260,7 @@ export default function ChristmasBudgetPanel({
               {editingId ? 'Edit Christmas Expense' : 'Add Christmas Expense'}
             </DialogTitle>
             <DialogDescription>
-              Assign this holiday expense to 13th Month, Other Income, a Mixed Split, or a Bank Account.
+              Assign this holiday expense to 13th Month, Other Income, a specific Credit Card, a Bank Account, or a Mixed Split.
             </DialogDescription>
           </DialogHeader>
 
@@ -1076,7 +1350,7 @@ export default function ChristmasBudgetPanel({
             {/* Funding Source Selector */}
             <div className="space-y-1.5">
               <Label>Funding Source</Label>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {CHRISTMAS_FUNDING_SOURCES.map((src) => {
                   const isActive = form.fundingSource === src.key;
                   return (
@@ -1135,14 +1409,14 @@ export default function ChristmasBudgetPanel({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="xmas-split-salary" className="text-[11px]">From Regular Salary (₱)</Label>
+                    <Label htmlFor="xmas-split-card" className="text-[11px]">From Credit Card (₱)</Label>
                     <Input
-                      id="xmas-split-salary"
+                      id="xmas-split-card"
                       type="number"
                       min="0"
                       step="any"
-                      value={form.salaryAmount}
-                      onChange={(e) => setForm((f) => ({ ...f, salaryAmount: e.target.value }))}
+                      value={form.cardAmount}
+                      onChange={(e) => setForm((f) => ({ ...f, cardAmount: e.target.value }))}
                       placeholder="0"
                       className="h-9 font-mono text-xs"
                     />
@@ -1160,6 +1434,19 @@ export default function ChristmasBudgetPanel({
                       className="h-9 font-mono text-xs"
                     />
                   </div>
+                  <div className="space-y-1 col-span-2">
+                    <Label htmlFor="xmas-split-salary" className="text-[11px]">From Regular Salary (₱)</Label>
+                    <Input
+                      id="xmas-split-salary"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={form.salaryAmount}
+                      onChange={(e) => setForm((f) => ({ ...f, salaryAmount: e.target.value }))}
+                      placeholder="0"
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
                 </div>
                 {modalPreview.splitUnallocated > 0 && modalPreview.enteredActual > 0 && (
                   <div className="text-[11px] text-amber-600 dark:text-amber-400">
@@ -1169,9 +1456,109 @@ export default function ChristmasBudgetPanel({
               </div>
             )}
 
+            {/* Credit Card Selector & Optional Balance/Transactions Sync */}
+            {showCardControls && (
+              <div className="rounded-lg border border-border bg-secondary/20 p-3.5 space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="xmas-card" className="flex items-center gap-1.5">
+                    <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
+                    Credit Card
+                  </Label>
+                  {debts.length > 0 ? (
+                    <NativeSelect
+                      id="xmas-card"
+                      value={form.cardId}
+                      onChange={(e) => setForm((f) => ({ ...f, cardId: e.target.value }))}
+                    >
+                      <option value="">Select credit card...</option>
+                      {debts.map((card) => {
+                        const bal = Math.max(0, Number(card.balance) || 0);
+                        const lim = Math.max(0, Number(card.limit) || 0);
+                        const avail = lim > 0 ? Math.max(0, lim - bal) : null;
+                        return (
+                          <option key={card.id} value={card.id}>
+                            {card.name} · Bal {formatPeso(bal, fakeMode)}
+                            {avail !== null ? ` · Avail ${formatPeso(avail, fakeMode)}` : ''}
+                          </option>
+                        );
+                      })}
+                    </NativeSelect>
+                  ) : (
+                    <div className="text-xs text-muted-foreground rounded-md border border-border bg-card px-3 py-2">
+                      No credit cards found in Debts yet. Add cards in the Debts module to pick a specific card.
+                    </div>
+                  )}
+                </div>
+
+                {debts.length > 0 && (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-foreground">
+                          Add charge to Card Balance &amp; log in Transactions
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {form.syncToCard
+                            ? 'Updates the selected card balance in Debts and adds a Card Charge in Transactions.'
+                            : 'Budget-tracking only — keeps card balance and Transactions unchanged.'}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={form.syncToCard}
+                        onCheckedChange={(v) => setForm((f) => ({ ...f, syncToCard: v }))}
+                      />
+                    </div>
+
+                    {form.syncToCard && modalPreview.selectedCard && modalPreview.nextFb.cardAmount > 0 && (
+                      <div className="pt-2 border-t border-border space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {modalPreview.selectedCard.name} Balance
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {formatPeso(modalPreview.curCardBalance, fakeMode)}{' '}
+                            <span className="text-muted-foreground">→</span>{' '}
+                            <span
+                              className={cn(
+                                'font-semibold',
+                                modalPreview.cardLimit > 0 &&
+                                  modalPreview.projectedCardBalance > modalPreview.cardLimit
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-foreground'
+                              )}
+                            >
+                              {formatPeso(modalPreview.projectedCardBalance, fakeMode)}
+                            </span>
+                          </span>
+                        </div>
+                        {modalPreview.cardLimit > 0 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Available Credit</span>
+                            <span className="font-mono tabular-nums">
+                              {formatPeso(modalPreview.curCardAvail, fakeMode)}{' '}
+                              <span className="text-muted-foreground">→</span>{' '}
+                              <span
+                                className={cn(
+                                  'font-semibold',
+                                  modalPreview.projectedCardAvail < 0
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                )}
+                              >
+                                {formatPeso(modalPreview.projectedCardAvail, fakeMode)}
+                              </span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Bank Account Selector & Atomic Sync */}
-            {(form.fundingSource === 'account' ||
-              (form.fundingSource === 'mixed' && Number(form.accountAmount) > 0)) && (
+            {showAccountControls && (
               <div className="rounded-lg border border-border bg-secondary/20 p-3.5 space-y-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="xmas-account" className="flex items-center gap-1.5">
@@ -1244,9 +1631,85 @@ export default function ChristmasBudgetPanel({
               />
             </div>
 
-            {/* Live Pool Impact Preview */}
-            <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-1.5 text-xs">
-              <div className="font-medium text-foreground">Live Funding Pool Impact</div>
+            {/* Live Budget Limit & Pool Impact Preview */}
+            <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2 text-xs">
+              <div className="font-medium text-foreground">Live Budget &amp; Funding Impact</div>
+
+              {/* Whole Season Budget Limit Impact */}
+              {modalPreview.projectedWholeStatus.limit > 0 && (
+                <div className="space-y-1 pb-1.5 border-b border-border">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Whole {year} Limit</span>
+                    <span className="font-mono tabular-nums">
+                      {formatPeso(yearAnalytics.totalActual, fakeMode)}{' '}
+                      <span className="text-muted-foreground">→</span>{' '}
+                      <span
+                        className={cn(
+                          'font-semibold',
+                          modalPreview.projectedWholeStatus.status === 'over_limit'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : modalPreview.projectedWholeStatus.status === 'near_limit'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                        )}
+                      >
+                        {formatPeso(modalPreview.projectedYearSpend, fakeMode)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        / {formatPeso(modalPreview.projectedWholeStatus.limit, fakeMode)}
+                      </span>
+                    </span>
+                  </div>
+
+                  {modalPreview.projectedWholeStatus.status === 'over_limit' && (
+                    <div className="flex items-start gap-1.5 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Over Limit by {formatPeso(modalPreview.projectedWholeStatus.overBy, fakeMode)} ({modalPreview.projectedWholeStatus.usedPct.toFixed(0)}%) — you can still save.
+                      </span>
+                    </div>
+                  )}
+                  {modalPreview.projectedWholeStatus.status === 'near_limit' && (
+                    <div className="flex items-start gap-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        Near Limit ({modalPreview.projectedWholeStatus.usedPct.toFixed(0)}% used · {formatPeso(modalPreview.projectedWholeStatus.remaining, fakeMode)} left).
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Optional Per-Category Cap Impact */}
+              {modalPreview.projectedCatStatus.limit > 0 && (
+                <div className="space-y-1 pb-1.5 border-b border-border">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {getChristmasCategoryMeta(form.category).shortLabel} Cap
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      <span
+                        className={cn(
+                          'font-semibold',
+                          modalPreview.projectedCatStatus.status === 'over_limit'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : modalPreview.projectedCatStatus.status === 'near_limit'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                        )}
+                      >
+                        {formatPeso(modalPreview.projectedCatSpend, fakeMode)}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {' '}
+                        / {formatPeso(modalPreview.projectedCatStatus.limit, fakeMode)} ({modalPreview.projectedCatStatus.statusLabel})
+                      </span>
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {modalPreview.nextFb.thirteenthAmount > 0 && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">13th Month Remaining</span>
@@ -1282,6 +1745,17 @@ export default function ChristmasBudgetPanel({
                     >
                       {formatPeso(modalPreview.projectedOtherRemaining, fakeMode)}
                     </span>
+                  </span>
+                </div>
+              )}
+              {modalPreview.nextFb.cardAmount > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    Charged to {modalPreview.selectedCard?.name || 'Credit Card'}
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums text-foreground">
+                    {formatPeso(modalPreview.nextFb.cardAmount, fakeMode)}
+                    {form.syncToCard ? ' · Syncs balance' : ' · Track only'}
                   </span>
                 </div>
               )}

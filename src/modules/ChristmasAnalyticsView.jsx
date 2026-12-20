@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Gift, CalendarRange, Search } from 'lucide-react';
+import {
+  Gift,
+  CalendarRange,
+  Search,
+  SlidersHorizontal,
+  CreditCard,
+} from 'lucide-react';
 import {
   KpiCard,
   BarChartCard,
@@ -19,6 +25,8 @@ import {
   TableRow,
   EmptyState,
 } from '@/components/ui/primitives';
+import ChristmasBudgetConfigModal from '@/components/budget/ChristmasBudgetConfigModal';
+import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
 import {
   CHRISTMAS_CATEGORIES,
   CHRISTMAS_FUNDING_SOURCES,
@@ -27,12 +35,17 @@ import {
   formatPeso,
   getChristmasCategoryMeta,
   getChristmasFundingMeta,
+  getChristmasItemFundingBreakdown,
   isChristmasSeasonEnabled,
 } from '@/lib/utils';
 
 export default function ChristmasAnalyticsView({
   budgetData = {},
+  setBudgetData,
+  debts = [],
   fakeMode = false,
+  readOnly = false,
+  canWrite = true,
   setTab,
 }) {
   const nowYear = new Date().getFullYear();
@@ -40,8 +53,18 @@ export default function ChristmasAnalyticsView({
   const [catFilter, setCatFilter] = useState('all');
   const [fundingFilter, setFundingFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [configOpen, setConfigOpen] = useState(false);
 
   const seasonEnabled = isChristmasSeasonEnabled(budgetData);
+  const canEditConfig = Boolean(!readOnly && canWrite && typeof setBudgetData === 'function');
+
+  const debtsById = useMemo(() => {
+    const map = {};
+    (debts || []).forEach((d) => {
+      if (d?.id) map[d.id] = d;
+    });
+    return map;
+  }, [debts]);
 
   const analytics = useMemo(
     () => calcChristmasYearAnalytics(budgetData, selectedYear),
@@ -49,6 +72,14 @@ export default function ChristmasAnalyticsView({
   );
 
   const cur = analytics.current;
+
+  const categorySpentByKey = useMemo(() => {
+    const map = {};
+    cur.byCategory.forEach((c) => {
+      map[c.key] = c.actual;
+    });
+    return map;
+  }, [cur.byCategory]);
 
   const categoryDonutData = useMemo(
     () =>
@@ -82,24 +113,46 @@ export default function ChristmasAnalyticsView({
     [cur.byRecipient]
   );
 
+  const formatLedgerFunding = (item) => {
+    const fb = item.breakdown || getChristmasItemFundingBreakdown(item);
+    if (fb.fundingSource === 'credit_card') {
+      const card = fb.cardName || debtsById[fb.cardId]?.name || 'Credit Card';
+      return fb.isCardSynced ? `${card} · Synced` : card;
+    }
+    if (fb.fundingSource === 'account') {
+      const acc = fb.accountName || 'Bank Account';
+      return fb.isSynced ? `${acc} · Synced` : acc;
+    }
+    if (fb.fundingSource === 'mixed') {
+      const tags = [];
+      if (fb.thirteenthAmount > 0) tags.push('13th');
+      if (fb.otherIncomeAmount > 0) tags.push('Other');
+      if (fb.cardAmount > 0) tags.push(fb.cardName || debtsById[fb.cardId]?.name || 'Card');
+      if (fb.accountAmount > 0) tags.push(fb.accountName || 'Account');
+      if (fb.salaryAmount > 0) tags.push('Salary');
+      return tags.length > 0 ? `Split (${tags.join(' + ')})` : 'Mixed Split';
+    }
+    return getChristmasFundingMeta(fb.fundingSource).label;
+  };
+
   const filteredLedger = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cur.allItems.filter((item) => {
       if (catFilter !== 'all' && item.category !== catFilter) return false;
       if (fundingFilter !== 'all' && item.fundingSource !== fundingFilter) return false;
       if (q) {
-        const hay = `${item.name} ${item.recipient} ${item.note || ''} ${item.monthLabel}`.toLowerCase();
+        const cardName = item.breakdown?.cardName || debtsById[item.breakdown?.cardId]?.name || '';
+        const hay = `${item.name} ${item.recipient} ${item.note || ''} ${item.monthLabel} ${cardName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [cur.allItems, catFilter, fundingFilter, searchQuery]);
+  }, [cur.allItems, catFilter, fundingFilter, searchQuery, debtsById]);
 
-  const primaryFundingLabel = useMemo(() => {
-    const top = [...cur.byFunding].sort((a, b) => b.value - a.value)[0];
-    if (!top || top.value <= 0) return 'No spend recorded yet';
-    return `${top.label} leads (${top.sharePct.toFixed(0)}%)`;
-  }, [cur.byFunding]);
+  const maxCardAmount = useMemo(
+    () => cur.byCard.reduce((mx, c) => Math.max(mx, c.amount), 0),
+    [cur.byCard]
+  );
 
   return (
     <div className="space-y-6">
@@ -110,7 +163,7 @@ export default function ChristmasAnalyticsView({
             Christmas Analytics
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Dedicated holiday spending analytics across 13th Month, Other Income, Mixed Split, and Bank Accounts
+            Dedicated holiday analytics across Whole Season Limits, Credit Cards, 13th Month, Other Income, and Bank Accounts
             {!seasonEnabled && (
               <>
                 <span aria-hidden="true"> · </span>
@@ -134,6 +187,19 @@ export default function ChristmasAnalyticsView({
             ))}
           </NativeSelect>
 
+          {canEditConfig && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setConfigOpen(true)}
+              className="whitespace-nowrap"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Budget Config
+            </Button>
+          )}
+
           {setTab && (
             <Button
               type="button"
@@ -155,15 +221,25 @@ export default function ChristmasAnalyticsView({
           label={`Christmas Spend (${selectedYear})`}
           value={formatPeso(cur.totalActual, fakeMode)}
           subtext={
-            cur.totalBudget > 0
-              ? `Budget ${formatPeso(cur.totalBudget, fakeMode)} · ${
-                  cur.variance >= 0
-                    ? `${formatPeso(cur.variance, fakeMode)} under`
-                    : `${formatPeso(Math.abs(cur.variance), fakeMode)} over`
-                }`
-              : `${cur.itemCount} ${cur.itemCount === 1 ? 'item' : 'items'} logged`
+            cur.limitStatus.limit > 0
+              ? `${cur.limitStatus.statusLabel} · ${cur.limitStatus.usedPct.toFixed(0)}% of ${formatPeso(cur.limitStatus.limit, fakeMode)}`
+              : cur.totalBudget > 0
+                ? `Budget ${formatPeso(cur.totalBudget, fakeMode)} · ${
+                    cur.variance >= 0
+                      ? `${formatPeso(cur.variance, fakeMode)} under`
+                      : `${formatPeso(Math.abs(cur.variance), fakeMode)} over`
+                  }`
+                : `${cur.itemCount} ${cur.itemCount === 1 ? 'item' : 'items'} logged`
           }
-          tone={cur.variance >= 0 ? 'info' : 'negative'}
+          tone={
+            cur.limitStatus.status === 'over_limit'
+              ? 'negative'
+              : cur.limitStatus.status === 'near_limit'
+                ? 'warning'
+                : cur.variance >= 0
+                  ? 'info'
+                  : 'negative'
+          }
         />
 
         <KpiCard
@@ -180,32 +256,47 @@ export default function ChristmasAnalyticsView({
         />
 
         <KpiCard
+          label="Charged to Credit Cards"
+          value={formatPeso(cur.cardSpent, fakeMode)}
+          subtext={
+            cur.byCard.length > 0
+              ? `${cur.byCard.length} ${cur.byCard.length === 1 ? 'card' : 'cards'} · Synced ${formatPeso(cur.syncedCardSpent, fakeMode)}`
+              : 'No credit card charges logged'
+          }
+          tone="neutral"
+        />
+
+        <KpiCard
           label="Holiday Paid Progress"
           value={formatPeso(cur.paidActual, fakeMode)}
           subtext={`${cur.paidCount} of ${cur.itemCount} items settled (${cur.paidPct.toFixed(0)}%)`}
           tone="positive"
           progress={cur.paidPct}
         />
-
-        <KpiCard
-          label="Other & Account Funding"
-          value={formatPeso(cur.otherIncomeSpent + cur.accountSpent + cur.salarySplitSpent, fakeMode)}
-          subtext={primaryFundingLabel}
-          tone="neutral"
-        />
       </div>
 
-      {/* ─── FUNDING SOURCE ALLOCATION BAR & SUMMARY ─────────────────────── */}
+      {/* ─── WHOLE SEASON BUDGET LIMIT & CATEGORY CAPS ───────────────────── */}
+      <ChristmasLimitTrackerCard
+        year={selectedYear}
+        config={cur.config}
+        limitStatus={cur.limitStatus}
+        byCategory={cur.byCategory}
+        fakeMode={fakeMode}
+        canEdit={canEditConfig}
+        onOpenConfig={() => setConfigOpen(true)}
+      />
+
+      {/* ─── FUNDING SOURCE ALLOCATION BAR & SUMMARY (5 SOURCES) ─────────── */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle>Funding Source Breakdown ({selectedYear})</CardTitle>
           <CardDescription>
-            Exact split between 13th Month pay, Other Income, Regular Salary splits, and Bank Accounts
+            Exact split between 13th Month pay, Other Income, Credit Cards, Bank Accounts, and Regular Salary splits
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <CategoryBar segments={cur.byFunding} masked={fakeMode} />
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
             {cur.byFunding.map((f) => (
               <div
                 key={f.key}
@@ -249,8 +340,77 @@ export default function ChristmasAnalyticsView({
         />
       </div>
 
-      {/* ─── RECIPIENTS & HOLIDAY PACE ROW ───────────────────────────────── */}
+      {/* ─── CREDIT CARD CHARGES & TOP RECIPIENTS ROW ────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        <Card className="flex flex-col">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-primary shrink-0" />
+              <span>Credit Card Christmas Charges ({selectedYear})</span>
+            </CardTitle>
+            <CardDescription>
+              Holiday charges broken down by specific credit card before statement bills arrive
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex-1">
+            {cur.byCard.length === 0 ? (
+              <div className="flex h-full min-h-[140px] items-center justify-center rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                No Christmas items charged to a credit card in {selectedYear} yet. Choose Credit Card or Mixed Split when adding an expense to track per-card charges here.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {cur.byCard.map((c) => {
+                  const liveCard = c.cardId ? debtsById[c.cardId] : null;
+                  const pctBar = maxCardAmount > 0 ? (c.amount / maxCardAmount) * 100 : 0;
+                  return (
+                    <div
+                      key={c.cardId || c.cardName}
+                      className="space-y-1.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium text-foreground truncate">
+                            {liveCard?.name || c.cardName}
+                          </span>
+                          <span className="ml-2 text-[11px] font-mono tabular-nums text-muted-foreground">
+                            {c.shareOfCardPct.toFixed(0)}% of card spend
+                          </span>
+                        </div>
+                        <span className="font-mono text-sm font-semibold tabular-nums text-foreground shrink-0">
+                          {formatPeso(c.amount, fakeMode)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${Math.max(4, Math.min(100, pctBar))}%` }}
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground font-mono tabular-nums">
+                        <span>
+                          {c.count} {c.count === 1 ? 'charge' : 'charges'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {c.syncedAmount > 0
+                            ? `Synced ${formatPeso(c.syncedAmount, fakeMode)}`
+                            : 'Budget-tracked only'}
+                        </span>
+                        {liveCard && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>Card bal {formatPeso(liveCard.balance, fakeMode)}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         <Card className="flex flex-col">
           <CardHeader className="pb-3">
             <CardTitle>Top Recipients ({selectedYear})</CardTitle>
@@ -266,39 +426,40 @@ export default function ChristmasAnalyticsView({
             />
           </CardContent>
         </Card>
-
-        <BarChartCard
-          title={
-            analytics.yearComparison.length > 1
-              ? 'Year-over-Year Holiday Spend'
-              : `Monthly Holiday Pace (${selectedYear})`
-          }
-          description={
-            analytics.yearComparison.length > 1
-              ? 'Annual Christmas spend compared against available 13th Month pool'
-              : 'Seasonal spending progression across holiday months'
-          }
-          data={
-            analytics.yearComparison.length > 1
-              ? analytics.yearComparison
-              : cur.monthlyBreakdown
-          }
-          index="label"
-          masked={fakeMode}
-          categories={
-            analytics.yearComparison.length > 1
-              ? [
-                  { key: 'thirteenthPool', label: '13th Month Pool', color: 'var(--chart-2)' },
-                  { key: 'actual', label: 'Christmas Actual', color: 'var(--chart-1)' },
-                ]
-              : [
-                  { key: 'budget', label: 'Budget', color: 'var(--chart-2)' },
-                  { key: 'actual', label: 'Actual', color: 'var(--chart-1)' },
-                ]
-          }
-          emptyMessage="No holiday months recorded yet."
-        />
       </div>
+
+      {/* ─── SEASONAL PACE / YOY COMPARISON ──────────────────────────────── */}
+      <BarChartCard
+        title={
+          analytics.yearComparison.length > 1
+            ? 'Year-over-Year Holiday Spend'
+            : `Monthly Holiday Pace (${selectedYear})`
+        }
+        description={
+          analytics.yearComparison.length > 1
+            ? 'Annual Christmas spend compared against available 13th Month pool'
+            : 'Seasonal spending progression across holiday months'
+        }
+        data={
+          analytics.yearComparison.length > 1
+            ? analytics.yearComparison
+            : cur.monthlyBreakdown
+        }
+        index="label"
+        masked={fakeMode}
+        categories={
+          analytics.yearComparison.length > 1
+            ? [
+                { key: 'thirteenthPool', label: '13th Month Pool', color: 'var(--chart-2)' },
+                { key: 'actual', label: 'Christmas Actual', color: 'var(--chart-1)' },
+              ]
+            : [
+                { key: 'budget', label: 'Budget', color: 'var(--chart-2)' },
+                { key: 'actual', label: 'Actual', color: 'var(--chart-1)' },
+              ]
+        }
+        emptyMessage="No holiday months recorded yet."
+      />
 
       {/* ─── FULL-YEAR AUDIT LEDGER ──────────────────────────────────────── */}
       <Card>
@@ -315,7 +476,7 @@ export default function ChristmasAnalyticsView({
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search item or recipient..."
+                placeholder="Search item, recipient, card..."
                 className="h-9 sm:h-8 pl-8 text-xs"
                 aria-label="Search Christmas items"
               />
@@ -387,7 +548,6 @@ export default function ChristmasAnalyticsView({
                 <TableBody>
                   {filteredLedger.map((item) => {
                     const cat = getChristmasCategoryMeta(item.category);
-                    const fund = getChristmasFundingMeta(item.fundingSource);
                     return (
                       <TableRow key={`${item.monthKey}-${item.id}`}>
                         <TableCell className="text-xs font-mono tabular-nums text-muted-foreground whitespace-nowrap">
@@ -408,7 +568,7 @@ export default function ChristmasAnalyticsView({
                           {cat.shortLabel}
                         </TableCell>
                         <TableCell className="text-xs text-foreground whitespace-nowrap">
-                          {fund.label}
+                          {formatLedgerFunding(item)}
                         </TableCell>
                         <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
                           {formatPeso(item.budget, fakeMode)}
@@ -436,6 +596,22 @@ export default function ChristmasAnalyticsView({
           )}
         </CardContent>
       </Card>
+
+      {/* ─── WHOLE SEASON BUDGET CONFIG MODAL ────────────────────────────── */}
+      {canEditConfig && (
+        <ChristmasBudgetConfigModal
+          open={configOpen}
+          onOpenChange={setConfigOpen}
+          year={selectedYear}
+          budgetData={budgetData}
+          setBudgetData={setBudgetData}
+          yearSpent={cur.totalActual}
+          categorySpentByKey={categorySpentByKey}
+          fakeMode={fakeMode}
+          readOnly={readOnly}
+          canWrite={canWrite}
+        />
+      )}
     </div>
   );
 }

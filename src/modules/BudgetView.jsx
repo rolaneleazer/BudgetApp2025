@@ -4364,6 +4364,8 @@ export default function BudgetView({
               setBudgetData={setBudgetData}
               accounts={accounts}
               setAccounts={setAccounts}
+              debts={debts}
+              setDebts={setDebts}
               fakeMode={fakeMode}
               readOnly={readOnly}
               canWrite={canWrite}
