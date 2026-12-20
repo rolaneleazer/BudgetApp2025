@@ -35,6 +35,15 @@ import {
 import { cn, formatPeso, makeDefaultMonthData, makeDefaultPeriod } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
+import { saveTableOrderToBudgetData } from '@/lib/tableEngine';
 
 export default function TransactionsView({
   accounts = [],
@@ -112,9 +121,64 @@ export default function TransactionsView({
     });
   }, [allTx, filterSource, filterAccount, search]);
 
-  const txPagination = usePaginatedList(filtered, {
+  const txColumns = useMemo(
+    () => [
+      {
+        key: 'date',
+        label: 'Date',
+        type: 'date',
+        getValue: (tx) => tx.date || '',
+      },
+      {
+        key: 'description',
+        label: 'Description',
+        type: 'text',
+        getValue: (tx) => tx.description || 'Untitled',
+      },
+      {
+        key: 'accountName',
+        label: 'Account',
+        type: 'select',
+        getValue: (tx) => tx.accountName || '—',
+      },
+      {
+        key: 'sourceLabel',
+        label: 'Type',
+        type: 'select',
+        getValue: (tx) => tx.sourceLabel || 'Manual Debit',
+      },
+      {
+        key: 'amount',
+        label: 'Amount',
+        type: 'number',
+        align: 'right',
+        getValue: (tx) => {
+          const amt = Number(tx.amount) || 0;
+          return tx.isCredit ? amt : -amt;
+        },
+        getSortValue: (tx) => Number(tx.amount) || 0,
+      },
+    ],
+    []
+  );
+
+  const canReorderTx = Boolean(canUpdate && !readOnly && filtered.length > 1);
+  const txTable = useInteractiveTable({
+    tableId: 'transactions-ledger',
+    rows: filtered,
+    getRowId: (tx) => `${tx.source}-${tx.id}`,
+    columns: txColumns,
+    manualOrderIds: budgetData?.tableOrders?.['transactions-ledger'] || [],
+    canReorder: canReorderTx,
+    onSaveManualOrder: (nextIds) => {
+      saveTableOrderToBudgetData(setBudgetData, 'transactions-ledger', nextIds);
+      toast.success('Transaction order saved', { id: 'tx-order-saved' });
+    },
+  });
+
+  const txPagination = usePaginatedList(txTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: `${filterSource}|${filterAccount}|${search}`,
+    resetKey: `${filterSource}|${filterAccount}|${search}|${txTable.sortState.key}|${txTable.sortState.dir}|${txTable.activeFilterCount}`,
   });
 
   const openCreate = () => {
@@ -396,24 +460,44 @@ export default function TransactionsView({
             />
           ) : (
             <>
+              <TableActiveControlsBar table={txTable} className="mb-3 rounded-lg border border-border" />
+              {txTable.displayRows.length === 0 ? (
+                <EmptyState
+                  icon={ArrowLeftRight}
+                  title="No transactions match your column filters"
+                  description="Clear or adjust active column filters to see transactions."
+                  action={
+                    <Button variant="outline" size="sm" onClick={txTable.clearAllFilters}>
+                      Clear Column Filters
+                    </Button>
+                  }
+                />
+              ) : (
+              <>
               {/* Desktop Table */}
               <div className="hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead>Account</TableHead>
-                      <TableHead>Type</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+                      {canReorderTx && <TableDragHead />}
+                      {txColumns.map((col) => (
+                        <SortableFilterableHead key={col.key} col={col} table={txTable} />
+                      ))}
                       {canUpdate && !readOnly && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {txPagination.visibleItems.map((tx) => {
+                    {txPagination.visibleItems.map((tx, pageIdx) => {
                       const isConfirming = confirmDeleteId === tx.id;
+                      const visiblePos = (txPagination.page - 1) * txPagination.pageSize + pageIdx;
+                      const dragInfo = txTable.getRowDragProps(tx, visiblePos);
                       return (
-                        <TableRow key={tx.id}>
+                        <TableRow
+                          key={`${tx.source}-${tx.id}`}
+                          {...dragInfo.rowProps}
+                          className={getDragRowClassName(dragInfo)}
+                        >
+                          {canReorderTx && <TableDragCell handleProps={dragInfo.handleProps} />}
                           <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
                             {tx.date || '—'}
                           </TableCell>
@@ -549,6 +633,8 @@ export default function TransactionsView({
                 })}
               </div>
               <DataPagination pagination={txPagination} itemLabel="transactions" />
+              </>
+              )}
             </>
           )}
         </CardContent>

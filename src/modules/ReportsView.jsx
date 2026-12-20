@@ -30,6 +30,15 @@ import {
 } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
+import { saveTableOrderToBudgetData } from '@/lib/tableEngine';
 
 const CAT_COLORS = {
   Fixed: 'var(--chart-2)',
@@ -40,9 +49,12 @@ const CAT_COLORS = {
 
 export default function ReportsView({
   budgetData = {},
+  setBudgetData,
   accounts = [],
   debts = [],
   fakeMode = false,
+  readOnly = false,
+  canUpdate = true,
 }) {
   const [range, setRange] = useState('6m');
 
@@ -74,9 +86,33 @@ export default function ReportsView({
   }, [selectedKeys, budgetData, otConfig]);
 
   const reversedRows = useMemo(() => [...rows].reverse(), [rows]);
-  const ledgerPagination = usePaginatedList(reversedRows, {
+
+  const ledgerColumns = useMemo(
+    () => [
+      { key: 'key', label: 'Month', type: 'date', dateGranularity: 'month', getValue: (r) => r.key },
+      { key: 'income', label: 'Income', type: 'number', align: 'right', getValue: (r) => r.income },
+      { key: 'otIncome', label: 'Net OT', type: 'number', align: 'right', getValue: (r) => r.otIncome },
+      { key: 'expenses', label: 'Expenses', type: 'number', align: 'right', getValue: (r) => r.expenses },
+      { key: 'savings', label: 'Net Savings', type: 'number', align: 'right', getValue: (r) => r.savings },
+      { key: 'savingsRate', label: 'Rate', type: 'number', align: 'right', getValue: (r) => r.savingsRate },
+    ],
+    []
+  );
+
+  const ledgerTable = useInteractiveTable({
+    tableId: 'reports-monthly-ledger',
+    rows: reversedRows,
+    getRowId: (r) => r.key,
+    columns: ledgerColumns,
+    manualOrderIds: budgetData?.tableOrders?.['reports-monthly-ledger'] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, 'reports-monthly-ledger', nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const ledgerPagination = usePaginatedList(ledgerTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: range,
+    resetKey: `${range}-${ledgerTable.sortState?.key || ''}-${ledgerTable.sortState?.dir || ''}-${ledgerTable.activeFilterCount}`,
   });
 
   const totals = useMemo(() => {
@@ -234,39 +270,65 @@ export default function ReportsView({
         <CardContent>
           {/* Desktop Table */}
           <div className="hidden md:block">
+            <TableActiveControlsBar table={ledgerTable} className="rounded-t-lg border-x border-t" />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Month</TableHead>
-                  <TableHead className="text-right">Income</TableHead>
-                  <TableHead className="text-right">Net OT</TableHead>
-                  <TableHead className="text-right">Expenses</TableHead>
-                  <TableHead className="text-right">Net Savings</TableHead>
-                  <TableHead className="text-right">Rate</TableHead>
+                  <TableDragHead />
+                  {ledgerColumns.map((col) => (
+                    <SortableFilterableHead key={col.key} col={col} table={ledgerTable} />
+                  ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {ledgerPagination.visibleItems.map((r) => (
-                  <TableRow key={r.key}>
-                    <TableCell className="font-medium">{r.fullLabel}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">{formatPeso(r.income, fakeMode)}</TableCell>
-                    <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                      {formatPeso(r.otIncome, fakeMode)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">{formatPeso(r.expenses, fakeMode)}</TableCell>
+                {ledgerPagination.visibleItems.length === 0 ? (
+                  <TableRow>
                     <TableCell
-                      className={cn(
-                        'text-right font-mono font-semibold tabular-nums',
-                        r.savings >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                      )}
+                      colSpan={ledgerColumns.length + 1}
+                      className="py-8 text-center text-xs text-muted-foreground"
                     >
-                      {formatPeso(r.savings, fakeMode)}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs tabular-nums">
-                      {r.savingsRate.toFixed(1)}%
+                      No months match the active column filters.{' '}
+                      <button
+                        type="button"
+                        onClick={ledgerTable.clearAllFilters}
+                        className="text-primary font-medium hover:underline cursor-pointer"
+                      >
+                        Clear column filters
+                      </button>
                     </TableCell>
                   </TableRow>
-                ))}
+                ) : (
+                  ledgerPagination.visibleItems.map((r, idx) => {
+                    const absIdx = (ledgerPagination.page - 1) * ledgerPagination.pageSize + idx;
+                    const drag = ledgerTable.getRowDragProps(r, absIdx);
+                    return (
+                      <TableRow
+                        key={r.key}
+                        {...drag.rowProps}
+                        className={getDragRowClassName(drag)}
+                      >
+                        <TableDragCell handleProps={drag.handleProps} />
+                        <TableCell className="font-medium">{r.fullLabel}</TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{formatPeso(r.income, fakeMode)}</TableCell>
+                        <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                          {formatPeso(r.otIncome, fakeMode)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">{formatPeso(r.expenses, fakeMode)}</TableCell>
+                        <TableCell
+                          className={cn(
+                            'text-right font-mono font-semibold tabular-nums',
+                            r.savings >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                          )}
+                        >
+                          {formatPeso(r.savings, fakeMode)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs tabular-nums">
+                          {r.savingsRate.toFixed(1)}%
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
           </div>

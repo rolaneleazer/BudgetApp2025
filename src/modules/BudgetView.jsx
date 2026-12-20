@@ -30,6 +30,14 @@ import {
   Gift,
 } from 'lucide-react';
 import ChristmasBudgetPanel from '@/components/budget/ChristmasBudgetPanel';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1922,10 +1930,52 @@ export default function BudgetView({
       });
   }, [periodData.expenses, onlyUnpaid, onlyOffset]);
 
-  const expensesPagination = usePaginatedList(visibleExpenses, {
-    defaultPageSize: 20,
-    resetKey: `${monthKey}|${periodKey}|${onlyUnpaid}|${onlyOffset}`,
-  });
+  const expenseTableColumns = useMemo(
+    () => [
+      {
+        key: 'done',
+        label: 'Paid',
+        type: 'boolean',
+        getValue: (r) => Boolean(r.item.done),
+        getFilterLabel: (r) => (r.item.done ? 'Paid' : 'Unpaid'),
+      },
+      {
+        key: 'name',
+        label: 'Expense',
+        type: 'text',
+        getValue: (r) => r.item.name || '',
+        getFilterValue: (r) => `${r.item.name || ''} ${r.item.note || ''}`,
+      },
+      {
+        key: 'category',
+        label: 'Category',
+        type: 'select',
+        getValue: (r) => r.meta.category,
+      },
+      {
+        key: 'budget',
+        label: 'Budget',
+        type: 'number',
+        align: 'right',
+        getValue: (r) => r.meta.budget,
+      },
+      {
+        key: 'actual',
+        label: 'Actual',
+        type: 'number',
+        align: 'right',
+        getValue: (r) => r.meta.actual,
+      },
+      {
+        key: 'variance',
+        label: 'Status / Variance',
+        type: 'number',
+        align: 'right',
+        getValue: (r) => r.meta.diff,
+      },
+    ],
+    []
+  );
 
   const canReorderExpenses = Boolean(canUpdate && !readOnly && visibleExpenses.length > 1);
 
@@ -1939,10 +1989,30 @@ export default function BudgetView({
     toast.success('Bill order saved', { id: 'bill-order-saved' });
   };
 
+  const expensesTable = useInteractiveTable({
+    tableId: 'monthly-budget-expenses',
+    rows: visibleExpenses,
+    getRowId: (r) => String(r.idx),
+    columns: expenseTableColumns,
+    canReorder: canReorderExpenses,
+    onReorderDirect: (fromVisIdx, toVisIdx) => {
+      const fromEntry = visibleExpenses[fromVisIdx];
+      const toEntry = visibleExpenses[toVisIdx];
+      if (fromEntry && toEntry) {
+        handleReorderExpenses(fromEntry.idx, toEntry.idx);
+      }
+    },
+  });
+
+  const expensesPagination = usePaginatedList(expensesTable.displayRows, {
+    defaultPageSize: 20,
+    resetKey: `${monthKey}|${periodKey}|${onlyUnpaid}|${onlyOffset}|${expensesTable.sortState.key}|${expensesTable.sortState.dir}|${expensesTable.activeFilterCount}`,
+  });
+
   const handleStepVisibleExpense = (visiblePos, delta) => {
-    if (!canReorderExpenses) return;
-    const currentEntry = visibleExpenses[visiblePos];
-    const targetEntry = visibleExpenses[visiblePos + delta];
+    if (!canReorderExpenses || !expensesTable.isManualOrder) return;
+    const currentEntry = expensesTable.displayRows[visiblePos];
+    const targetEntry = expensesTable.displayRows[visiblePos + delta];
     if (!currentEntry || !targetEntry) return;
     handleReorderExpenses(currentEntry.idx, targetEntry.idx);
   };
@@ -3464,35 +3534,41 @@ export default function BudgetView({
                   />
                 ) : (
                   <>
+                    <TableActiveControlsBar table={expensesTable} className="rounded-lg border border-border" />
+                    {expensesTable.displayRows.length === 0 ? (
+                      <EmptyState
+                        icon={CalendarRange}
+                        title="No bills match your column filters"
+                        description="Adjust or clear your active column filters to see planned expenses."
+                        action={
+                          <Button size="sm" variant="outline" onClick={expensesTable.clearAllFilters}>
+                            Clear Column Filters
+                          </Button>
+                        }
+                      />
+                    ) : (
+                    <>
                     {/* Desktop Table */}
                     <div className="hidden md:block">
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            {canReorderExpenses && <TableHead className="w-9 px-2" aria-label="Reorder" />}
-                            <TableHead className="w-12">Paid</TableHead>
-                            <TableHead>Expense</TableHead>
-                            <TableHead>Category</TableHead>
-                            <TableHead className="text-right">Budget</TableHead>
-                            <TableHead className="text-right">Actual</TableHead>
-                            <TableHead className="text-right">Status / Variance</TableHead>
+                            {canReorderExpenses && <TableDragHead />}
+                            <SortableFilterableHead col={expenseTableColumns[0]} table={expensesTable} className="w-16" />
+                            <SortableFilterableHead col={expenseTableColumns[1]} table={expensesTable} />
+                            <SortableFilterableHead col={expenseTableColumns[2]} table={expensesTable} />
+                            <SortableFilterableHead col={expenseTableColumns[3]} table={expensesTable} />
+                            <SortableFilterableHead col={expenseTableColumns[4]} table={expensesTable} />
+                            <SortableFilterableHead col={expenseTableColumns[5]} table={expensesTable} />
                             {canUpdate && !readOnly && <TableHead className="text-right">Actions</TableHead>}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {expensesPagination.visibleItems.map(({ item, idx, meta, offsetMeta }, pageRowIdx) => {
+                          {expensesPagination.visibleItems.map((rowEntry, pageRowIdx) => {
+                            const { item, idx, meta, offsetMeta } = rowEntry;
                             const visiblePos = (expensesPagination.page - 1) * expensesPagination.pageSize + pageRowIdx;
                             const isConfirming = confirmDeleteIdx === idx;
-                            const isDraggingRow = draggingExpenseIdx === idx;
-                            const isDropTargetRow =
-                              dragOverExpenseIdx === idx &&
-                              draggingExpenseIdx !== null &&
-                              draggingExpenseIdx !== idx;
-                            const dropIndicatorClass = isDropTargetRow
-                              ? draggingExpenseIdx > idx
-                                ? 'border-t-2 border-t-primary bg-primary/[0.04]'
-                                : 'border-b-2 border-b-primary bg-primary/[0.04]'
-                              : '';
+                            const dragInfo = expensesTable.getRowDragProps(rowEntry, visiblePos);
                             const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
                             const rolledInfo = item.carryOverTo;
                             const carriedFromInfo = item.carryOverFrom;
@@ -3510,77 +3586,13 @@ export default function BudgetView({
                             return (
                               <TableRow
                                 key={`${item.name}-${idx}`}
-                                draggable={canReorderExpenses && armedExpenseIdx === idx}
-                                onDragStart={(e) => {
-                                  if (!canReorderExpenses) return;
-                                  setDraggingExpenseIdx(idx);
-                                  e.dataTransfer.effectAllowed = 'move';
-                                  e.dataTransfer.setData('text/plain', String(idx));
-                                }}
-                                onDragOver={(e) => {
-                                  if (!canReorderExpenses || draggingExpenseIdx === null || draggingExpenseIdx === idx) return;
-                                  e.preventDefault();
-                                  e.dataTransfer.dropEffect = 'move';
-                                  if (dragOverExpenseIdx !== idx) setDragOverExpenseIdx(idx);
-                                }}
-                                onDragLeave={(e) => {
-                                  if (!e.currentTarget.contains(e.relatedTarget) && dragOverExpenseIdx === idx) {
-                                    setDragOverExpenseIdx(null);
-                                  }
-                                }}
-                                onDrop={(e) => {
-                                  if (!canReorderExpenses) return;
-                                  e.preventDefault();
-                                  const raw = e.dataTransfer.getData('text/plain');
-                                  const fromIdx =
-                                    draggingExpenseIdx !== null
-                                      ? draggingExpenseIdx
-                                      : raw !== ''
-                                        ? Number(raw)
-                                        : null;
-                                  if (fromIdx !== null && !Number.isNaN(fromIdx) && fromIdx !== idx) {
-                                    handleReorderExpenses(fromIdx, idx);
-                                  }
-                                  setDraggingExpenseIdx(null);
-                                  setDragOverExpenseIdx(null);
-                                  setArmedExpenseIdx(null);
-                                }}
-                                onDragEnd={() => {
-                                  setDraggingExpenseIdx(null);
-                                  setDragOverExpenseIdx(null);
-                                  setArmedExpenseIdx(null);
-                                }}
+                                {...dragInfo.rowProps}
                                 className={cn(
                                   item.done && !meta.isPartial && 'opacity-65',
-                                  isDraggingRow && 'opacity-45',
-                                  dropIndicatorClass
+                                  getDragRowClassName(dragInfo)
                                 )}
                               >
-                                {canReorderExpenses && (
-                                  <TableCell className="w-9 px-2">
-                                    <button
-                                      type="button"
-                                      onMouseDown={() => setArmedExpenseIdx(idx)}
-                                      onMouseUp={() => {
-                                        if (draggingExpenseIdx === null) setArmedExpenseIdx(null);
-                                      }}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'ArrowUp') {
-                                          e.preventDefault();
-                                          handleStepVisibleExpense(visiblePos, -1);
-                                        } else if (e.key === 'ArrowDown') {
-                                          e.preventDefault();
-                                          handleStepVisibleExpense(visiblePos, 1);
-                                        }
-                                      }}
-                                      title="Drag to reorder row (or press Up/Down arrows)"
-                                      aria-label={`Reorder ${item.name}`}
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-secondary hover:text-foreground transition-colors cursor-grab active:cursor-grabbing"
-                                    >
-                                      <GripVertical className="h-3.5 w-3.5" />
-                                    </button>
-                                  </TableCell>
-                                )}
+                                {canReorderExpenses && <TableDragCell handleProps={dragInfo.handleProps} />}
                                 <TableCell className="w-12">
                                   <Checkbox
                                     checked={Boolean(item.done)}
@@ -4008,6 +4020,8 @@ export default function BudgetView({
                       })}
                     </div>
                     <DataPagination pagination={expensesPagination} itemLabel="expenses" />
+                    </>
+                    )}
                   </>
                 )}
               </CardContent>

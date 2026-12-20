@@ -27,6 +27,15 @@ import {
 } from '@/components/ui/primitives';
 import ChristmasBudgetConfigModal from '@/components/budget/ChristmasBudgetConfigModal';
 import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
+import { saveTableOrderToBudgetData } from '@/lib/tableEngine';
 import {
   CHRISTMAS_CATEGORIES,
   CHRISTMAS_FUNDING_SOURCES,
@@ -148,6 +157,79 @@ export default function ChristmasAnalyticsView({
       return true;
     });
   }, [cur.allItems, catFilter, fundingFilter, searchQuery, debtsById]);
+
+  const ledgerColumns = useMemo(
+    () => [
+      {
+        key: 'month',
+        label: 'Month',
+        type: 'date',
+        dateGranularity: 'month',
+        getValue: (item) => item.monthKey,
+        getSortValue: (item) => item.monthKey,
+      },
+      {
+        key: 'name',
+        label: 'Expense',
+        type: 'text',
+        getValue: (item) => item.name || '',
+        getFilterValue: (item) => `${item.name || ''} ${item.note || ''}`,
+      },
+      {
+        key: 'recipient',
+        label: 'Recipient',
+        type: 'text',
+        getValue: (item) => item.recipient || '',
+      },
+      {
+        key: 'category',
+        label: 'Category',
+        type: 'select',
+        getValue: (item) => getChristmasCategoryMeta(item.category).shortLabel,
+      },
+      {
+        key: 'fundingSource',
+        label: 'Funding Source',
+        type: 'select',
+        getValue: (item) => getChristmasFundingMeta(item.fundingSource).label,
+      },
+      {
+        key: 'budget',
+        label: 'Budget',
+        type: 'number',
+        align: 'right',
+        getValue: (item) => Number(item.budget) || 0,
+      },
+      {
+        key: 'amount',
+        label: 'Actual',
+        type: 'number',
+        align: 'right',
+        getValue: (item) => Number(item.amount) || 0,
+      },
+      {
+        key: 'status',
+        label: 'Status',
+        type: 'boolean',
+        align: 'right',
+        getValue: (item) => Boolean(item.done),
+        getFilterLabel: (item) => (item.done ? 'Paid' : 'Pending'),
+      },
+    ],
+    []
+  );
+
+  const ledgerOrderKey = `christmas-analytics-ledger-${selectedYear}`;
+  const ledgerTable = useInteractiveTable({
+    tableId: ledgerOrderKey,
+    rows: filteredLedger,
+    getRowId: (item) => `${item.monthKey}-${item.id}`,
+    columns: ledgerColumns,
+    manualOrderIds: budgetData?.tableOrders?.[ledgerOrderKey] || [],
+    canReorder: canEditConfig,
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, ledgerOrderKey, nextIds),
+  });
 
   const maxCardAmount = useMemo(
     () => cur.byCard.reduce((mx, c) => Math.max(mx, c.amount), 0),
@@ -531,25 +613,43 @@ export default function ChristmasAnalyticsView({
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Month</TableHead>
-                    <TableHead>Expense</TableHead>
-                    <TableHead>Recipient</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Funding Source</TableHead>
-                    <TableHead className="text-right">Budget</TableHead>
-                    <TableHead className="text-right">Actual</TableHead>
-                    <TableHead className="text-right">Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredLedger.map((item) => {
-                    const cat = getChristmasCategoryMeta(item.category);
-                    return (
-                      <TableRow key={`${item.monthKey}-${item.id}`}>
+            <>
+              <TableActiveControlsBar table={ledgerTable} />
+              {ledgerTable.displayRows.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    icon={Gift}
+                    title="No ledger entries match your column filters"
+                    description="Clear or adjust active column filters to view all items."
+                    action={
+                      <Button type="button" variant="outline" onClick={ledgerTable.clearAllFilters}>
+                        Clear Column Filters
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        {canEditConfig && <TableDragHead />}
+                        {ledgerColumns.map((col) => (
+                          <SortableFilterableHead key={col.key} col={col} table={ledgerTable} />
+                        ))}
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {ledgerTable.displayRows.map((item, visibleIdx) => {
+                        const cat = getChristmasCategoryMeta(item.category);
+                        const dragInfo = ledgerTable.getRowDragProps(item, visibleIdx);
+                        return (
+                          <TableRow
+                            key={`${item.monthKey}-${item.id}`}
+                            {...dragInfo.rowProps}
+                            className={getDragRowClassName(dragInfo)}
+                          >
+                            {canEditConfig && <TableDragCell handleProps={dragInfo.handleProps} />}
                         <TableCell className="text-xs font-mono tabular-nums text-muted-foreground whitespace-nowrap">
                           {item.monthLabel}
                         </TableCell>
@@ -593,6 +693,8 @@ export default function ChristmasAnalyticsView({
                 </TableBody>
               </Table>
             </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>

@@ -46,6 +46,15 @@ import {
 } from '@/components/ui/primitives';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
+import { saveTableOrderToBudgetData } from '@/lib/tableEngine';
 import {
   cn,
   formatPeso,
@@ -437,9 +446,37 @@ export default function AccountDashboardView({
     });
   }, [scopedTransactions, flowFilter, sourceFilter, searchQuery]);
 
-  const logsPagination = usePaginatedList(filteredLogs, {
+  const logsColumns = useMemo(
+    () => [
+      { key: 'date', label: 'Date', type: 'date', getValue: (tx) => tx.date || '' },
+      { key: 'accountName', label: 'Account', type: 'select', getValue: (tx) => tx.accountName || '—' },
+      { key: 'description', label: 'Description', type: 'text', getValue: (tx) => tx.description || '' },
+      { key: 'sourceLabel', label: 'Flow', type: 'select', getValue: (tx) => tx.sourceLabel || '' },
+      {
+        key: 'amount',
+        label: 'Amount',
+        type: 'number',
+        align: 'right',
+        getValue: (tx) => (tx.isCredit ? 1 : -1) * (Number(tx.amount) || 0),
+      },
+    ],
+    []
+  );
+
+  const logsTable = useInteractiveTable({
+    tableId: 'account-dashboard-logs',
+    rows: filteredLogs,
+    getRowId: (tx) => tx.id,
+    columns: logsColumns,
+    manualOrderIds: budgetData?.tableOrders?.['account-dashboard-logs'] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, 'account-dashboard-logs', nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const logsPagination = usePaginatedList(logsTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: `${selectedAccFilter}-${periodRange}-${customFrom}-${customTo}-${flowFilter}-${sourceFilter}-${searchQuery}`,
+    resetKey: `${selectedAccFilter}-${periodRange}-${customFrom}-${customTo}-${flowFilter}-${sourceFilter}-${searchQuery}-${logsTable.sortState?.key || ''}-${logsTable.sortState?.dir || ''}-${logsTable.activeFilterCount}`,
   });
 
   // Passbook modal data (with running balance computed chronologically!)
@@ -469,9 +506,44 @@ export default function AccountDashboardView({
     });
   }, [passbookAccount, allTransactions, passbookFlow, passbookSearch]);
 
-  const passbookPagination = usePaginatedList(passbookEntries, {
+  const passbookTableId = `account-dashboard-passbook-${passbookAccId || 'default'}`;
+
+  const passbookColumns = useMemo(
+    () => [
+      { key: 'date', label: 'Date', type: 'date', getValue: (tx) => tx.date || '' },
+      { key: 'description', label: 'Description', type: 'text', getValue: (tx) => tx.description || '' },
+      {
+        key: 'amount',
+        label: 'In / Out',
+        type: 'number',
+        align: 'right',
+        getValue: (tx) => (tx.isCredit ? 1 : -1) * (Number(tx.amount) || 0),
+      },
+      {
+        key: 'balanceAfter',
+        label: 'Running Balance',
+        type: 'number',
+        align: 'right',
+        getValue: (tx) => Number(tx.balanceAfter) || 0,
+      },
+    ],
+    []
+  );
+
+  const passbookTable = useInteractiveTable({
+    tableId: passbookTableId,
+    rows: passbookEntries,
+    getRowId: (tx) => tx.id,
+    columns: passbookColumns,
+    manualOrderIds: budgetData?.tableOrders?.[passbookTableId] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, passbookTableId, nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const passbookPagination = usePaginatedList(passbookTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: `${passbookAccId}-${passbookFlow}-${passbookSearch}`,
+    resetKey: `${passbookAccId}-${passbookFlow}-${passbookSearch}-${passbookTable.sortState?.key || ''}-${passbookTable.sortState?.dir || ''}-${passbookTable.activeFilterCount}`,
   });
 
   // Quick Money In / Out Handlers
@@ -1256,80 +1328,105 @@ export default function AccountDashboardView({
             <>
               {/* Desktop Paginated Table */}
               <div className="hidden md:block">
+                <TableActiveControlsBar table={logsTable} className="rounded-t-lg border-x border-t" />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Account</TableHead>
-                      <TableHead>Description</TableHead>
-                      <TableHead>Flow</TableHead>
-                      <TableHead className="text-right">Amount</TableHead>
+                      <TableDragHead />
+                      {logsColumns.map((col) => (
+                        <SortableFilterableHead key={col.key} col={col} table={logsTable} />
+                      ))}
                       {canUpdate && !readOnly && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {logsPagination.visibleItems.map((tx) => {
-                      const isConfirming = confirmDeleteId === tx.id;
-                      return (
-                        <TableRow key={tx.id}>
-                          <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                            {tx.date || '—'}
-                          </TableCell>
-                          <TableCell className="text-xs font-medium whitespace-nowrap">
-                            {tx.accountName || '—'}
-                          </TableCell>
-                          <TableCell className="font-medium max-w-[280px] truncate">
-                            {tx.description || 'Untitled'}
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {tx.sourceLabel}
-                          </TableCell>
-                          <TableCell
-                            className={cn(
-                              'text-right font-mono font-semibold tabular-nums whitespace-nowrap',
-                              tx.isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                            )}
+                    {logsPagination.visibleItems.length === 0 ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={logsColumns.length + (canUpdate && !readOnly ? 2 : 1)}
+                          className="py-8 text-center text-xs text-muted-foreground"
+                        >
+                          No logs match the active column filters.{' '}
+                          <button
+                            type="button"
+                            onClick={logsTable.clearAllFilters}
+                            className="text-primary font-medium hover:underline cursor-pointer"
                           >
-                            {tx.isCredit ? '+' : '-'}
-                            {formatPeso(tx.amount, masked)}
-                          </TableCell>
-                          {canUpdate && !readOnly && (
-                            <TableCell className="text-right">
-                              <div className="inline-flex items-center gap-1">
-                                {isConfirming ? (
-                                  <>
-                                    <Button variant="destructiveSolid" size="xs" onClick={() => handleDeleteTx(tx)}>
-                                      <Check className="h-3.5 w-3.5" />
-                                      Confirm
-                                    </Button>
-                                    <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel">
-                                      <X className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </>
-                                ) : (
-                                  <>
-                                    {tx.source === 'manual' && (
-                                      <Button variant="ghost" size="iconSm" onClick={() => openEditTx(tx)} aria-label="Edit entry">
-                                        <Pencil className="h-3.5 w-3.5" />
-                                      </Button>
-                                    )}
-                                    <Button
-                                      variant="ghost"
-                                      size="iconSm"
-                                      className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                      onClick={() => setConfirmDeleteId(tx.id)}
-                                      aria-label="Delete entry"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
+                            Clear column filters
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      logsPagination.visibleItems.map((tx, idx) => {
+                        const isConfirming = confirmDeleteId === tx.id;
+                        const absIdx = (logsPagination.page - 1) * logsPagination.pageSize + idx;
+                        const drag = logsTable.getRowDragProps(tx, absIdx);
+                        return (
+                          <TableRow
+                            key={tx.id}
+                            {...drag.rowProps}
+                            className={getDragRowClassName(drag)}
+                          >
+                            <TableDragCell handleProps={drag.handleProps} />
+                            <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                              {tx.date || '—'}
                             </TableCell>
-                          )}
-                        </TableRow>
-                      );
-                    })}
+                            <TableCell className="text-xs font-medium whitespace-nowrap">
+                              {tx.accountName || '—'}
+                            </TableCell>
+                            <TableCell className="font-medium max-w-[280px] truncate">
+                              {tx.description || 'Untitled'}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
+                              {tx.sourceLabel}
+                            </TableCell>
+                            <TableCell
+                              className={cn(
+                                'text-right font-mono font-semibold tabular-nums whitespace-nowrap',
+                                tx.isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                              )}
+                            >
+                              {tx.isCredit ? '+' : '-'}
+                              {formatPeso(tx.amount, masked)}
+                            </TableCell>
+                            {canUpdate && !readOnly && (
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  {isConfirming ? (
+                                    <>
+                                      <Button variant="destructiveSolid" size="xs" onClick={() => handleDeleteTx(tx)}>
+                                        <Check className="h-3.5 w-3.5" />
+                                        Confirm
+                                      </Button>
+                                      <Button variant="ghost" size="iconSm" onClick={() => setConfirmDeleteId(null)} aria-label="Cancel">
+                                        <X className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      {tx.source === 'manual' && (
+                                        <Button variant="ghost" size="iconSm" onClick={() => openEditTx(tx)} aria-label="Edit entry">
+                                          <Pencil className="h-3.5 w-3.5" />
+                                        </Button>
+                                      )}
+                                      <Button
+                                        variant="ghost"
+                                        size="iconSm"
+                                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                                        onClick={() => setConfirmDeleteId(tx.id)}
+                                        aria-label="Delete entry"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </>
+                                  )}
+                                </div>
+                              </TableCell>
+                            )}
+                          </TableRow>
+                        );
+                      })
+                    )}
                   </TableBody>
                 </Table>
               </div>
@@ -1482,38 +1579,67 @@ export default function AccountDashboardView({
                   ) : (
                     <>
                       <div className="hidden md:block">
+                        <TableActiveControlsBar table={passbookTable} className="rounded-t-lg border-x border-t" />
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead>Date</TableHead>
-                              <TableHead>Description</TableHead>
-                              <TableHead className="text-right">In / Out</TableHead>
-                              <TableHead className="text-right">Running Balance</TableHead>
+                              <TableDragHead />
+                              {passbookColumns.map((col) => (
+                                <SortableFilterableHead key={col.key} col={col} table={passbookTable} />
+                              ))}
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {passbookPagination.visibleItems.map((tx) => (
-                              <TableRow key={tx.id}>
-                                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                                  {tx.date || '—'}
-                                </TableCell>
-                                <TableCell className="font-medium max-w-[240px] truncate">
-                                  {tx.description || 'Untitled'}
-                                </TableCell>
+                            {passbookPagination.visibleItems.length === 0 ? (
+                              <TableRow>
                                 <TableCell
-                                  className={cn(
-                                    'text-right font-mono font-semibold tabular-nums whitespace-nowrap',
-                                    tx.isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                                  )}
+                                  colSpan={passbookColumns.length + 1}
+                                  className="py-8 text-center text-xs text-muted-foreground"
                                 >
-                                  {tx.isCredit ? '+' : '-'}
-                                  {formatPeso(tx.amount, masked)}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                                  {formatPeso(tx.balanceAfter, masked)}
+                                  No passbook entries match the active column filters.{' '}
+                                  <button
+                                    type="button"
+                                    onClick={passbookTable.clearAllFilters}
+                                    className="text-primary font-medium hover:underline cursor-pointer"
+                                  >
+                                    Clear column filters
+                                  </button>
                                 </TableCell>
                               </TableRow>
-                            ))}
+                            ) : (
+                              passbookPagination.visibleItems.map((tx, idx) => {
+                                const absIdx =
+                                  (passbookPagination.page - 1) * passbookPagination.pageSize + idx;
+                                const drag = passbookTable.getRowDragProps(tx, absIdx);
+                                return (
+                                  <TableRow
+                                    key={tx.id}
+                                    {...drag.rowProps}
+                                    className={getDragRowClassName(drag)}
+                                  >
+                                    <TableDragCell handleProps={drag.handleProps} />
+                                    <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                      {tx.date || '—'}
+                                    </TableCell>
+                                    <TableCell className="font-medium max-w-[240px] truncate">
+                                      {tx.description || 'Untitled'}
+                                    </TableCell>
+                                    <TableCell
+                                      className={cn(
+                                        'text-right font-mono font-semibold tabular-nums whitespace-nowrap',
+                                        tx.isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                                      )}
+                                    >
+                                      {tx.isCredit ? '+' : '-'}
+                                      {formatPeso(tx.amount, masked)}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                      {formatPeso(tx.balanceAfter, masked)}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })
+                            )}
                           </TableBody>
                         </Table>
                       </div>

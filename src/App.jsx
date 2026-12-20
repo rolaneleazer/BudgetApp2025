@@ -25,6 +25,24 @@ import AccountDashboardView from "./modules/AccountDashboardView";
 import AdminPanelView from "./modules/AdminPanelView";
 import { usePaginatedList } from "./hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
+import useInteractiveTable from "./hooks/useInteractiveTable";
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from "./components/ui/DataTableControls";
+import { saveTableOrderToBudgetData } from "./lib/tableEngine";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "./components/ui/primitives";
+import { reorderById } from "./lib/utils";
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const OT_RATES = { weekday: 783.05, weekend: 814.37, weekendOt: 1058.68 };
@@ -1890,24 +1908,67 @@ function PeriodDetail({ data, summary }) {
   );
 }
 
-function HistoryTab({ budgetData, sm }) {
+function HistoryTab({ budgetData, setBudgetData, sm, readOnly = false, canUpdate = true }) {
   const [expanded, setExpanded] = useState(null);
   const [filterYear, setFilterYear] = useState('all');
 
-  const allRows = Object.keys(budgetData).filter(k => /^\d{4}-\d{2}$/.test(k)).map(key => {
-    const mt = calcMonth(budgetData[key]);
-    return { key, label: displayKey(key), year: parseKey(key).year, ...mt };
-  }).sort((a, b) => b.key.localeCompare(a.key));
+  const allRows = useMemo(
+    () =>
+      Object.keys(budgetData)
+        .filter((k) => /^\d{4}-\d{2}$/.test(k))
+        .map((key) => {
+          const mt = calcMonth(budgetData[key]);
+          return { key, label: displayKey(key), year: parseKey(key).year, ...mt };
+        })
+        .sort((a, b) => b.key.localeCompare(a.key)),
+    [budgetData]
+  );
 
-  const years = ['all', ...[...new Set(allRows.map(r => r.year))].sort((a, b) => b - a)];
-  const filtered = filterYear === 'all' ? allRows : allRows.filter(r => r.year === filterYear);
-  const historyPagination = usePaginatedList(filtered, { defaultPageSize: 20, resetKey: String(filterYear) });
-  const totI = filtered.reduce((s, r) => s + r.income, 0);
-  const totE = filtered.reduce((s, r) => s + r.expenses, 0);
-  const totS = filtered.reduce((s, r) => s + r.savings, 0);
-  const totOT = filtered.reduce((s, r) => s + r.otIncome, 0);
-  const byYear = historyPagination.visibleItems.reduce((g, r) => { (g[r.year] = g[r.year] || []).push(r); return g; }, {});
-  const rc = r => r.savingsRate >= 25 ? C.green : r.savingsRate >= 10 ? C.amber : C.red;
+  const years = useMemo(
+    () => ['all', ...[...new Set(allRows.map((r) => r.year))].sort((a, b) => b - a)],
+    [allRows]
+  );
+
+  const filtered = useMemo(
+    () => (filterYear === 'all' ? allRows : allRows.filter((r) => r.year === filterYear)),
+    [allRows, filterYear]
+  );
+
+  const historyColumns = useMemo(
+    () => [
+      { key: 'key', label: 'Month', type: 'date', dateGranularity: 'month', getValue: (r) => r.key },
+      { key: 'income', label: 'Income', type: 'number', align: 'right', getValue: (r) => r.income },
+      { key: 'otIncome', label: 'OT Income', type: 'number', align: 'right', getValue: (r) => r.otIncome },
+      { key: 'otHours', label: 'OT Hrs', type: 'number', align: 'right', getValue: (r) => r.otHours },
+      { key: 'expenses', label: 'Expenses', type: 'number', align: 'right', getValue: (r) => r.expenses },
+      { key: 'savings', label: 'Net Savings', type: 'number', align: 'right', getValue: (r) => r.savings },
+      { key: 'savingsRate', label: 'Rate', type: 'number', align: 'right', getValue: (r) => r.savingsRate },
+    ],
+    []
+  );
+
+  const historyTable = useInteractiveTable({
+    tableId: 'budget-history-table',
+    rows: filtered,
+    getRowId: (r) => r.key,
+    columns: historyColumns,
+    manualOrderIds: budgetData?.tableOrders?.['budget-history-table'] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, 'budget-history-table', nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const historyPagination = usePaginatedList(historyTable.displayRows, {
+    defaultPageSize: 20,
+    resetKey: `${filterYear}-${historyTable.sortState?.key || ''}-${historyTable.sortState?.dir || ''}-${historyTable.activeFilterCount}`,
+  });
+
+  const totI = historyTable.displayRows.reduce((s, r) => s + r.income, 0);
+  const totE = historyTable.displayRows.reduce((s, r) => s + r.expenses, 0);
+  const totS = historyTable.displayRows.reduce((s, r) => s + r.savings, 0);
+  const totOT = historyTable.displayRows.reduce((s, r) => s + r.otIncome, 0);
+  const totOTHrs = historyTable.displayRows.reduce((s, r) => s + (r.otHours || 0), 0);
+  const rc = (r) => (r.savingsRate >= 25 ? C.green : r.savingsRate >= 10 ? C.amber : C.red);
 
   return (
     <div>
@@ -1921,8 +1982,21 @@ function HistoryTab({ budgetData, sm }) {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14, alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ fontSize: 12, color: C.muted }}>Year:</span>
-          {years.map(y => (
-            <button key={y} onClick={() => setFilterYear(y)} style={{ padding: '5px 12px', borderRadius: 14, border: `1px solid ${filterYear === y ? C.green : C.border}`, background: filterYear === y ? 'rgba(63,185,80,0.15)' : 'transparent', color: filterYear === y ? C.green : C.muted, cursor: 'pointer', fontSize: 12, fontWeight: filterYear === y ? 600 : 400 }}>
+          {years.map((y) => (
+            <button
+              key={y}
+              onClick={() => setFilterYear(y)}
+              style={{
+                padding: '5px 12px',
+                borderRadius: 14,
+                border: `1px solid ${filterYear === y ? C.green : C.border}`,
+                background: filterYear === y ? 'rgba(63,185,80,0.15)' : 'transparent',
+                color: filterYear === y ? C.green : C.muted,
+                cursor: 'pointer',
+                fontSize: 12,
+                fontWeight: filterYear === y ? 600 : 400,
+              }}
+            >
               {y === 'all' ? 'All Years' : y}
             </button>
           ))}
@@ -1934,21 +2008,30 @@ function HistoryTab({ budgetData, sm }) {
         />
       </div>
 
-      {allRows.length === 0 && <Card><div style={{ color: C.muted, textAlign: 'center', padding: '24px 0', fontSize: 14 }}>No entries yet. Add data in the Monthly Budget tab.</div></Card>}
-
-      {Object.entries(byYear).sort((a, b) => b[0] - a[0]).map(([year, rows]) => (
-        <div key={year} style={{ marginBottom: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.green, display: 'inline-block' }} />
-            <span style={{ fontSize: 14, fontWeight: 700, color: C.muted }}>{year}</span>
-            <span style={{ flex: 1, height: 1, background: C.border }} />
-            <span style={{ fontSize: 12, color: C.muted }}>
-              {fmtK(rows.reduce((s, r) => s + r.income, 0))} in · {fmtK(rows.reduce((s, r) => s + r.expenses, 0))} out · <span style={{ color: C.green, fontWeight: 600 }}>{fmtK(rows.reduce((s, r) => s + r.savings, 0))} saved</span>
-            </span>
+      {allRows.length === 0 ? (
+        <Card>
+          <div style={{ color: C.muted, textAlign: 'center', padding: '24px 0', fontSize: 14 }}>
+            No entries yet. Add data in the Monthly Budget tab.
           </div>
-
-          {sm ? (
-            rows.map(r => {
+        </Card>
+      ) : sm ? (
+        <div style={{ marginBottom: 16 }}>
+          <TableActiveControlsBar table={historyTable} className="rounded-lg border mb-3" />
+          {historyPagination.visibleItems.length === 0 ? (
+            <Card>
+              <div className="py-6 text-center text-xs text-muted-foreground">
+                No months match the active column filters.{' '}
+                <button
+                  type="button"
+                  onClick={historyTable.clearAllFilters}
+                  className="text-primary font-medium hover:underline cursor-pointer"
+                >
+                  Clear column filters
+                </button>
+              </div>
+            </Card>
+          ) : (
+            historyPagination.visibleItems.map((r) => {
               const isE = expanded === r.key;
               return (
                 <div key={r.key} style={{ background: C.card, borderRadius: 10, border: `1px solid ${isE ? C.green + '55' : C.border}`, marginBottom: 10, overflow: 'hidden' }}>
@@ -1973,57 +2056,104 @@ function HistoryTab({ budgetData, sm }) {
                 </div>
               );
             })
-          ) : (
-            <div style={{ background: C.card, borderRadius: 10, border: `1px solid ${C.border}`, overflow: 'hidden', marginBottom: 6 }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ background: 'var(--card)', borderBottom: `1px solid ${C.border}` }}>
-                    {['Month', 'Income', 'OT Income', 'OT Hrs', 'Expenses', 'Net Savings', 'Rate', ''].map((l, i) => (
-                      <th key={i} style={{ padding: '9px 12px', textAlign: i === 0 ? 'left' : 'right', color: C.muted, fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>{l}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(r => {
-                    const isE = expanded === r.key;
-                    return [
-                      <tr key={r.key} onClick={() => setExpanded(isE ? null : r.key)} style={{ borderBottom: `1px solid var(--border)`, cursor: 'pointer', background: isE ? `${C.green}0a` : 'transparent' }}>
-                        <td style={{ padding: '11px 12px', fontWeight: 600, fontSize: 14 }}>{r.label}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right', color: C.blue, fontSize: 13 }}>{fmtK(r.income)}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right', color: r.otIncome > 0 ? C.purple : C.muted, fontSize: 13 }}>{r.otIncome > 0 ? fmtK(r.otIncome) : '—'}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right', color: r.otHours > 0 ? C.teal : C.muted, fontSize: 13 }}>{r.otHours > 0 ? r.otHours + ' hrs' : '—'}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right', color: C.red, fontSize: 13 }}>{fmtK(r.expenses)}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right', fontWeight: 700, color: r.savings >= 0 ? C.green : C.red, fontSize: 13 }}>{fmtK(r.savings)}</td>
-                        <td style={{ padding: '11px 12px', textAlign: 'right' }}><Tag color={rc(r)}>{Math.round(r.savingsRate)}%</Tag></td>
-                        <td style={{ padding: '11px 8px', color: C.muted, textAlign: 'center' }}>{isE ? '▲' : '▼'}</td>
-                      </tr>,
-                      isE && (
-                        <tr key={r.key + '-d'} style={{ background: 'var(--card)' }}>
-                          <td colSpan={8} style={{ padding: '0 16px 16px' }}>
-                            <div style={{ paddingTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                              <div><SecTitle>5th Period</SecTitle><PeriodDetail data={budgetData[r.key]['5th']} summary={r.s5} /></div>
-                              <div><SecTitle>20th Period</SecTitle><PeriodDetail data={budgetData[r.key]['20th']} summary={r.s20} /></div>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    ];
-                  })}
-                  <tr style={{ background: 'var(--card)', borderTop: `1px solid ${C.border}` }}>
-                    <td style={{ padding: '9px 12px', fontWeight: 700, color: C.muted, fontSize: 12 }}>Subtotal {year}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', color: C.blue, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.income, 0))}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', color: C.purple, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.otIncome, 0))}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', color: C.muted, fontSize: 12 }}>{rows.reduce((s, r) => s + r.otHours, 0)} hrs</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', color: C.red, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.expenses, 0))}</td>
-                    <td style={{ padding: '9px 12px', textAlign: 'right', color: C.green, fontWeight: 700, fontSize: 12 }}>{fmtK(rows.reduce((s, r) => s + r.savings, 0))}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tbody>
-              </table>
-            </div>
           )}
         </div>
-      ))}
+      ) : (
+        <div className="mb-4 rounded-xl border border-border bg-card overflow-hidden">
+          <TableActiveControlsBar table={historyTable} />
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableDragHead />
+                {historyColumns.map((col) => (
+                  <SortableFilterableHead key={col.key} col={col} table={historyTable} />
+                ))}
+                <TableHead className="w-8 text-center" aria-label="Details" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {historyPagination.visibleItems.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={historyColumns.length + 2}
+                    className="py-8 text-center text-xs text-muted-foreground"
+                  >
+                    No months match the active column filters.{' '}
+                    <button
+                      type="button"
+                      onClick={historyTable.clearAllFilters}
+                      className="text-primary font-medium hover:underline cursor-pointer"
+                    >
+                      Clear column filters
+                    </button>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                historyPagination.visibleItems.map((r, idx) => {
+                  const isE = expanded === r.key;
+                  const absIdx = (historyPagination.page - 1) * historyPagination.pageSize + idx;
+                  const drag = historyTable.getRowDragProps(r, absIdx);
+                  return [
+                    <TableRow
+                      key={r.key}
+                      {...drag.rowProps}
+                      onClick={(e) => {
+                        if (e.target.closest('button')) return;
+                        setExpanded(isE ? null : r.key);
+                      }}
+                      className={`cursor-pointer ${isE ? 'bg-emerald-500/5' : ''} ${getDragRowClassName(drag)}`}
+                    >
+                      <TableDragCell handleProps={drag.handleProps} />
+                      <TableCell className="font-semibold text-sm whitespace-nowrap">{r.label}</TableCell>
+                      <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: C.blue }}>{fmtK(r.income)}</TableCell>
+                      <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: r.otIncome > 0 ? C.purple : C.muted }}>
+                        {r.otIncome > 0 ? fmtK(r.otIncome) : '—'}
+                      </TableCell>
+                      <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: r.otHours > 0 ? C.teal : C.muted }}>
+                        {r.otHours > 0 ? `${r.otHours} hrs` : '—'}
+                      </TableCell>
+                      <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: C.red }}>{fmtK(r.expenses)}</TableCell>
+                      <TableCell className="text-right font-mono font-bold tabular-nums text-xs" style={{ color: r.savings >= 0 ? C.green : C.red }}>
+                        {fmtK(r.savings)}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Tag color={rc(r)}>{Math.round(r.savingsRate)}%</Tag>
+                      </TableCell>
+                      <TableCell className="text-center text-xs text-muted-foreground">
+                        {isE ? '▲' : '▼'}
+                      </TableCell>
+                    </TableRow>,
+                    isE && (
+                      <TableRow key={`${r.key}-d`} className="bg-secondary/20 hover:bg-secondary/20">
+                        <TableCell colSpan={historyColumns.length + 2} className="p-4">
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                            <div><SecTitle>5th Period</SecTitle><PeriodDetail data={budgetData[r.key]['5th']} summary={r.s5} /></div>
+                            <div><SecTitle>20th Period</SecTitle><PeriodDetail data={budgetData[r.key]['20th']} summary={r.s20} /></div>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ),
+                  ];
+                })
+              )}
+              {historyTable.displayRows.length > 0 && (
+                <TableRow className="bg-secondary/25 hover:bg-secondary/25 font-semibold border-t border-border">
+                  <TableCell />
+                  <TableCell className="text-xs text-muted-foreground">
+                    Total ({historyTable.displayRows.length} mo)
+                  </TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: C.blue }}>{fmtK(totI)}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: C.purple }}>{fmtK(totOT)}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs text-muted-foreground">{totOTHrs} hrs</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: C.red }}>{fmtK(totE)}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-xs" style={{ color: totS >= 0 ? C.green : C.red }}>{fmtK(totS)}</TableCell>
+                  <TableCell colSpan={2} />
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       {filtered.length > 0 && (
         <div className="mb-4">
@@ -6086,7 +6216,7 @@ function TransactionsTab({ accounts, setAccounts, budgetData, setBudgetData, sm,
 }
 
 // ─── BALANCE LOG TAB ─────────────────────────────────────────────────────────
-function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistory, sm, canWrite, canUpdate }) {
+function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistory, budgetData, setBudgetData, sm, readOnly = false, canWrite, canUpdate }) {
   const [logDate, setLogDate] = useState(new Date().toISOString().slice(0, 10));
   const [logBalances, setLogBalances] = useState({});
   const [updateCurr, setUpdateCurr] = useState(true);
@@ -6124,13 +6254,46 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
     .sort((a, b) => a.date.localeCompare(b.date))
     .map(h => ({ date: h.date.slice(5), total: Math.round(Object.values(h.balances).reduce((s, v) => s + (Number(v) || 0), 0) / 1000) }));
 
-  // ── Metrics ──
-  const sorted = [...balanceHistory].sort((a, b) => b.date.localeCompare(a.date));
-  const snapshotsPagination = usePaginatedList(sorted, { defaultPageSize: 20 });
+  // ── Metrics & Interactive Table ──
+  const sorted = useMemo(
+    () =>
+      [...balanceHistory]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((log) => ({
+          ...log,
+          total: Object.values(log.balances || {}).reduce((s, v) => s + (Number(v) || 0), 0),
+        })),
+    [balanceHistory]
+  );
+
+  const snapshotColumns = useMemo(
+    () => [
+      { key: 'date', label: 'Date', type: 'date', getValue: (log) => log.date },
+      { key: 'total', label: 'Net Worth', type: 'number', align: 'right', getValue: (log) => log.total },
+    ],
+    []
+  );
+
+  const snapshotsTable = useInteractiveTable({
+    tableId: 'balance-log-table',
+    rows: sorted,
+    getRowId: (log) => log.date,
+    columns: snapshotColumns,
+    manualOrderIds: budgetData?.tableOrders?.['balance-log-table'] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, 'balance-log-table', nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const snapshotsPagination = usePaginatedList(snapshotsTable.displayRows, {
+    defaultPageSize: 20,
+    resetKey: `${snapshotsTable.sortState?.key || ''}-${snapshotsTable.sortState?.dir || ''}-${snapshotsTable.activeFilterCount}`,
+  });
+
   const lastLog = sorted[0];
   const prevLog = sorted[1];
-  const lastTot = lastLog ? Object.values(lastLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;
-  const prevTot = prevLog ? Object.values(prevLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;
+  const lastTot = lastLog ? lastLog.total : 0;
+  const prevTot = prevLog ? prevLog.total : 0;
   const diff = lastTot - prevTot;
 
   return (
@@ -6189,24 +6352,44 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
               <div style={{ color: C.muted, fontSize: 12, textAlign: 'center', padding: '12px 0' }}>No snapshots recorded yet.</div>
             ) : (
               <>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                    <thead>
-                      <tr style={{ borderBottom: `1px solid ${C.border}`, color: C.muted }}>
-                        <th style={{ textAlign: 'left', padding: '6px 6px' }}>Date</th>
-                        <th style={{ textAlign: 'right', padding: '6px 6px' }}>Net Worth</th>
-                        <th style={{ textAlign: 'center', padding: '6px 6px' }}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {snapshotsPagination.visibleItems.map(log => {
-                        const tot = Object.values(log.balances).reduce((s, v) => s + (Number(v) || 0), 0);
+                <TableActiveControlsBar table={snapshotsTable} className="rounded-t-lg border-x border-t" />
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableDragHead />
+                      {snapshotColumns.map((col) => (
+                        <SortableFilterableHead key={col.key} col={col} table={snapshotsTable} />
+                      ))}
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {snapshotsPagination.visibleItems.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={snapshotColumns.length + 2} className="py-6 text-center text-xs text-muted-foreground">
+                          No snapshots match the active column filters.{' '}
+                          <button
+                            type="button"
+                            onClick={snapshotsTable.clearAllFilters}
+                            className="text-primary font-medium hover:underline cursor-pointer"
+                          >
+                            Clear column filters
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      snapshotsPagination.visibleItems.map((log, idx) => {
                         const isConfirm = confirmDelDate === log.date;
+                        const absIdx = (snapshotsPagination.page - 1) * snapshotsPagination.pageSize + idx;
+                        const drag = snapshotsTable.getRowDragProps(log, absIdx);
                         return (
-                          <tr key={log.date} style={{ borderBottom: `1px solid var(--border)` }}>
-                            <td style={{ padding: '8px 6px' }}>{log.date}</td>
-                            <td style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 700, color: C.green }}>{peso(tot)}</td>
-                            <td style={{ padding: '8px 6px', textAlign: 'center' }}>
+                          <TableRow key={log.date} {...drag.rowProps} className={getDragRowClassName(drag)}>
+                            <TableDragCell handleProps={drag.handleProps} />
+                            <TableCell className="font-mono text-xs whitespace-nowrap">{log.date}</TableCell>
+                            <TableCell className="text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap" style={{ color: C.green }}>
+                              {peso(log.total)}
+                            </TableCell>
+                            <TableCell className="text-right whitespace-nowrap">
                               <button onClick={() => { setLogDate(log.date); setLogBalances({ ...log.balances }); }}
                                 style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4 }}>Load</button>
                               {canUpdate && (
@@ -6222,13 +6405,13 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
                                     style={{ background: 'none', border: `1px solid ${C.red}44`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10 }}>Del</button>
                                 )
                               )}
-                            </td>
-                          </tr>
+                            </TableCell>
+                          </TableRow>
                         );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                      })
+                    )}
+                  </TableBody>
+                </Table>
                 <DataPagination pagination={snapshotsPagination} itemLabel="snapshots" />
               </>
             )}
@@ -6267,12 +6450,13 @@ function BalanceLogTab({ accounts, setAccounts, balanceHistory, setBalanceHistor
 
 
 // ─── RECONCILE & AUDIT TAB ───────────────────────────────────────────────────
-function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory, sm, canWrite, canUpdate }) {
+function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory, budgetData, setBudgetData, sm, readOnly = false, canWrite, canUpdate }) {
   const [logDate, setLogDate] = useState(new Date().toISOString().slice(0, 10));
   const [logBalances, setLogBalances] = useState({});
   const [updateCurr, setUpdateCurr] = useState(true);
   const [successMsg, setSuccessMsg] = useState('');
   const [filterSearch, setFilterSearch] = useState('');
+  const [confirmDelDate, setConfirmDelDate] = useState(null);
 
   useEffect(() => {
     const existing = balanceHistory.find(h => h.date === logDate);
@@ -6300,12 +6484,26 @@ function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory
     setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  // Metrics
-  const sorted = [...balanceHistory].sort((a, b) => b.date.localeCompare(a.date));
+  // Metrics & Enriched Audit Rows
+  const sorted = useMemo(
+    () =>
+      [...balanceHistory]
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((log, i, arr) => {
+          const total = Object.values(log.balances || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+          const prev = arr[i + 1];
+          const prevTot = prev
+            ? Object.values(prev.balances || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+            : null;
+          return { ...log, total, change: prevTot !== null ? total - prevTot : null };
+        }),
+    [balanceHistory]
+  );
+
   const lastLog = sorted[0];
   const prevLog = sorted[1];
-  const auditedNet = lastLog ? Object.values(lastLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;
-  const prevNet = prevLog ? Object.values(prevLog.balances).reduce((s, v) => s + (Number(v) || 0), 0) : 0;
+  const auditedNet = lastLog ? lastLog.total : 0;
+  const prevNet = prevLog ? prevLog.total : 0;
   const liveTotal = accounts.reduce((s, a) => s + a.balance, 0);
   const variance = liveTotal - auditedNet;
   const diff = auditedNet - prevNet;
@@ -6315,7 +6513,35 @@ function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory
     .sort((a, b) => a.date.localeCompare(b.date))
     .map(h => ({ date: h.date.slice(5), total: Math.round(Object.values(h.balances).reduce((s, v) => s + (Number(v) || 0), 0) / 1000) }));
 
-  const filteredHistory = sorted.filter(h => !filterSearch || h.date.includes(filterSearch));
+  const filteredHistory = useMemo(
+    () => sorted.filter((h) => !filterSearch || h.date.includes(filterSearch)),
+    [sorted, filterSearch]
+  );
+
+  const auditColumns = useMemo(
+    () => [
+      { key: 'date', label: 'Date', type: 'date', getValue: (r) => r.date },
+      { key: 'total', label: 'Net Worth', type: 'number', align: 'right', getValue: (r) => r.total },
+      { key: 'change', label: 'Change', type: 'number', align: 'right', getValue: (r) => r.change },
+    ],
+    []
+  );
+
+  const auditTable = useInteractiveTable({
+    tableId: 'reconcile-audit-table',
+    rows: filteredHistory,
+    getRowId: (r) => r.date,
+    columns: auditColumns,
+    manualOrderIds: budgetData?.tableOrders?.['reconcile-audit-table'] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, 'reconcile-audit-table', nextIds),
+    canReorder: Boolean(canUpdate && !readOnly && setBudgetData),
+  });
+
+  const auditPagination = usePaginatedList(auditTable.displayRows, {
+    defaultPageSize: 20,
+    resetKey: `${filterSearch}-${auditTable.sortState?.key || ''}-${auditTable.sortState?.dir || ''}-${auditTable.activeFilterCount}`,
+  });
 
   return (
     <div>
@@ -6370,52 +6596,92 @@ function ReconcileTab({ accounts, setAccounts, balanceHistory, setBalanceHistory
 
           {/* Snapshot History Table */}
           <Card style={{ marginBottom: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               <SecTitle style={{ margin: 0 }}>📋 Audit History</SecTitle>
-              <Inp value={filterSearch} onChange={e => setFilterSearch(e.target.value)} placeholder="Filter by date…" style={{ width: 140, padding: '5px 8px', fontSize: 11 }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Inp value={filterSearch} onChange={e => setFilterSearch(e.target.value)} placeholder="Filter by date…" style={{ width: 140, padding: '5px 8px', fontSize: 11 }} />
+                <PageSizeSelect
+                  value={auditPagination.pageSize}
+                  onChange={auditPagination.setPageSize}
+                  options={auditPagination.pageSizeOptions}
+                />
+              </div>
             </div>
             {filteredHistory.length === 0 ? (
               <div style={{ color: C.muted, fontSize: 12, textAlign: 'center', padding: '20px 0' }}>No audit snapshots yet. Record your first snapshot above.</div>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                  <thead>
-                    <tr style={{ borderBottom: `1px solid ${C.border}`, color: C.muted }}>
-                      <th style={{ textAlign: 'left', padding: '8px 8px' }}>Date</th>
-                      <th style={{ textAlign: 'right', padding: '8px 8px' }}>Net Worth</th>
-                      <th style={{ textAlign: 'right', padding: '8px 8px' }}>Change</th>
-                      <th style={{ textAlign: 'center', padding: '8px 8px' }}>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredHistory.slice(0, 15).map((log, i) => {
-                      const tot = Object.values(log.balances).reduce((s, v) => s + (Number(v) || 0), 0);
-                      const prev = filteredHistory[i + 1];
-                      const prevTot = prev ? Object.values(prev.balances).reduce((s, v) => s + (Number(v) || 0), 0) : null;
-                      const chg = prevTot !== null ? tot - prevTot : null;
-                      return (
-                        <tr key={log.date} style={{ borderBottom: `1px solid var(--border)` }}>
-                          <td style={{ padding: '9px 8px', fontWeight: 600 }}>{log.date}</td>
-                          <td style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 700, color: C.green }}>{peso(tot)}</td>
-                          <td style={{ padding: '9px 8px', textAlign: 'right', fontSize: 11 }}>
-                            {chg !== null ? (
-                              <span style={{ color: chg >= 0 ? C.green : C.red, fontWeight: 600 }}>{chg >= 0 ? '+' : ''}{peso(chg)}</span>
-                            ) : <span style={{ color: C.muted }}>—</span>}
-                          </td>
-                          <td style={{ padding: '9px 8px', textAlign: 'center' }}>
-                            <button onClick={() => { setLogDate(log.date); setLogBalances({ ...log.balances }); }}
-                              style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4 }}>Load</button>
-                            {canUpdate && (
-                              <button onClick={() => { if (confirm(`Delete audit snapshot for ${log.date}?`)) setBalanceHistory(p => p.filter(h => h.date !== log.date)); }}
-                                style={{ background: 'none', border: `1px solid ${C.red}44`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10 }}>Del</button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <TableActiveControlsBar table={auditTable} className="rounded-t-lg border-x border-t" />
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableDragHead />
+                      {auditColumns.map((col) => (
+                        <SortableFilterableHead key={col.key} col={col} table={auditTable} />
+                      ))}
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {auditPagination.visibleItems.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={auditColumns.length + 2} className="py-6 text-center text-xs text-muted-foreground">
+                          No audit snapshots match the active column filters.{' '}
+                          <button
+                            type="button"
+                            onClick={auditTable.clearAllFilters}
+                            className="text-primary font-medium hover:underline cursor-pointer"
+                          >
+                            Clear column filters
+                          </button>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      auditPagination.visibleItems.map((log, idx) => {
+                        const isConfirm = confirmDelDate === log.date;
+                        const absIdx = (auditPagination.page - 1) * auditPagination.pageSize + idx;
+                        const drag = auditTable.getRowDragProps(log, absIdx);
+                        return (
+                          <TableRow key={log.date} {...drag.rowProps} className={getDragRowClassName(drag)}>
+                            <TableDragCell handleProps={drag.handleProps} />
+                            <TableCell className="font-mono text-xs font-semibold whitespace-nowrap">{log.date}</TableCell>
+                            <TableCell className="text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap" style={{ color: C.green }}>
+                              {peso(log.total)}
+                            </TableCell>
+                            <TableCell className="text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                              {log.change !== null ? (
+                                <span style={{ color: log.change >= 0 ? C.green : C.red, fontWeight: 600 }}>
+                                  {log.change >= 0 ? '+' : ''}{peso(log.change)}
+                                </span>
+                              ) : (
+                                <span style={{ color: C.muted }}>—</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right whitespace-nowrap">
+                              <button onClick={() => { setLogDate(log.date); setLogBalances({ ...log.balances }); }}
+                                style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4 }}>Load</button>
+                              {canUpdate && (
+                                isConfirm ? (
+                                  <>
+                                    <button onClick={() => { setBalanceHistory(p => p.filter(h => h.date !== log.date)); setConfirmDelDate(null); }}
+                                      style={{ background: `${C.red}22`, border: `1px solid ${C.red}`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10, marginRight: 4, fontWeight: 700 }}>Confirm</button>
+                                    <button onClick={() => setConfirmDelDate(null)}
+                                      style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, color: C.muted, padding: '2px 6px', cursor: 'pointer', fontSize: 10 }}>Cancel</button>
+                                  </>
+                                ) : (
+                                  <button onClick={() => setConfirmDelDate(log.date)}
+                                    style={{ background: 'none', border: `1px solid ${C.red}44`, borderRadius: 4, color: C.red, padding: '2px 7px', cursor: 'pointer', fontSize: 10 }}>Del</button>
+                                )
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+                <DataPagination pagination={auditPagination} itemLabel="snapshots" />
+              </>
             )}
           </Card>
         </div>
@@ -6721,8 +6987,53 @@ function InvestmentsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpda
   const [editing, setEditing] = useState(null);
   const [editData, setEditData] = useState(null);
 
-  const investments = accounts.filter(a => a.type === 'Investment' || a.name.toLowerCase().includes('capcon') || a.name.toLowerCase().includes('mp2'));
-  const totalInvested = investments.reduce((sum, a) => sum + a.balance, 0);
+  const rawInvestments = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          a.type === 'Investment' ||
+          a.name.toLowerCase().includes('capcon') ||
+          a.name.toLowerCase().includes('mp2')
+      ),
+    [accounts]
+  );
+
+  const totalInvested = useMemo(
+    () => rawInvestments.reduce((sum, a) => sum + (Number(a.balance) || 0), 0),
+    [rawInvestments]
+  );
+
+  const investments = useMemo(
+    () =>
+      rawInvestments.map((inv) => ({
+        ...inv,
+        sharePct: totalInvested > 0 ? ((Number(inv.balance) || 0) / totalInvested) * 100 : 0,
+      })),
+    [rawInvestments, totalInvested]
+  );
+
+  const investColumns = useMemo(
+    () => [
+      { key: 'name', label: 'Asset Name', type: 'text', getValue: (inv) => inv.name || '' },
+      { key: 'sharePct', label: 'Allocation', type: 'number', align: 'right', getValue: (inv) => inv.sharePct },
+      { key: 'balance', label: 'Value (₱)', type: 'number', align: 'right', getValue: (inv) => Number(inv.balance) || 0 },
+    ],
+    []
+  );
+
+  const investTable = useInteractiveTable({
+    tableId: 'investments-portfolio-table',
+    rows: investments,
+    getRowId: (inv) => inv.id,
+    columns: investColumns,
+    onReorderDirect: (fromIdx, toIdx) => {
+      const fromItem = investments[fromIdx];
+      const toItem = investments[toIdx];
+      if (!fromItem || !toItem) return;
+      setAccounts((prev) => reorderById(prev, fromItem.id, toItem.id));
+    },
+    canReorder: Boolean(canUpdate && !readOnly && setAccounts),
+  });
 
   function startEdit(acc) {
     setEditData({ ...acc });
@@ -6730,13 +7041,13 @@ function InvestmentsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpda
   }
 
   function saveEdit() {
-    setAccounts(p => p.map(a => a.id === editing ? editData : a));
+    setAccounts((p) => p.map((a) => (a.id === editing ? editData : a)));
     setEditing(null);
     setEditData(null);
   }
 
   const COLORS = [C.green, C.blue, C.purple, C.teal, C.orange, C.amber];
-  const chartData = investments.map(a => ({ name: a.name, value: a.balance }));
+  const chartData = investments.map((a) => ({ name: a.name, value: a.balance }));
 
   return (
     <div>
@@ -6784,40 +7095,80 @@ function InvestmentsTab({ accounts, setAccounts, sm, readOnly, canWrite, canUpda
           )}
         </div>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ background: 'var(--card)', borderBottom: `1px solid ${C.border}` }}>
-              <th style={{ padding: '8px', textAlign: 'left', color: C.muted }}>Asset Name</th>
-              <th style={{ padding: '8px', textAlign: 'right', color: C.muted }}>Value (₱)</th>
-              <th style={{ padding: '8px', textAlign: 'center', color: C.muted }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {investments.map(inv => (
-              <tr key={inv.id} style={{ borderBottom: `1px solid var(--border)` }}>
-                {editing === inv.id ? (
-                  <>
-                    <td style={{ padding: '6px' }}><Inp value={editData.name} onChange={e => setEditData({ ...editData, name: e.target.value })} disabled={readOnly} /></td>
-                    <td style={{ padding: '6px' }}><Inp type="number" value={editData.balance} onChange={e => setEditData({ ...editData, balance: Number(e.target.value) || 0 })} style={{ textAlign: 'right' }} disabled={readOnly} /></td>
-                    <td style={{ padding: '6px', textAlign: 'center' }}>
-                      <button onClick={saveEdit} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.green, marginRight: 8, fontSize: 16 }}>✓</button>
-                      <button onClick={() => setEditing(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.muted, fontSize: 16 }}>×</button>
-                    </td>
-                  </>
-                ) : (
-                  <>
-                    <td style={{ padding: '8px 10px', fontWeight: 600 }}>{inv.name}</td>
-                    <td style={{ padding: '8px 10px', textAlign: 'right', color: C.green, fontWeight: 700 }}>{peso(inv.balance)}</td>
-                    <td style={{ padding: '8px 10px', textAlign: 'center' }}>
-                      {canUpdate && <button onClick={() => startEdit(inv)} style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, cursor: 'pointer', color: C.muted, padding: '2px 8px', fontSize: 11, marginRight: 4 }}>Edit</button>}
-                      {canUpdate && <button onClick={() => setAccounts(p => p.filter(x => x.id !== inv.id))} style={{ background: 'none', border: `1px solid ${C.red}33`, borderRadius: 4, cursor: 'pointer', color: C.red, padding: '2px 8px', fontSize: 11 }}>Delete</button>}
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <TableActiveControlsBar table={investTable} className="rounded-t-lg border-x border-t" />
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableDragHead />
+              {investColumns.map((col) => (
+                <SortableFilterableHead key={col.key} col={col} table={investTable} />
+              ))}
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {investTable.displayRows.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={investColumns.length + 2} className="py-6 text-center text-xs text-muted-foreground">
+                  {investments.length === 0 ? (
+                    'No investment assets yet.'
+                  ) : (
+                    <>
+                      No investment assets match the active column filters.{' '}
+                      <button
+                        type="button"
+                        onClick={investTable.clearAllFilters}
+                        className="text-primary font-medium hover:underline cursor-pointer"
+                      >
+                        Clear column filters
+                      </button>
+                    </>
+                  )}
+                </TableCell>
+              </TableRow>
+            ) : (
+              investTable.displayRows.map((inv, idx) => {
+                const drag = investTable.getRowDragProps(inv, idx);
+                return (
+                  <TableRow key={inv.id} {...drag.rowProps} className={getDragRowClassName(drag)}>
+                    <TableDragCell handleProps={drag.handleProps} />
+                    {editing === inv.id ? (
+                      <>
+                        <TableCell>
+                          <Inp value={editData.name} onChange={e => setEditData({ ...editData, name: e.target.value })} disabled={readOnly} />
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                          {inv.sharePct.toFixed(1)}%
+                        </TableCell>
+                        <TableCell>
+                          <Inp type="number" value={editData.balance} onChange={e => setEditData({ ...editData, balance: Number(e.target.value) || 0 })} style={{ textAlign: 'right' }} disabled={readOnly} />
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap">
+                          <button onClick={saveEdit} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.green, marginRight: 8, fontSize: 16 }}>✓</button>
+                          <button onClick={() => setEditing(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.muted, fontSize: 16 }}>×</button>
+                        </TableCell>
+                      </>
+                    ) : (
+                      <>
+                        <TableCell className="font-semibold">{inv.name}</TableCell>
+                        <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                          {inv.sharePct.toFixed(1)}%
+                        </TableCell>
+                        <TableCell className="text-right font-mono font-bold tabular-nums whitespace-nowrap" style={{ color: C.green }}>
+                          {peso(inv.balance)}
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap">
+                          {canUpdate && <button onClick={() => startEdit(inv)} style={{ background: 'none', border: `1px solid ${C.border}`, borderRadius: 4, cursor: 'pointer', color: C.muted, padding: '2px 8px', fontSize: 11, marginRight: 4 }}>Edit</button>}
+                          {canUpdate && <button onClick={() => setAccounts(p => p.filter(x => x.id !== inv.id))} style={{ background: 'none', border: `1px solid ${C.red}33`, borderRadius: 4, cursor: 'pointer', color: C.red, padding: '2px 8px', fontSize: 11 }}>Delete</button>}
+                        </TableCell>
+                      </>
+                    )}
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
       </Card>
     </div>
   );
@@ -19103,13 +19454,13 @@ export default function App() {
             <>
               {tab === 'dashboard' && <DashboardView budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} fakeMode={fakeMode} setTab={setTab} />}
               {tab === 'account-dashboard' && <AccountDashboardView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
-              {tab === 'history' && <HistoryTab budgetData={budgetData} sm={sm} />}
+              {tab === 'history' && <HistoryTab budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canUpdate={canUpdate} />}
               {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} debts={debts} setDebts={setDebts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'account-manager' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'reconcile' && <ReconcileTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} sm={sm} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'reconcile' && <ReconcileTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'transactions' && <TransactionsView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'balancelog' && <BalanceLogTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} sm={sm} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'balancelog' && <BalanceLogTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'investments' && <InvestmentsTab accounts={accounts} setAccounts={setAccounts} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'pru-funds' && <PruFundTrackerTab budgetData={budgetData} setBudgetData={setBudgetData} session={session} sm={sm} canUpdate={canUpdate} />}
               {tab === 'debts' && <DebtsView debts={debts} setDebts={setDebts} accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
@@ -19117,7 +19468,7 @@ export default function App() {
               {tab === 'expenses' && <MajorExpensesView majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'calendar' && <CalendarTab budgetData={budgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'graph' && <FinancialGraphTab budgetData={budgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} sm={sm} />}
-              {tab === 'reports' && <ReportsView budgetData={budgetData} accounts={accounts} debts={debts} fakeMode={fakeMode} />}
+              {tab === 'reports' && <ReportsView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} fakeMode={fakeMode} readOnly={readOnly} canUpdate={canUpdate} />}
               {tab === 'christmas-analytics' && <ChristmasAnalyticsView budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} setTab={setTab} />}
               {tab === 'security' && <SecurityCenterTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} credits={credits} setCredits={setCredits} debts={debts} setDebts={setDebts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} session={session} role={role} sm={sm} canUpdate={canUpdate} fakeMode={fakeMode} setFakeMode={setFakeMode} onLockVaultNow={() => { setIsVaultLocked(true); appendSecurityLog('Vault manually locked by user.', 'INFO'); }} onAppendSecurityLog={appendSecurityLog} onRecordHoneypotIntrusion={recordHoneypotIntrusion} onEmergencySignOutAndWipe={handleEmergencySignOutAndWipe} />}
               {tab === 'pullboard' && <PullboardTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} session={session} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}

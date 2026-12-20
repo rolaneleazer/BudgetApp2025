@@ -48,6 +48,15 @@ import {
 import { cn } from "@/lib/utils";
 import { usePaginatedList } from "@/hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "@/components/ui/data-pagination";
+import useInteractiveTable from "@/hooks/useInteractiveTable";
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from "@/components/ui/DataTableControls";
+import { saveTableOrderToBudgetData } from "@/lib/tableEngine";
 
 const PALETTE = {
   bg: "var(--background)",
@@ -1043,13 +1052,109 @@ export default function PruFundTrackerTab({
   ]);
 
   const reversedFilteredSeries = useMemo(() => [...filteredSeries].reverse(), [filteredSeries]);
-  const pruHistoryPagination = usePaginatedList(reversedFilteredSeries, {
-    defaultPageSize: 20,
-    resetKey: `${selectedFundCode}|${rangeFilter}`,
+
+  const pruHistoryTableId = `pru-history-${selectedFundCode || "combined"}`;
+  const pruHistoryColumns = useMemo(() => {
+    const cols = [{ key: "date", label: "Date", type: "date", getValue: (row) => row.date || "" }];
+    if (!isCombinedView) {
+      cols.push({
+        key: "navpu",
+        label: "NAVPU",
+        type: "number",
+        align: "right",
+        getValue: (row) => Number(row.navpu) || 0,
+      });
+    }
+    cols.push(
+      {
+        key: "fundValue",
+        label: isCombinedView ? "Total Policy Value" : "Fund Value",
+        type: "number",
+        align: "right",
+        getValue: (row) => Number(row.fundValue) || 0,
+      },
+      {
+        key: "source",
+        label: "Source",
+        type: "select",
+        align: "right",
+        getValue: (row) => row.source || "",
+      }
+    );
+    return cols;
+  }, [isCombinedView]);
+
+  const pruHistoryTable = useInteractiveTable({
+    tableId: pruHistoryTableId,
+    rows: reversedFilteredSeries,
+    getRowId: (row) => row.date,
+    columns: pruHistoryColumns,
+    manualOrderIds: budgetData?.tableOrders?.[pruHistoryTableId] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, pruHistoryTableId, nextIds),
+    canReorder: Boolean(canUpdate && setBudgetData),
   });
-  const pruCatalogPagination = usePaginatedList(PRULINK_FUND_CATALOG, {
+
+  const pruHistoryPagination = usePaginatedList(pruHistoryTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: "prulink-catalog",
+    resetKey: `${selectedFundCode}|${rangeFilter}|${pruHistoryTable.sortState?.key || ""}|${pruHistoryTable.sortState?.dir || ""}|${pruHistoryTable.activeFilterCount}`,
+  });
+
+  const enrichedCatalogRows = useMemo(
+    () =>
+      PRULINK_FUND_CATALOG.map((f) => {
+        const s = mergedPricesByFund[f.fundCode] || [];
+        const last = s[s.length - 1];
+        const prev = s[s.length - 2];
+        const chgPct =
+          last && prev && prev.navpu > 0 ? ((last.navpu - prev.navpu) / prev.navpu) * 100 : 0;
+        const isHeld = holdings.some((h) => h.fundCode === f.fundCode);
+        return {
+          ...f,
+          latestNavpu: last ? Number(last.navpu) : null,
+          chgPct,
+          isHeld,
+        };
+      }),
+    [mergedPricesByFund, holdings]
+  );
+
+  const pruCatalogColumns = useMemo(
+    () => [
+      { key: "fundName", label: "Fund Name", type: "text", getValue: (f) => f.fundName },
+      { key: "currency", label: "Curr", type: "select", getValue: (f) => f.currency },
+      {
+        key: "latestNavpu",
+        label: "Latest NAVPU",
+        type: "number",
+        align: "right",
+        getValue: (f) => f.latestNavpu,
+      },
+      {
+        key: "chgPct",
+        label: "1D Chg",
+        type: "number",
+        align: "right",
+        getValue: (f) => f.chgPct,
+      },
+    ],
+    []
+  );
+
+  const pruCatalogTable = useInteractiveTable({
+    tableId: "pru-fund-directory",
+    rows: enrichedCatalogRows,
+    getRowId: (f) => f.fundCode,
+    columns: pruCatalogColumns,
+    manualOrderIds: budgetData?.tableOrders?.["pru-fund-directory"] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, "pru-fund-directory", nextIds),
+    canReorder: Boolean(canUpdate && setBudgetData),
+  });
+
+  const pruCatalogPagination = usePaginatedList(pruCatalogTable.displayRows, {
+    defaultPageSize: 20,
+    resetKey: `prulink-catalog|${pruCatalogTable.sortState?.key || ""}|${pruCatalogTable.sortState?.dir || ""}|${pruCatalogTable.activeFilterCount}`,
   });
 
   const seriesStats = useMemo(() => {
@@ -1243,13 +1348,84 @@ export default function PruFundTrackerTab({
     modalRangeFilter,
   ]);
 
+  const enrichedModalEvents = useMemo(() => {
+    const upToDateNavpu = Number(simulatorData?.upToDateNavpu || 0);
+    return modalFundEvents.map((ev) => {
+      const unitsAbs = Math.abs(Number(ev.unitsDelta || 0));
+      const costBasis = Number(
+        ev.amountPhp || ev.premiumAdded || unitsAbs * Number(ev.buyNavpu || upToDateNavpu)
+      );
+      const valToday = Number((unitsAbs * upToDateNavpu).toFixed(2));
+      const diff = Number((valToday - costBasis).toFixed(2));
+      const diffPct = costBasis > 0 ? (diff / costBasis) * 100 : 0;
+      return { ...ev, costBasis, valToday, diff, diffPct };
+    });
+  }, [modalFundEvents, simulatorData]);
+
+  const modalEventsTableId = `pru-capital-events-${detailModalFundCode || "default"}`;
+  const modalEventsColumns = useMemo(
+    () => [
+      { key: "date", label: "Date", type: "date", getValue: (ev) => ev.date || "" },
+      { key: "type", label: "Type", type: "select", getValue: (ev) => ev.type || "" },
+      { key: "costBasis", label: "Capital", type: "number", align: "right", getValue: (ev) => ev.costBasis },
+      { key: "buyNavpu", label: "NAVPU", type: "number", align: "right", getValue: (ev) => Number(ev.buyNavpu) || 0 },
+      { key: "unitsDelta", label: "Units Delta", type: "number", align: "right", getValue: (ev) => Number(ev.unitsDelta) || 0 },
+      { key: "valToday", label: "Value Today", type: "number", align: "right", getValue: (ev) => ev.valToday },
+      { key: "diff", label: "Gain / Loss", type: "number", align: "right", getValue: (ev) => ev.diff },
+      { key: "note", label: "Note", type: "text", getValue: (ev) => ev.note || "" },
+    ],
+    []
+  );
+
+  const modalEventsTable = useInteractiveTable({
+    tableId: modalEventsTableId,
+    rows: enrichedModalEvents,
+    getRowId: (ev) => ev.id,
+    columns: modalEventsColumns,
+    manualOrderIds: budgetData?.tableOrders?.[modalEventsTableId] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, modalEventsTableId, nextIds),
+    canReorder: Boolean(canUpdate && setBudgetData),
+  });
+
   const modalReversedSeries = useMemo(
     () => (simulatorData ? [...simulatorData.filteredModalChartSeries].reverse() : []),
     [simulatorData]
   );
-  const modalHistoryPagination = usePaginatedList(modalReversedSeries, {
+
+  const modalHistoryTableId = `pru-fund-history-${detailModalFundCode || "default"}`;
+  const modalHistoryColumns = useMemo(
+    () => [
+      { key: "date", label: "Date", type: "date", getValue: (row) => row.date || "" },
+      { key: "navpu", label: "NAVPU", type: "number", align: "right", getValue: (row) => Number(row.navpu) || 0 },
+      { key: "chgPct", label: "1D Chg", type: "number", align: "right", getValue: (row) => Number(row.chgPct) || 0 },
+      { key: "baselineValue", label: "Fund Value", type: "number", align: "right", getValue: (row) => Number(row.baselineValue) || 0 },
+      {
+        key: "simulatedTotalValue",
+        label: `With +${fmtMoney(simulatorData?.topUpMoney || 0, modalFundMeta?.currency || "PHP", 0)}`,
+        type: "number",
+        align: "right",
+        getValue: (row) => Number(row.simulatedTotalValue) || 0,
+      },
+      { key: "source", label: "Source", type: "select", align: "right", getValue: (row) => row.source || "" },
+    ],
+    [simulatorData?.topUpMoney, modalFundMeta?.currency]
+  );
+
+  const modalHistoryTable = useInteractiveTable({
+    tableId: modalHistoryTableId,
+    rows: modalReversedSeries,
+    getRowId: (row) => row.date,
+    columns: modalHistoryColumns,
+    manualOrderIds: budgetData?.tableOrders?.[modalHistoryTableId] || [],
+    onSaveManualOrder: (nextIds) =>
+      saveTableOrderToBudgetData(setBudgetData, modalHistoryTableId, nextIds),
+    canReorder: Boolean(canUpdate && setBudgetData),
+  });
+
+  const modalHistoryPagination = usePaginatedList(modalHistoryTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: `${detailModalFundCode || "none"}|${modalRangeFilter}`,
+    resetKey: `${detailModalFundCode || "none"}|${modalRangeFilter}|${modalHistoryTable.sortState?.key || ""}|${modalHistoryTable.sortState?.dir || ""}|${modalHistoryTable.activeFilterCount}`,
   });
 
   const largestHolding = useMemo(() => {
@@ -2102,38 +2278,64 @@ export default function PruFundTrackerTab({
             />
           </CardHeader>
           <CardContent>
+            <TableActiveControlsBar table={pruHistoryTable} className="rounded-t-lg border-x border-t" />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Date</TableHead>
-                  {!isCombinedView && <TableHead className="text-right">NAVPU</TableHead>}
-                  <TableHead className="text-right">
-                    {isCombinedView ? "Total Policy Value" : "Fund Value"}
-                  </TableHead>
-                  <TableHead className="text-right">Source</TableHead>
+                  <TableDragHead />
+                  {pruHistoryColumns.map((col) => (
+                    <SortableFilterableHead key={col.key} col={col} table={pruHistoryTable} />
+                  ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pruHistoryPagination.visibleItems.map((row) => (
-                  <TableRow key={row.date}>
-                    <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                      {row.date}
-                    </TableCell>
-                    {!isCombinedView && (
-                      <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
-                        {fmtMoney(row.navpu, selectedFundMeta.currency, 5)}
-                      </TableCell>
-                    )}
-                    <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                      {isCombinedView || selectedHolding
-                        ? fmtMoney(row.fundValue, selectedFundMeta.currency, 2)
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
-                      {row.source}
+                {pruHistoryPagination.visibleItems.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={pruHistoryColumns.length + 1}
+                      className="py-8 text-center text-xs text-muted-foreground"
+                    >
+                      No trading days match the active column filters.{" "}
+                      <button
+                        type="button"
+                        onClick={pruHistoryTable.clearAllFilters}
+                        className="text-primary font-medium hover:underline cursor-pointer"
+                      >
+                        Clear column filters
+                      </button>
                     </TableCell>
                   </TableRow>
-                ))}
+                ) : (
+                  pruHistoryPagination.visibleItems.map((row, idx) => {
+                    const absIdx = (pruHistoryPagination.page - 1) * pruHistoryPagination.pageSize + idx;
+                    const drag = pruHistoryTable.getRowDragProps(row, absIdx);
+                    return (
+                      <TableRow
+                        key={row.date}
+                        {...drag.rowProps}
+                        className={getDragRowClassName(drag)}
+                      >
+                        <TableDragCell handleProps={drag.handleProps} />
+                        <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                          {row.date}
+                        </TableCell>
+                        {!isCombinedView && (
+                          <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
+                            {fmtMoney(row.navpu, selectedFundMeta.currency, 5)}
+                          </TableCell>
+                        )}
+                        <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                          {isCombinedView || selectedHolding
+                            ? fmtMoney(row.fundValue, selectedFundMeta.currency, 2)
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
+                          {row.source}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
             <DataPagination pagination={pruHistoryPagination} itemLabel="days" />
@@ -2154,60 +2356,79 @@ export default function PruFundTrackerTab({
             />
           </CardHeader>
           <CardContent>
+            <TableActiveControlsBar table={pruCatalogTable} className="rounded-t-lg border-x border-t" />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Fund Name</TableHead>
-                  <TableHead>Curr</TableHead>
-                  <TableHead className="text-right">Latest NAVPU</TableHead>
-                  <TableHead className="text-right">1D Chg</TableHead>
+                  <TableDragHead />
+                  {pruCatalogColumns.map((col) => (
+                    <SortableFilterableHead key={col.key} col={col} table={pruCatalogTable} />
+                  ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pruCatalogPagination.visibleItems.map((f) => {
-                  const s = mergedPricesByFund[f.fundCode] || [];
-                  const last = s[s.length - 1];
-                  const prev = s[s.length - 2];
-                  const chgPct =
-                    last && prev && prev.navpu > 0
-                      ? ((last.navpu - prev.navpu) / prev.navpu) * 100
-                      : 0;
-                  const isHeld = holdings.some((h) => h.fundCode === f.fundCode);
-                  return (
-                    <TableRow
-                      key={f.fundCode}
-                      onClick={() => openFundDeepDiveModal(f.fundCode)}
-                      className={cn(
-                        "cursor-pointer",
-                        f.fundCode === selectedFundCode && "bg-primary/5"
-                      )}
+                {pruCatalogPagination.visibleItems.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={pruCatalogColumns.length + 1}
+                      className="py-8 text-center text-xs text-muted-foreground"
                     >
-                      <TableCell className="font-medium text-xs max-w-[220px] truncate">
-                        {isHeld && (
-                          <span className="mr-1.5 text-emerald-600 dark:text-emerald-400">●</span>
-                        )}
-                        {f.fundName}
-                      </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
-                        {f.currency}
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
-                        {last ? fmtMoney(last.navpu, f.currency, 5) : "—"}
-                      </TableCell>
-                      <TableCell
+                      No funds match the active column filters.{" "}
+                      <button
+                        type="button"
+                        onClick={pruCatalogTable.clearAllFilters}
+                        className="text-primary font-medium hover:underline cursor-pointer"
+                      >
+                        Clear column filters
+                      </button>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  pruCatalogPagination.visibleItems.map((f, idx) => {
+                    const absIdx = (pruCatalogPagination.page - 1) * pruCatalogPagination.pageSize + idx;
+                    const drag = pruCatalogTable.getRowDragProps(f, absIdx);
+                    return (
+                      <TableRow
+                        key={f.fundCode}
+                        {...drag.rowProps}
+                        onClick={(e) => {
+                          if (e.target.closest("button")) return;
+                          openFundDeepDiveModal(f.fundCode);
+                        }}
                         className={cn(
-                          "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
-                          chgPct >= 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-rose-600 dark:text-rose-400"
+                          "cursor-pointer",
+                          f.fundCode === selectedFundCode && "bg-primary/5",
+                          getDragRowClassName(drag)
                         )}
                       >
-                        {chgPct >= 0 ? "+" : ""}
-                        {chgPct.toFixed(2)}%
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                        <TableDragCell handleProps={drag.handleProps} />
+                        <TableCell className="font-medium text-xs max-w-[220px] truncate">
+                          {f.isHeld && (
+                            <span className="mr-1.5 text-emerald-600 dark:text-emerald-400">●</span>
+                          )}
+                          {f.fundName}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-muted-foreground">
+                          {f.currency}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
+                          {f.latestNavpu !== null ? fmtMoney(f.latestNavpu, f.currency, 5) : "—"}
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+                            f.chgPct >= 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-rose-600 dark:text-rose-400"
+                          )}
+                        >
+                          {f.chgPct >= 0 ? "+" : ""}
+                          {f.chgPct.toFixed(2)}%
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
               </TableBody>
             </Table>
             <DataPagination pagination={pruCatalogPagination} itemLabel="funds" />
@@ -2723,82 +2944,94 @@ export default function PruFundTrackerTab({
                         No top-ups or unit activities logged for {modalFundMeta.fundName} yet.
                       </div>
                     ) : (
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Date</TableHead>
-                            <TableHead>Type</TableHead>
-                            <TableHead className="text-right">Capital</TableHead>
-                            <TableHead className="text-right">NAVPU</TableHead>
-                            <TableHead className="text-right">Units Delta</TableHead>
-                            <TableHead className="text-right">Value Today</TableHead>
-                            <TableHead className="text-right">Gain / Loss</TableHead>
-                            <TableHead>Note</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {modalFundEvents.map((ev) => {
-                            const unitsAbs = Math.abs(Number(ev.unitsDelta || 0));
-                            const costBasis = Number(
-                              ev.amountPhp ||
-                                ev.premiumAdded ||
-                                unitsAbs * Number(ev.buyNavpu || simulatorData.upToDateNavpu)
-                            );
-                            const valToday = Number(
-                              (unitsAbs * simulatorData.upToDateNavpu).toFixed(2)
-                            );
-                            const diff = Number((valToday - costBasis).toFixed(2));
-                            const diffPct = costBasis > 0 ? (diff / costBasis) * 100 : 0;
-                            return (
-                              <TableRow key={ev.id}>
-                                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                                  {ev.date}
-                                </TableCell>
+                      <>
+                        <TableActiveControlsBar table={modalEventsTable} className="rounded-t-lg border-x border-t" />
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableDragHead />
+                              {modalEventsColumns.map((col) => (
+                                <SortableFilterableHead key={col.key} col={col} table={modalEventsTable} />
+                              ))}
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {modalEventsTable.displayRows.length === 0 ? (
+                              <TableRow>
                                 <TableCell
-                                  className={cn(
-                                    "text-xs font-semibold",
-                                    ev.unitsDelta >= 0
-                                      ? "text-emerald-600 dark:text-emerald-400"
-                                      : "text-rose-600 dark:text-rose-400"
-                                  )}
+                                  colSpan={modalEventsColumns.length + 1}
+                                  className="py-8 text-center text-xs text-muted-foreground"
                                 >
-                                  {ev.type}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs tabular-nums">
-                                  {fmtMoney(costBasis, modalFundMeta.currency)}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                                  {ev.buyNavpu
-                                    ? fmtMoney(ev.buyNavpu, modalFundMeta.currency, 5)
-                                    : "—"}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
-                                  {ev.unitsDelta >= 0 ? "+" : ""}
-                                  {Number(ev.unitsDelta).toFixed(5)}
-                                </TableCell>
-                                <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums">
-                                  {fmtMoney(valToday, modalFundMeta.currency)}
-                                </TableCell>
-                                <TableCell
-                                  className={cn(
-                                    "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
-                                    diff >= 0
-                                      ? "text-emerald-600 dark:text-emerald-400"
-                                      : "text-rose-600 dark:text-rose-400"
-                                  )}
-                                >
-                                  {diff >= 0 ? "+" : ""}
-                                  {fmtMoney(diff, modalFundMeta.currency)} ({diffPct >= 0 ? "+" : ""}
-                                  {diffPct.toFixed(2)}%)
-                                </TableCell>
-                                <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate">
-                                  {ev.note || "—"}
+                                  No events match the active column filters.{" "}
+                                  <button
+                                    type="button"
+                                    onClick={modalEventsTable.clearAllFilters}
+                                    className="text-primary font-medium hover:underline cursor-pointer"
+                                  >
+                                    Clear column filters
+                                  </button>
                                 </TableCell>
                               </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
+                            ) : (
+                              modalEventsTable.displayRows.map((ev, idx) => {
+                                const drag = modalEventsTable.getRowDragProps(ev, idx);
+                                return (
+                                  <TableRow
+                                    key={ev.id}
+                                    {...drag.rowProps}
+                                    className={getDragRowClassName(drag)}
+                                  >
+                                    <TableDragCell handleProps={drag.handleProps} />
+                                    <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                      {ev.date}
+                                    </TableCell>
+                                    <TableCell
+                                      className={cn(
+                                        "text-xs font-semibold",
+                                        ev.unitsDelta >= 0
+                                          ? "text-emerald-600 dark:text-emerald-400"
+                                          : "text-rose-600 dark:text-rose-400"
+                                      )}
+                                    >
+                                      {ev.type}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs tabular-nums">
+                                      {fmtMoney(ev.costBasis, modalFundMeta.currency)}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
+                                      {ev.buyNavpu
+                                        ? fmtMoney(ev.buyNavpu, modalFundMeta.currency, 5)
+                                        : "—"}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs font-medium tabular-nums">
+                                      {ev.unitsDelta >= 0 ? "+" : ""}
+                                      {Number(ev.unitsDelta).toFixed(5)}
+                                    </TableCell>
+                                    <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums">
+                                      {fmtMoney(ev.valToday, modalFundMeta.currency)}
+                                    </TableCell>
+                                    <TableCell
+                                      className={cn(
+                                        "text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap",
+                                        ev.diff >= 0
+                                          ? "text-emerald-600 dark:text-emerald-400"
+                                          : "text-rose-600 dark:text-rose-400"
+                                      )}
+                                    >
+                                      {ev.diff >= 0 ? "+" : ""}
+                                      {fmtMoney(ev.diff, modalFundMeta.currency)} ({ev.diffPct >= 0 ? "+" : ""}
+                                      {ev.diffPct.toFixed(2)}%)
+                                    </TableCell>
+                                    <TableCell className="text-xs text-muted-foreground max-w-[160px] truncate">
+                                      {ev.note || "—"}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })
+                            )}
+                          </TableBody>
+                        </Table>
+                      </>
                     )}
                   </CardContent>
                 </Card>
@@ -2831,60 +3064,85 @@ export default function PruFundTrackerTab({
                     </div>
                   </CardHeader>
                   <CardContent>
+                    <TableActiveControlsBar table={modalHistoryTable} className="rounded-t-lg border-x border-t" />
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead className="text-right">NAVPU</TableHead>
-                          <TableHead className="text-right">1D Chg</TableHead>
-                          <TableHead className="text-right">Fund Value</TableHead>
-                          <TableHead className="text-right">
-                            With +{fmtMoney(simulatorData.topUpMoney, modalFundMeta.currency, 0)}
-                          </TableHead>
-                          <TableHead className="text-right">Source</TableHead>
+                          <TableDragHead />
+                          {modalHistoryColumns.map((col) => (
+                            <SortableFilterableHead key={col.key} col={col} table={modalHistoryTable} />
+                          ))}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {modalHistoryPagination.visibleItems.map((row) => (
-                          <TableRow key={row.date}>
-                            <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                              <span>{row.date}</span>
-                              {row.date === simulatorData.beforeDateEffective && (
-                                <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                                  Before
-                                </span>
-                              )}
-                              {row.date === simulatorData.upToDateDate && (
-                                <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                                  Latest
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
-                              {fmtMoney(row.navpu, modalFundMeta.currency, 5)}
-                            </TableCell>
+                        {modalHistoryPagination.visibleItems.length === 0 ? (
+                          <TableRow>
                             <TableCell
-                              className={cn(
-                                "text-right font-mono text-xs font-medium tabular-nums whitespace-nowrap",
-                                row.navpuDelta >= 0
-                                  ? "text-emerald-600 dark:text-emerald-400"
-                                  : "text-rose-600 dark:text-rose-400"
-                              )}
+                              colSpan={modalHistoryColumns.length + 1}
+                              className="py-8 text-center text-xs text-muted-foreground"
                             >
-                              {row.chgPct >= 0 ? "+" : ""}
-                              {row.chgPct.toFixed(2)}%
-                            </TableCell>
-                            <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums whitespace-nowrap">
-                              {fmtMoney(row.baselineValue, modalFundMeta.currency, 2)}
-                            </TableCell>
-                            <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                              {fmtMoney(row.simulatedTotalValue, modalFundMeta.currency, 2)}
-                            </TableCell>
-                            <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
-                              {row.source}
+                              No trading days match the active column filters.{" "}
+                              <button
+                                type="button"
+                                onClick={modalHistoryTable.clearAllFilters}
+                                className="text-primary font-medium hover:underline cursor-pointer"
+                              >
+                                Clear column filters
+                              </button>
                             </TableCell>
                           </TableRow>
-                        ))}
+                        ) : (
+                          modalHistoryPagination.visibleItems.map((row, idx) => {
+                            const absIdx =
+                              (modalHistoryPagination.page - 1) * modalHistoryPagination.pageSize + idx;
+                            const drag = modalHistoryTable.getRowDragProps(row, absIdx);
+                            return (
+                              <TableRow
+                                key={row.date}
+                                {...drag.rowProps}
+                                className={getDragRowClassName(drag)}
+                              >
+                                <TableDragCell handleProps={drag.handleProps} />
+                                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
+                                  <span>{row.date}</span>
+                                  {row.date === simulatorData.beforeDateEffective && (
+                                    <span className="ml-1.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                      Before
+                                    </span>
+                                  )}
+                                  {row.date === simulatorData.upToDateDate && (
+                                    <span className="ml-1.5 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                      Latest
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-medium text-foreground tabular-nums whitespace-nowrap">
+                                  {fmtMoney(row.navpu, modalFundMeta.currency, 5)}
+                                </TableCell>
+                                <TableCell
+                                  className={cn(
+                                    "text-right font-mono text-xs font-medium tabular-nums whitespace-nowrap",
+                                    row.navpuDelta >= 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-rose-600 dark:text-rose-400"
+                                  )}
+                                >
+                                  {row.chgPct >= 0 ? "+" : ""}
+                                  {row.chgPct.toFixed(2)}%
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-semibold text-foreground tabular-nums whitespace-nowrap">
+                                  {fmtMoney(row.baselineValue, modalFundMeta.currency, 2)}
+                                </TableCell>
+                                <TableCell className="text-right font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                                  {fmtMoney(row.simulatedTotalValue, modalFundMeta.currency, 2)}
+                                </TableCell>
+                                <TableCell className="text-right text-[11px] text-muted-foreground whitespace-nowrap">
+                                  {row.source}
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })
+                        )}
                       </TableBody>
                     </Table>
                     <DataPagination pagination={modalHistoryPagination} itemLabel="trading days" />

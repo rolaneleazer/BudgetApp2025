@@ -23,9 +23,17 @@ import {
   TableRow,
   EmptyState,
 } from '@/components/ui/primitives';
-import { formatPeso } from '@/lib/utils';
+import { formatPeso, reorderArray } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
 
 const ACCOUNT_TYPES = ['Savings', 'Checking', 'Digital', 'Investment'];
 const TYPE_COLORS = {
@@ -76,13 +84,67 @@ export default function AccountsView({
     const q = search.trim().toLowerCase();
     return accounts
       .filter((a) => filterType === 'All' || (a.type || 'Savings') === filterType)
-      .filter((a) => !q || `${a.name} ${a.type}`.toLowerCase().includes(q))
-      .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+      .filter((a) => !q || `${a.name} ${a.type}`.toLowerCase().includes(q));
   }, [accounts, filterType, search]);
 
-  const accountsPagination = usePaginatedList(filtered, {
+  const accountColumns = useMemo(
+    () => [
+      {
+        key: 'name',
+        label: 'Account Name',
+        type: 'text',
+        getValue: (a) => a.name || '',
+      },
+      {
+        key: 'type',
+        label: 'Category',
+        type: 'select',
+        getValue: (a) => a.type || 'Savings',
+      },
+      {
+        key: 'share',
+        label: 'Share',
+        type: 'number',
+        align: 'right',
+        getValue: (a) => (totals.total > 0 ? ((Number(a.balance) || 0) / totals.total) * 100 : 0),
+      },
+      {
+        key: 'balance',
+        label: 'Balance',
+        type: 'number',
+        align: 'right',
+        getValue: (a) => Number(a.balance) || 0,
+      },
+    ],
+    [totals.total]
+  );
+
+  const canReorderAccounts = Boolean(canUpdate && !readOnly && filtered.length > 1);
+
+  const accountsTable = useInteractiveTable({
+    tableId: 'accounts-directory-table',
+    rows: filtered,
+    getRowId: (a) => String(a.id),
+    columns: accountColumns,
+    canReorder: canReorderAccounts,
+    onReorderDirect: (fromVisIdx, toVisIdx) => {
+      const fromAcc = filtered[fromVisIdx];
+      const toAcc = filtered[toVisIdx];
+      if (!fromAcc || !toAcc || typeof setAccounts !== 'function') return;
+      setAccounts((prev) => {
+        const list = Array.isArray(prev) ? prev : [];
+        const realFrom = list.findIndex((a) => String(a.id) === String(fromAcc.id));
+        const realTo = list.findIndex((a) => String(a.id) === String(toAcc.id));
+        if (realFrom < 0 || realTo < 0 || realFrom === realTo) return prev;
+        return reorderArray(list, realFrom, realTo);
+      });
+      toast.success('Account order saved', { id: 'account-order-saved' });
+    },
+  });
+
+  const accountsPagination = usePaginatedList(accountsTable.displayRows, {
     defaultPageSize: 20,
-    resetKey: `${filterType}|${search}`,
+    resetKey: `${filterType}|${search}|${accountsTable.sortState.key}|${accountsTable.sortState.dir}|${accountsTable.activeFilterCount}`,
   });
 
   const openCreate = () => {
@@ -255,24 +317,41 @@ export default function AccountsView({
             />
           ) : (
             <>
+              <TableActiveControlsBar table={accountsTable} className="mb-3 rounded-lg border border-border" />
+              {accountsTable.displayRows.length === 0 ? (
+                <EmptyState
+                  icon={Wallet}
+                  title="No accounts match your column filters"
+                  description="Clear or adjust active column filters to see all accounts."
+                  action={
+                    <Button variant="outline" size="sm" onClick={accountsTable.clearAllFilters}>
+                      Clear Column Filters
+                    </Button>
+                  }
+                />
+              ) : (
+              <>
               {/* Desktop High-Density Table */}
               <div className="hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Account Name</TableHead>
-                      <TableHead>Category</TableHead>
-                      <TableHead className="text-right">Share</TableHead>
-                      <TableHead className="text-right">Balance</TableHead>
+                      {canReorderAccounts && <TableDragHead />}
+                      {accountColumns.map((col) => (
+                        <SortableFilterableHead key={col.key} col={col} table={accountsTable} />
+                      ))}
                       {canUpdate && !readOnly && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {accountsPagination.visibleItems.map((acc) => {
+                    {accountsPagination.visibleItems.map((acc, pageIdx) => {
                       const share = totals.total > 0 ? (((Number(acc.balance) || 0) / totals.total) * 100).toFixed(1) : '0.0';
                       const isConfirming = confirmDeleteId === acc.id;
+                      const visiblePos = (accountsPagination.page - 1) * accountsPagination.pageSize + pageIdx;
+                      const dragInfo = accountsTable.getRowDragProps(acc, visiblePos);
                       return (
-                        <TableRow key={acc.id}>
+                        <TableRow key={acc.id} {...dragInfo.rowProps} className={getDragRowClassName(dragInfo)}>
+                          {canReorderAccounts && <TableDragCell handleProps={dragInfo.handleProps} />}
                           <TableCell className="font-medium">{acc.name}</TableCell>
                           <TableCell className="text-muted-foreground text-xs">
                             <span className="inline-flex items-center gap-2">
@@ -395,6 +474,8 @@ export default function AccountsView({
                 })}
               </div>
               <DataPagination pagination={accountsPagination} itemLabel="accounts" />
+              </>
+              )}
             </>
           )}
         </CardContent>

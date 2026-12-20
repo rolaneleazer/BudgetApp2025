@@ -36,6 +36,14 @@ import {
 import { CategoryBar } from '@/components/tremor/AnalyticsKit';
 import ChristmasBudgetConfigModal from '@/components/budget/ChristmasBudgetConfigModal';
 import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
+import useInteractiveTable from '@/hooks/useInteractiveTable';
+import {
+  SortableFilterableHead,
+  TableActiveControlsBar,
+  TableDragCell,
+  TableDragHead,
+  getDragRowClassName,
+} from '@/components/ui/DataTableControls';
 import {
   CHRISTMAS_CATEGORIES,
   CHRISTMAS_FUNDING_SOURCES,
@@ -47,7 +55,9 @@ import {
   evaluateBudgetLimitStatus,
   formatPeso,
   getChristmasCategoryMeta,
+  getChristmasFundingMeta,
   getChristmasItemFundingBreakdown,
+  reorderArray,
 } from '@/lib/utils';
 
 export default function ChristmasBudgetPanel({
@@ -156,6 +166,82 @@ export default function ChristmasBudgetPanel({
       return true;
     });
   }, [xmas.items, catFilter, fundingFilter, onlyUnpaid]);
+
+  const xmasTableColumns = useMemo(
+    () => [
+      {
+        key: 'done',
+        label: 'Paid',
+        type: 'boolean',
+        getValue: (item) => Boolean(item.done),
+        getFilterLabel: (item) => (item.done ? 'Paid' : 'Unpaid'),
+      },
+      {
+        key: 'name',
+        label: 'Expense & Recipient',
+        type: 'text',
+        getValue: (item) => item.name || '',
+        getFilterValue: (item) => `${item.name || ''} ${item.recipient || ''} ${item.note || ''}`,
+      },
+      {
+        key: 'category',
+        label: 'Category',
+        type: 'select',
+        getValue: (item) => getChristmasCategoryMeta(item.category).shortLabel,
+      },
+      {
+        key: 'fundingSource',
+        label: 'Funding Source',
+        type: 'select',
+        getValue: (item) => getChristmasFundingMeta(item.fundingSource).label,
+      },
+      {
+        key: 'budget',
+        label: 'Budget',
+        type: 'number',
+        align: 'right',
+        getValue: (item) => Number(item.budget) || 0,
+      },
+      {
+        key: 'amount',
+        label: 'Actual',
+        type: 'number',
+        align: 'right',
+        getValue: (item) => Number(item.amount) || 0,
+      },
+      {
+        key: 'variance',
+        label: 'Variance',
+        type: 'number',
+        align: 'right',
+        getValue: (item) => (Number(item.budget) || 0) - (Number(item.amount) || 0),
+      },
+    ],
+    []
+  );
+
+  const canReorderChristmas = Boolean(!readOnly && canUpdate && filteredItems.length > 1);
+
+  const xmasTable = useInteractiveTable({
+    tableId: 'christmas-expenses-table',
+    rows: filteredItems,
+    getRowId: (item) => String(item.id),
+    columns: xmasTableColumns,
+    canReorder: canReorderChristmas,
+    onReorderDirect: (fromVisIdx, toVisIdx) => {
+      const fromItem = filteredItems[fromVisIdx];
+      const toItem = filteredItems[toVisIdx];
+      if (!fromItem || !toItem) return;
+      updateMonthChristmas((cur) => {
+        const list = Array.isArray(cur.items) ? cur.items : [];
+        const realFrom = list.findIndex((it) => String(it.id) === String(fromItem.id));
+        const realTo = list.findIndex((it) => String(it.id) === String(toItem.id));
+        if (realFrom < 0 || realTo < 0 || realFrom === realTo) return cur;
+        return { ...cur, items: reorderArray(list, realFrom, realTo) };
+      });
+      toast.success('Christmas item order saved', { id: 'xmas-order-saved' });
+    },
+  });
 
   const defaultAccountId = useMemo(() => {
     if (!accounts?.length) return '';
@@ -1013,29 +1099,52 @@ export default function ChristmasBudgetPanel({
             </div>
           ) : (
             <>
+              <TableActiveControlsBar table={xmasTable} />
+              {xmasTable.displayRows.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    icon={Gift}
+                    title="No holiday items match your column filters"
+                    description="Clear or adjust active column filters to see Christmas expenses."
+                    action={
+                      <Button type="button" variant="outline" onClick={xmasTable.clearAllFilters}>
+                        Clear Column Filters
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : (
+              <>
               {/* Desktop Table */}
               <div className="hidden md:block overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-12">Paid</TableHead>
-                      <TableHead>Expense &amp; Recipient</TableHead>
-                      <TableHead>Category</TableHead>
-                      <TableHead>Funding Source</TableHead>
-                      <TableHead className="text-right">Budget</TableHead>
-                      <TableHead className="text-right">Actual</TableHead>
-                      <TableHead className="text-right">Variance</TableHead>
+                      {canReorderChristmas && <TableDragHead />}
+                      <SortableFilterableHead col={xmasTableColumns[0]} table={xmasTable} className="w-16" />
+                      <SortableFilterableHead col={xmasTableColumns[1]} table={xmasTable} />
+                      <SortableFilterableHead col={xmasTableColumns[2]} table={xmasTable} />
+                      <SortableFilterableHead col={xmasTableColumns[3]} table={xmasTable} />
+                      <SortableFilterableHead col={xmasTableColumns[4]} table={xmasTable} />
+                      <SortableFilterableHead col={xmasTableColumns[5]} table={xmasTable} />
+                      <SortableFilterableHead col={xmasTableColumns[6]} table={xmasTable} />
                       {!readOnly && canUpdate && <TableHead className="text-right w-24">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredItems.map((item) => {
+                    {xmasTable.displayRows.map((item, visibleIdx) => {
                       const cat = getChristmasCategoryMeta(item.category);
                       const diff = item.budget - item.amount;
                       const isConfirming = confirmDeleteId === item.id;
+                      const dragInfo = xmasTable.getRowDragProps(item, visibleIdx);
 
                       return (
-                        <TableRow key={item.id} className={cn(item.done && 'opacity-75')}>
+                        <TableRow
+                          key={item.id}
+                          {...dragInfo.rowProps}
+                          className={cn(item.done && 'opacity-75', getDragRowClassName(dragInfo))}
+                        >
+                          {canReorderChristmas && <TableDragCell handleProps={dragInfo.handleProps} />}
                           <TableCell>
                             <Checkbox
                               checked={item.done}
@@ -1137,7 +1246,7 @@ export default function ChristmasBudgetPanel({
 
               {/* Mobile Stacked Cards */}
               <div className="md:hidden divide-y divide-border">
-                {filteredItems.map((item) => {
+                {xmasTable.displayRows.map((item) => {
                   const cat = getChristmasCategoryMeta(item.category);
                   const isConfirming = confirmDeleteId === item.id;
                   return (
@@ -1232,6 +1341,8 @@ export default function ChristmasBudgetPanel({
                   );
                 })}
               </div>
+              </>
+              )}
             </>
           )}
         </CardContent>
