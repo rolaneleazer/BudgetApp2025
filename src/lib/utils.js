@@ -259,6 +259,12 @@ export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG, incomeMod
   const totalIncome = computeIncomeForMode(salary, otCalc.net, extraIncome.total, mode);
   const totalExpenses = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalBudgeted = expenses.reduce((s, e) => s + (Number(e.budget) || 0), 0);
+  const totalPlanned = expenses.reduce((s, e) => {
+    const amt = Math.max(0, Number(e.amount) || 0);
+    const bud = Math.max(0, Number(e.budget) || 0);
+    return s + (amt > 0 ? amt : bud);
+  }, 0);
+  const unpaidPlanned = Math.max(0, totalPlanned - totalExpenses);
   const paidExpenses = expenses.filter((e) => e.done).reduce((s, e) => s + (Number(e.amount) || 0), 0);
   return {
     incomeMode: mode,
@@ -274,8 +280,11 @@ export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG, incomeMod
     totalIncome,
     totalExpenses,
     totalBudgeted,
+    totalPlanned,
+    unpaidPlanned,
     paidExpenses,
     netSavings: totalIncome - totalExpenses,
+    plannedNetSavings: totalIncome - totalPlanned,
   };
 }
 
@@ -290,20 +299,25 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
   const baseSalary = (s5.baseSalary || 0) + (s20.baseSalary || 0);
   const regularExpenses = s5.totalExpenses + s20.totalExpenses;
   const regularBudgeted = s5.totalBudgeted + s20.totalBudgeted;
+  const regularPlanned = (s5.totalPlanned || 0) + (s20.totalPlanned || 0);
   const regularPaid = s5.paidExpenses + s20.paidExpenses;
 
   // Mixed mode accounts for 100% of Christmas expenses (even when seasonal UI is turned off).
   // Pure Salary & Salary + OT only include explicit Salary-split portions of Mixed-Split Christmas items.
   const christmasExpensesIncluded = mode === 'mixed' ? xmas.totalActual : xmas.salarySplitSpent;
   const christmasBudgetIncluded = mode === 'mixed' ? xmas.totalBudget : xmas.salarySplitSpent;
+  const christmasPlannedIncluded = mode === 'mixed' ? xmas.totalPlanned : xmas.salarySplitSpent;
   const christmasPaidIncluded = mode === 'mixed' ? xmas.paidActual : xmas.paidSalarySplitSpent;
   const christmasAccountFunded = mode === 'mixed' ? xmas.accountSpent : 0;
   const christmasCardFunded = mode === 'mixed' ? xmas.cardSpent : 0;
 
   const expenses = regularExpenses + christmasExpensesIncluded;
   const budgeted = regularBudgeted + christmasBudgetIncluded;
+  const plannedExpenses = regularPlanned + christmasPlannedIncluded;
+  const unpaidPlannedExpenses = Math.max(0, plannedExpenses - expenses);
   const paidExpenses = regularPaid + christmasPaidIncluded;
   const savings = income - expenses;
+  const plannedSavings = income - plannedExpenses;
   const otIncome = s5.otCalc.net + s20.otCalc.net;
   const extraIncome = (s5.extraIncomeTotal || 0) + (s20.extraIncomeTotal || 0);
   return {
@@ -312,14 +326,19 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
     income,
     mixedIncome: s5.mixedIncome + s20.mixedIncome,
     regularExpenses,
+    regularPlanned,
     expenses,
     budgeted,
+    plannedExpenses,
+    unpaidPlannedExpenses,
     paidExpenses,
     savings,
+    plannedSavings,
     s5,
     s20,
     christmas: xmas,
     christmasExpensesIncluded,
+    christmasPlannedIncluded,
     christmasPaidIncluded,
     christmasAccountFunded,
     christmasCardFunded,
@@ -334,6 +353,7 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
     excludedOtNet: mode === 'base' ? otIncome : 0,
     excludedExtraIncome: mode === 'mixed' ? 0 : extraIncome,
     savingsRate: income > 0 ? (savings / income) * 100 : 0,
+    plannedSavingsRate: income > 0 ? (plannedSavings / income) * 100 : 0,
   };
 }
 
@@ -2274,6 +2294,139 @@ export function computeCardStatementTotals(card = {}, ccHistory = [], installmen
     effectiveUsed: Math.round(effectiveUsed * 100) / 100,
     availableCredit: Math.round(availableCredit * 100) / 100,
     utilizationPct,
+  };
+}
+
+export function calcCreditPortfolioSummary(debts = [], ccHistory = [], installmentPlans = []) {
+  const safeDebts = Array.isArray(debts) ? debts : [];
+  const safeHistory = Array.isArray(ccHistory) ? ccHistory : [];
+  const safePlans = Array.isArray(installmentPlans) ? installmentPlans : [];
+
+  const debtMapById = {};
+  safeDebts.forEach((d) => {
+    if (d?.id) debtMapById[d.id] = d;
+  });
+
+  let totalCurrentBalance = 0;
+  let totalFutureUnbilled = 0;
+  let totalFutureCount = 0;
+  let totalInstallmentsRemaining = 0;
+  let totalCreditLimit = 0;
+  let totalAvailableCredit = 0;
+  let totalMinPayment = 0;
+  let nextFutureLabel = '';
+  let earliestFutureKey = '';
+
+  const perCard = safeDebts.map((card) => {
+    const m = computeCardStatementTotals(card, safeHistory, safePlans);
+    totalCurrentBalance += m.currentBalance;
+    totalFutureUnbilled += m.futureUnbilled;
+    totalFutureCount += m.futureCount;
+    totalInstallmentsRemaining += m.installmentsRemaining;
+    totalCreditLimit += m.limit;
+    totalAvailableCredit += m.availableCredit;
+    totalMinPayment += Math.max(0, Number(card?.minPayment) || 0);
+    return {
+      id: card.id || card.name || `card-${Math.random().toString(36).slice(2, 6)}`,
+      name: card.name || 'Credit Card',
+      apr: Number(card.apr) || 0,
+      minPayment: Math.max(0, Number(card.minPayment) || 0),
+      ...m,
+    };
+  });
+
+  // Group logged card charges by statement cutoff (billingMonthKey + billingPeriod + billingCycle)
+  const cutoffGroups = {};
+  safeHistory.forEach((rawTx) => {
+    if (!rawTx || rawTx.type === 'payment') return;
+    const tx = normalizeCardStatementTx(rawTx);
+    if (tx.amount <= 0) return;
+
+    const monthKey = tx.billingMonthKey || 'unscheduled';
+    const period = tx.billingPeriod || '20th';
+    const cycle = tx.billingCycle === 'future' ? 'future' : 'current';
+    const groupId = `${monthKey}|${period}|${cycle}`;
+    const sortKey = `${monthKey === 'unscheduled' ? '9999-99' : monthKey}-${period === '5th' ? '1' : '2'}-${cycle === 'current' ? '0' : '1'}`;
+
+    if (cycle === 'future' && monthKey !== 'unscheduled') {
+      const futureSort = `${monthKey}-${period === '5th' ? '1' : '2'}`;
+      if (!earliestFutureKey || futureSort < earliestFutureKey) {
+        earliestFutureKey = futureSort;
+        nextFutureLabel = tx.statementLabel;
+      }
+    }
+
+    if (!cutoffGroups[groupId]) {
+      cutoffGroups[groupId] = {
+        id: groupId,
+        sortKey,
+        billingCycle: cycle,
+        billingMonthKey: monthKey === 'unscheduled' ? '' : monthKey,
+        billingPeriod: period,
+        statementLabel:
+          monthKey === 'unscheduled'
+            ? 'Unscheduled Statement'
+            : tx.statementLabel,
+        totalAmount: 0,
+        count: 0,
+        syncedBudgetCount: 0,
+        cardMap: {},
+      };
+    }
+
+    const g = cutoffGroups[groupId];
+    g.totalAmount += tx.amount;
+    g.count += 1;
+    if (tx.syncedBudgetAmount > 0 || tx.syncToBudget) {
+      g.syncedBudgetCount += 1;
+    }
+    const cardLabel =
+      (tx.cardId && debtMapById[tx.cardId]?.name) ||
+      tx.cardName ||
+      tx.accountName ||
+      'Credit Card';
+    if (!g.cardMap[cardLabel]) {
+      g.cardMap[cardLabel] = { cardName: cardLabel, amount: 0, count: 0 };
+    }
+    g.cardMap[cardLabel].amount += tx.amount;
+    g.cardMap[cardLabel].count += 1;
+  });
+
+  const upcomingStatements = Object.values(cutoffGroups)
+    .sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+    .map((g) => ({
+      id: g.id,
+      billingCycle: g.billingCycle,
+      billingMonthKey: g.billingMonthKey,
+      billingPeriod: g.billingPeriod,
+      statementLabel: g.statementLabel,
+      totalAmount: Math.round(g.totalAmount * 100) / 100,
+      count: g.count,
+      syncedBudgetCount: g.syncedBudgetCount,
+      cards: Object.values(g.cardMap).sort((a, b) => b.amount - a.amount),
+    }));
+
+  const futureStatements = upcomingStatements.filter((s) => s.billingCycle === 'future');
+  const totalEffectiveUsed =
+    totalCurrentBalance + totalFutureUnbilled + totalInstallmentsRemaining;
+  const utilizationPct =
+    totalCreditLimit > 0 ? Math.min(100, (totalEffectiveUsed / totalCreditLimit) * 100) : 0;
+
+  return {
+    cardCount: perCard.length,
+    perCard,
+    totalCurrentBalance: Math.round(totalCurrentBalance * 100) / 100,
+    totalFutureUnbilled: Math.round(totalFutureUnbilled * 100) / 100,
+    totalFutureCount,
+    totalInstallmentsRemaining: Math.round(totalInstallmentsRemaining * 100) / 100,
+    totalEffectiveUsed: Math.round(totalEffectiveUsed * 100) / 100,
+    totalCreditLimit: Math.round(totalCreditLimit * 100) / 100,
+    totalAvailableCredit: Math.round(totalAvailableCredit * 100) / 100,
+    totalMinPayment: Math.round(totalMinPayment * 100) / 100,
+    utilizationPct,
+    nextFutureLabel,
+    upcomingStatements,
+    futureStatements,
   };
 }
 

@@ -23,6 +23,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
 import {
   calcChristmasYearAnalytics,
+  calcCreditPortfolioSummary,
   calcMonth,
   classifyExpense,
   displayKey,
@@ -46,6 +47,7 @@ const EXPENSE_CAT_COLORS = {
   Debt: 'var(--chart-5)',
   Investment: 'var(--chart-3)',
   Variable: 'var(--chart-4)',
+  Christmas: 'var(--chart-1)',
 };
 
 export default function DashboardView({
@@ -79,17 +81,18 @@ export default function DashboardView({
     [accounts]
   );
 
-  const totalDebt = useMemo(
-    () => debts.reduce((s, d) => s + (Number(d.balance) || 0), 0),
-    [debts]
+  const creditPortfolio = useMemo(
+    () =>
+      calcCreditPortfolioSummary(
+        debts,
+        budgetData?.ccHistory || [],
+        budgetData?.installmentPlans || []
+      ),
+    [debts, budgetData?.ccHistory, budgetData?.installmentPlans]
   );
 
-  const totalCreditLimit = useMemo(
-    () => debts.reduce((s, d) => s + (Number(d.limit) || 0), 0),
-    [debts]
-  );
-
-  const creditUtilization = totalCreditLimit > 0 ? Math.min(100, (totalDebt / totalCreditLimit) * 100) : 0;
+  const totalDebt = creditPortfolio.totalCurrentBalance;
+  const creditUtilization = creditPortfolio.utilizationPct;
   const netWorth = totalAssets - totalDebt;
 
   const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
@@ -116,6 +119,7 @@ export default function DashboardView({
       return {
         label: shortKey(k),
         income: Math.round(m.income),
+        planned: Math.round(m.plannedExpenses),
         expenses: Math.round(m.expenses),
         savings: Math.round(m.savings),
       };
@@ -140,18 +144,21 @@ export default function DashboardView({
   const expenseBreakdown = useMemo(() => {
     const md = budgetData[activeMonthKey];
     if (!md) return [];
-    const totals = { Fixed: 0, Debt: 0, Investment: 0, Variable: 0 };
+    const totals = { Fixed: 0, Debt: 0, Investment: 0, Variable: 0, Christmas: 0 };
     ['5th', '20th'].forEach((p) => {
       (md[p]?.expenses || []).forEach((e) => {
         const cat = classifyExpense(e.name);
         totals[cat] = (totals[cat] || 0) + (Number(e.amount) || 0);
       });
     });
+    if (currentMonthStats.christmasExpensesIncluded > 0) {
+      totals.Christmas = currentMonthStats.christmasExpensesIncluded;
+    }
     return Object.entries(totals)
       .map(([name, value]) => ({ name, value, color: EXPENSE_CAT_COLORS[name] }))
       .filter((d) => d.value > 0)
       .sort((a, b) => b.value - a.value);
-  }, [budgetData, activeMonthKey]);
+  }, [budgetData, activeMonthKey, currentMonthStats.christmasExpensesIncluded]);
 
   const accountAllocation = useMemo(() => {
     const sums = {};
@@ -260,17 +267,31 @@ export default function DashboardView({
         <KpiCard
           label="Monthly Surplus"
           value={formatPeso(currentMonthStats.savings, isMasked('savings'))}
-          subtext={`${currentMonthStats.savingsRate.toFixed(1)}% savings rate`}
-          tone={currentMonthStats.savings >= 0 ? 'positive' : 'negative'}
+          subtext={
+            currentMonthStats.unpaidPlannedExpenses > 0
+              ? `Planned ${formatPeso(currentMonthStats.plannedSavings, isMasked('savings'))} · ${formatPeso(currentMonthStats.unpaidPlannedExpenses, isMasked('savings'))} unpaid`
+              : `${currentMonthStats.savingsRate.toFixed(1)}% savings rate`
+          }
+          tone={
+            currentMonthStats.savings < 0
+              ? 'negative'
+              : currentMonthStats.plannedSavings < 0
+                ? 'warning'
+                : 'positive'
+          }
           masked={isMasked('savings')}
           onToggleMask={() => toggleCardMask('savings')}
           progress={Math.max(0, Math.min(100, currentMonthStats.savingsRate))}
           onClick={() => setTab('budget')}
         />
         <KpiCard
-          label="Total Debt"
+          label="Current Statement Debt"
           value={formatPeso(totalDebt, isMasked('debt'))}
-          subtext={`${creditUtilization.toFixed(1)}% credit utilization`}
+          subtext={
+            creditPortfolio.totalFutureUnbilled > 0
+              ? `+${formatPeso(creditPortfolio.totalFutureUnbilled, isMasked('debt'))} future${creditPortfolio.nextFutureLabel ? ` (${creditPortfolio.nextFutureLabel})` : ''} · ${creditUtilization.toFixed(1)}% used`
+              : `${creditUtilization.toFixed(1)}% utilization · ${formatPeso(creditPortfolio.totalAvailableCredit, isMasked('debt'))} avail`
+          }
           tone={creditUtilization > 50 ? 'negative' : creditUtilization > 30 ? 'warning' : 'neutral'}
           masked={isMasked('debt')}
           onToggleMask={() => toggleCardMask('debt')}
@@ -327,14 +348,15 @@ export default function DashboardView({
 
         <div className="lg:col-span-6">
           <BarChartCard
-            title="Income vs. Expenses"
-            description="Semi-monthly combined totals across tracked months"
+            title="Income vs. Planned & Actual"
+            description="Semi-monthly combined totals including unpaid planned bills"
             data={cashFlowSeries}
             index="label"
             masked={fakeMode}
             categories={[
               { key: 'income', label: 'Income', color: 'var(--chart-1)' },
-              { key: 'expenses', label: 'Expenses', color: 'var(--chart-5)' },
+              { key: 'planned', label: 'Planned', color: 'var(--chart-4)' },
+              { key: 'expenses', label: 'Actual', color: 'var(--chart-5)' },
             ]}
             headerAction={
               <Button variant="ghost" size="sm" onClick={() => setTab('budget')}>
@@ -451,13 +473,20 @@ export default function DashboardView({
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-foreground">Debts & Credit Cards</div>
                   <div className="text-xs text-muted-foreground truncate">
-                    {debts.length} cards · {creditUtilization.toFixed(0)}% used
+                    {debts.length} cards · {creditUtilization.toFixed(0)}% used · Avail {formatPeso(creditPortfolio.totalAvailableCredit, fakeMode)}
                   </div>
                 </div>
               </div>
-              <span className="font-mono text-sm font-semibold text-foreground tabular-nums shrink-0">
-                {formatPeso(totalDebt, fakeMode)}
-              </span>
+              <div className="text-right shrink-0">
+                <div className="font-mono text-sm font-semibold text-foreground tabular-nums">
+                  {formatPeso(totalDebt, fakeMode)}
+                </div>
+                {creditPortfolio.totalFutureUnbilled > 0 && (
+                  <div className="font-mono text-[11px] text-amber-600 dark:text-amber-400 tabular-nums">
+                    +{formatPeso(creditPortfolio.totalFutureUnbilled, fakeMode)} future
+                  </div>
+                )}
+              </div>
             </button>
 
             <button
