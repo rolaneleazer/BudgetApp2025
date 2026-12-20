@@ -1050,4 +1050,40 @@ export function upsertCardIntoBudgetPeriod(periodData, card, installmentPlans = 
   };
 }
 
+export function reorderArray(list, fromIdx, toIdx) {
+  if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? list : [];
+  if (
+    !Number.isInteger(fromIdx) ||
+    !Number.isInteger(toIdx) ||
+    fromIdx < 0 ||
+    toIdx < 0 ||
+    fromIdx >= list.length ||
+    toIdx >= list.length ||
+    fromIdx === toIdx
+  ) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return next;
+}
 
+export function reorderById(list, sourceId, targetId, idKey = 'id') {
+  if (!Array.isArray(list) || list.length <= 1 || !sourceId || !targetId || sourceId === targetId) {
+    return Array.isArray(list) ? list : [];
+  }
+  const fromIdx = list.findIndex((item) => item?.[idKey] === sourceId);
+  const toIdx = list.findIndex((item) => item?.[idKey] === targetId);
+  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return list;
+  return reorderArray(list, fromIdx, toIdx);
+}
+
+export function moveItemByStep(list, index, delta) {
+  if (!Array.isArray(list) || list.length <= 1) return Array.isArray(list) ? list : [];
+  const step = Number(delta) || 0;
+  if (!Number.isInteger(index) || step === 0) return list;
+  const targetIdx = index + step;
+  if (targetIdx < 0 || targetIdx >= list.length) return list;
+  return reorderArray(list, index, targetIdx);
+}

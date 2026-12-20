@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  ArrowDown,
   ArrowDownLeft,
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Check,
   Eye,
   EyeOff,
+  GripVertical,
   Palette,
   Pencil,
   RotateCcw,
@@ -48,6 +51,8 @@ import {
   formatPeso,
   makeDefaultMonthData,
   makeDefaultPeriod,
+  moveItemByStep,
+  reorderById,
 } from '@/lib/utils';
 
 const ACCENT_PRESETS = [
@@ -230,6 +235,33 @@ export default function AccountDashboardView({
 
   // Canary decoy modal
   const [canaryModalOpen, setCanaryModalOpen] = useState(false);
+
+  // Account card drag-and-drop & manual reorder state
+  const [armedDragAccId, setArmedDragAccId] = useState(null);
+  const [draggingAccId, setDraggingAccId] = useState(null);
+  const [dragOverAccId, setDragOverAccId] = useState(null);
+  const suppressCardClickRef = useRef(false);
+
+  const canReorderAccounts = Boolean(
+    canUpdate && !readOnly && setAccounts && selectedAccFilter === 'all' && accounts.length > 1
+  );
+
+  const handleReorderAccounts = (sourceId, targetId) => {
+    if (!canReorderAccounts || !sourceId || !targetId || sourceId === targetId) return;
+    setAccounts((prev) => reorderById(prev || [], sourceId, targetId));
+    toast.success('Account order saved', { id: 'account-order-saved' });
+  };
+
+  const handleStepAccount = (accId, delta) => {
+    if (!canReorderAccounts || !accId || !delta) return;
+    setAccounts((prev) => {
+      const list = prev || [];
+      const idx = list.findIndex((a) => a.id === accId);
+      if (idx < 0) return list;
+      return moveItemByStep(list, idx, delta);
+    });
+    toast.success('Account order saved', { id: 'account-order-saved' });
+  };
 
   const masked = Boolean(fakeMode || localMask);
 
@@ -821,7 +853,9 @@ export default function AccountDashboardView({
               Bank &amp; E-Wallet Accounts
             </h3>
             <p className="text-xs text-muted-foreground">
-              Select any account to inspect its passbook and running balance
+              {canReorderAccounts
+                ? 'Select any account to inspect its passbook · Drag handle to reorder (auto-saved)'
+                : 'Select any account to inspect its passbook and running balance'}
             </p>
           </div>
           {enrichedAccounts.length > 10 && (
@@ -849,10 +883,60 @@ export default function AccountDashboardView({
         ) : (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5 md:gap-4">
-              {accountsPagination.visibleItems.map((acc) => (
+              {accountsPagination.visibleItems.map((acc) => {
+                const masterIdx = accounts.findIndex((a) => a.id === acc.id);
+                const isFirstAcc = masterIdx <= 0;
+                const isLastAcc = masterIdx < 0 || masterIdx >= accounts.length - 1;
+                const isDraggingThis = draggingAccId === acc.id;
+                const isDropTarget = dragOverAccId === acc.id && draggingAccId && draggingAccId !== acc.id;
+
+                return (
                 <div
                   key={acc.id}
+                  draggable={canReorderAccounts && armedDragAccId === acc.id}
+                  onDragStart={(e) => {
+                    if (!canReorderAccounts) return;
+                    setDraggingAccId(acc.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', acc.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!canReorderAccounts || !draggingAccId || draggingAccId === acc.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverAccId !== acc.id) setDragOverAccId(acc.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget) && dragOverAccId === acc.id) {
+                      setDragOverAccId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (!canReorderAccounts) return;
+                    e.preventDefault();
+                    const sourceId = draggingAccId || e.dataTransfer.getData('text/plain');
+                    if (sourceId && sourceId !== acc.id) {
+                      handleReorderAccounts(sourceId, acc.id);
+                    }
+                    suppressCardClickRef.current = true;
+                    setTimeout(() => {
+                      suppressCardClickRef.current = false;
+                    }, 180);
+                    setDraggingAccId(null);
+                    setDragOverAccId(null);
+                    setArmedDragAccId(null);
+                  }}
+                  onDragEnd={() => {
+                    suppressCardClickRef.current = true;
+                    setTimeout(() => {
+                      suppressCardClickRef.current = false;
+                    }, 180);
+                    setDraggingAccId(null);
+                    setDragOverAccId(null);
+                    setArmedDragAccId(null);
+                  }}
                   onClick={() => {
+                    if (suppressCardClickRef.current) return;
                     setPassbookFlow('all');
                     setPassbookSearch('');
                     setPassbookAccId(acc.id);
@@ -867,10 +951,14 @@ export default function AccountDashboardView({
                       setPassbookAccId(acc.id);
                     }
                   }}
-                  className="group rounded-xl border border-border bg-card p-4 md:p-5 transition-colors duration-150 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer flex flex-col justify-between gap-4"
+                  className={cn(
+                    'group rounded-xl border border-border bg-card p-4 md:p-5 transition-all duration-150 hover:border-primary/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer flex flex-col justify-between gap-4',
+                    isDraggingThis && 'opacity-50 scale-[0.985] border-dashed',
+                    isDropTarget && 'ring-2 ring-primary/60 border-primary bg-primary/[0.04]'
+                  )}
                 >
-                  {/* Top Row: Bank Mark + Identity + Customize Action */}
-                  <div className="flex items-start justify-between gap-3">
+                  {/* Top Row: Bank Mark + Identity + Reorder & Customize Actions */}
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <BankMark brand={acc.brand} />
                       <div className="min-w-0">
@@ -884,18 +972,78 @@ export default function AccountDashboardView({
                     </div>
 
                     {canUpdate && !readOnly && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openCustomize(acc);
-                        }}
-                        title="Customize logo and accent color"
-                        aria-label={`Customize ${acc.name} color and logo`}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
-                      >
-                        <Palette className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {canReorderAccounts && (
+                          <>
+                            {/* Desktop Drag Handle (supports drag + keyboard Arrow reorder) */}
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                setArmedDragAccId(acc.id);
+                              }}
+                              onMouseUp={() => {
+                                if (!draggingAccId) setArmedDragAccId(null);
+                              }}
+                              onClick={(e) => e.stopPropagation()}
+                              onKeyDown={(e) => {
+                                if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleStepAccount(acc.id, -1);
+                                } else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleStepAccount(acc.id, 1);
+                                }
+                              }}
+                              title="Drag to reorder card (or use arrow keys)"
+                              aria-label={`Reorder ${acc.name}`}
+                              className="hidden md:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-secondary hover:text-foreground transition-colors cursor-grab active:cursor-grabbing"
+                            >
+                              <GripVertical className="h-4 w-4" />
+                            </button>
+
+                            {/* Mobile Touch Move Up / Down Buttons */}
+                            <button
+                              type="button"
+                              disabled={isFirstAcc}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStepAccount(acc.id, -1);
+                              }}
+                              aria-label={`Move ${acc.name} up`}
+                              className="md:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            >
+                              <ArrowUp className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isLastAcc}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleStepAccount(acc.id, 1);
+                              }}
+                              aria-label={`Move ${acc.name} down`}
+                              className="md:hidden inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            >
+                              <ArrowDown className="h-4 w-4" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openCustomize(acc);
+                          }}
+                          title="Customize logo and accent color"
+                          aria-label={`Customize ${acc.name} color and logo`}
+                          className="inline-flex h-9 w-9 md:h-8 md:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          <Palette className="h-4 w-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
 
@@ -932,7 +1080,8 @@ export default function AccountDashboardView({
                     </span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {/* Subtle Canary Decoy Account Card (Preserves Security Center Trap) */}
               {showCanaryCard && accountsPagination.page === accountsPagination.totalPages && (

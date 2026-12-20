@@ -10,8 +10,10 @@ import {
   CalendarRange,
   Copy,
   X,
+  ArrowDown,
   ArrowRightLeft,
   ArrowRight,
+  ArrowUp,
   CreditCard,
   AlertCircle,
   TrendingUp,
@@ -24,6 +26,7 @@ import {
   LayoutTemplate,
   RefreshCw,
   Download,
+  GripVertical,
 } from 'lucide-react';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -81,6 +84,7 @@ import {
   makeKey,
   matchDebtByName,
   parseKey,
+  reorderArray,
   resolveCardBillingAmount,
 } from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
@@ -228,6 +232,11 @@ export default function BudgetView({
     syncToAccount: false,
     accountId: '',
   });
+
+  // Planned Bills & Expenses drag-and-drop & manual reorder state
+  const [armedExpenseIdx, setArmedExpenseIdx] = useState(null);
+  const [draggingExpenseIdx, setDraggingExpenseIdx] = useState(null);
+  const [dragOverExpenseIdx, setDragOverExpenseIdx] = useState(null);
 
   const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
   const instPlans = useMemo(
@@ -1736,6 +1745,26 @@ export default function BudgetView({
     resetKey: `${monthKey}|${periodKey}|${onlyUnpaid}|${onlyOffset}`,
   });
 
+  const canReorderExpenses = Boolean(canUpdate && !readOnly && visibleExpenses.length > 1);
+
+  const handleReorderExpenses = (fromIdx, toIdx) => {
+    if (!canReorderExpenses || fromIdx === toIdx || fromIdx === null || toIdx === null) return;
+    updatePeriod((pd) => ({
+      ...pd,
+      expenses: reorderArray(pd.expenses || [], fromIdx, toIdx),
+    }));
+    setConfirmDeleteIdx(null);
+    toast.success('Bill order saved', { id: 'bill-order-saved' });
+  };
+
+  const handleStepVisibleExpense = (visiblePos, delta) => {
+    if (!canReorderExpenses) return;
+    const currentEntry = visibleExpenses[visiblePos];
+    const targetEntry = visibleExpenses[visiblePos + delta];
+    if (!currentEntry || !targetEntry) return;
+    handleReorderExpenses(currentEntry.idx, targetEntry.idx);
+  };
+
   const overviewChartData = useMemo(() => {
     const cats = { Fixed: { b: 0, a: 0 }, Debt: { b: 0, a: 0 }, Investment: { b: 0, a: 0 }, Variable: { b: 0, a: 0 } };
     ['5th', '20th'].forEach((p) => {
@@ -2826,6 +2855,7 @@ export default function BudgetView({
                   <CardTitle>Planned Bills &amp; Expenses</CardTitle>
                   <CardDescription>
                     {(periodData.expenses || []).filter((e) => e.done).length} of {(periodData.expenses || []).length} marked paid
+                    {canReorderExpenses ? ' · Drag handle to reorder (auto-saved)' : ''}
                   </CardDescription>
                 </div>
                 <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3">
@@ -2935,6 +2965,7 @@ export default function BudgetView({
                       <Table>
                         <TableHeader>
                           <TableRow>
+                            {canReorderExpenses && <TableHead className="w-9 px-2" aria-label="Reorder" />}
                             <TableHead className="w-12">Paid</TableHead>
                             <TableHead>Expense</TableHead>
                             <TableHead>Category</TableHead>
@@ -2945,8 +2976,19 @@ export default function BudgetView({
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {expensesPagination.visibleItems.map(({ item, idx, meta, offsetMeta }) => {
+                          {expensesPagination.visibleItems.map(({ item, idx, meta, offsetMeta }, pageRowIdx) => {
+                            const visiblePos = (expensesPagination.page - 1) * expensesPagination.pageSize + pageRowIdx;
                             const isConfirming = confirmDeleteIdx === idx;
+                            const isDraggingRow = draggingExpenseIdx === idx;
+                            const isDropTargetRow =
+                              dragOverExpenseIdx === idx &&
+                              draggingExpenseIdx !== null &&
+                              draggingExpenseIdx !== idx;
+                            const dropIndicatorClass = isDropTargetRow
+                              ? draggingExpenseIdx > idx
+                                ? 'border-t-2 border-t-primary bg-primary/[0.04]'
+                                : 'border-b-2 border-b-primary bg-primary/[0.04]'
+                              : '';
                             const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
                             const rolledInfo = item.carryOverTo;
                             const carriedFromInfo = item.carryOverFrom;
@@ -2964,8 +3006,77 @@ export default function BudgetView({
                             return (
                               <TableRow
                                 key={`${item.name}-${idx}`}
-                                className={cn(item.done && !meta.isPartial && 'opacity-65')}
+                                draggable={canReorderExpenses && armedExpenseIdx === idx}
+                                onDragStart={(e) => {
+                                  if (!canReorderExpenses) return;
+                                  setDraggingExpenseIdx(idx);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', String(idx));
+                                }}
+                                onDragOver={(e) => {
+                                  if (!canReorderExpenses || draggingExpenseIdx === null || draggingExpenseIdx === idx) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverExpenseIdx !== idx) setDragOverExpenseIdx(idx);
+                                }}
+                                onDragLeave={(e) => {
+                                  if (!e.currentTarget.contains(e.relatedTarget) && dragOverExpenseIdx === idx) {
+                                    setDragOverExpenseIdx(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  if (!canReorderExpenses) return;
+                                  e.preventDefault();
+                                  const raw = e.dataTransfer.getData('text/plain');
+                                  const fromIdx =
+                                    draggingExpenseIdx !== null
+                                      ? draggingExpenseIdx
+                                      : raw !== ''
+                                        ? Number(raw)
+                                        : null;
+                                  if (fromIdx !== null && !Number.isNaN(fromIdx) && fromIdx !== idx) {
+                                    handleReorderExpenses(fromIdx, idx);
+                                  }
+                                  setDraggingExpenseIdx(null);
+                                  setDragOverExpenseIdx(null);
+                                  setArmedExpenseIdx(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingExpenseIdx(null);
+                                  setDragOverExpenseIdx(null);
+                                  setArmedExpenseIdx(null);
+                                }}
+                                className={cn(
+                                  item.done && !meta.isPartial && 'opacity-65',
+                                  isDraggingRow && 'opacity-45',
+                                  dropIndicatorClass
+                                )}
                               >
+                                {canReorderExpenses && (
+                                  <TableCell className="w-9 px-2">
+                                    <button
+                                      type="button"
+                                      onMouseDown={() => setArmedExpenseIdx(idx)}
+                                      onMouseUp={() => {
+                                        if (draggingExpenseIdx === null) setArmedExpenseIdx(null);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'ArrowUp') {
+                                          e.preventDefault();
+                                          handleStepVisibleExpense(visiblePos, -1);
+                                        } else if (e.key === 'ArrowDown') {
+                                          e.preventDefault();
+                                          handleStepVisibleExpense(visiblePos, 1);
+                                        }
+                                      }}
+                                      title="Drag to reorder row (or press Up/Down arrows)"
+                                      aria-label={`Reorder ${item.name}`}
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/65 hover:bg-secondary hover:text-foreground transition-colors cursor-grab active:cursor-grabbing"
+                                    >
+                                      <GripVertical className="h-3.5 w-3.5" />
+                                    </button>
+                                  </TableCell>
+                                )}
                                 <TableCell className="w-12">
                                   <Checkbox
                                     checked={Boolean(item.done)}
@@ -3162,7 +3273,10 @@ export default function BudgetView({
 
                     {/* Mobile iPhone Tap Cards */}
                     <div className="md:hidden divide-y divide-border">
-                      {expensesPagination.visibleItems.map(({ item, idx, meta, offsetMeta }) => {
+                      {expensesPagination.visibleItems.map(({ item, idx, meta, offsetMeta }, pageRowIdx) => {
+                        const visiblePos = (expensesPagination.page - 1) * expensesPagination.pageSize + pageRowIdx;
+                        const isFirstVisible = visiblePos <= 0;
+                        const isLastVisible = visiblePos >= visibleExpenses.length - 1;
                         const isConfirming = confirmDeleteIdx === idx;
                         const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
                         const rolledInfo = item.carryOverTo;
@@ -3285,8 +3399,31 @@ export default function BudgetView({
                               </div>
                             )}
 
-                            {canUpdate && !readOnly && !isConfirming && (meta.canCarryOver || canOffsetRow) && (
+                            {canUpdate && !readOnly && !isConfirming && (meta.canCarryOver || canOffsetRow || canReorderExpenses) && (
                               <div className="pl-11 flex flex-wrap items-center gap-2">
+                                {canReorderExpenses && (
+                                  <div className="inline-flex items-center rounded-md border border-border bg-secondary/25 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={isFirstVisible}
+                                      onClick={() => handleStepVisibleExpense(visiblePos, -1)}
+                                      aria-label={`Move ${item.name} up`}
+                                      className="inline-flex h-9 w-9 items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                                    >
+                                      <ArrowUp className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="h-4 w-px bg-border" aria-hidden="true" />
+                                    <button
+                                      type="button"
+                                      disabled={isLastVisible}
+                                      onClick={() => handleStepVisibleExpense(visiblePos, 1)}
+                                      aria-label={`Move ${item.name} down`}
+                                      className="inline-flex h-9 w-9 items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                                    >
+                                      <ArrowDown className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                )}
                                 {canOffsetRow && (
                                   <Button
                                     variant="outline"
