@@ -1617,6 +1617,17 @@ export function getChristmasItemFundingBreakdown(item = {}) {
   };
 }
 
+export function getChristmasItemEffectivePlanned(itemOrBudget = 0, actualArg = null) {
+  if (itemOrBudget && typeof itemOrBudget === 'object') {
+    const b = Math.max(0, Number(itemOrBudget.budget) || 0);
+    const a = Math.max(0, Number(itemOrBudget.amount ?? itemOrBudget.actual) || 0);
+    return a > 0 ? a : b;
+  }
+  const b = Math.max(0, Number(itemOrBudget) || 0);
+  const a = Math.max(0, Number(actualArg) || 0);
+  return a > 0 ? a : b;
+}
+
 export function calcMonthChristmasSummary(md = {}) {
   const raw = md?.christmas && typeof md.christmas === 'object' ? md.christmas : {};
   const rawItems = Array.isArray(raw.items) ? raw.items : [];
@@ -1624,13 +1635,14 @@ export function calcMonthChristmasSummary(md = {}) {
 
   const catMap = {};
   CHRISTMAS_CATEGORIES.forEach((c) => {
-    catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
+    catMap[c.key] = { ...c, budget: 0, actual: 0, planned: 0, paid: 0, count: 0 };
   });
   const recMap = new Map();
   const cardMap = new Map();
 
   let totalBudget = 0;
   let totalActual = 0;
+  let totalPlanned = 0;
   let paidActual = 0;
   let unpaidActual = 0;
   let paidCount = 0;
@@ -1648,9 +1660,11 @@ export function calcMonthChristmasSummary(md = {}) {
     const fb = getChristmasItemFundingBreakdown(it);
     const catMeta = getChristmasCategoryMeta(it.category);
     const done = Boolean(it.done);
+    const effectivePlanned = getChristmasItemEffectivePlanned(fb.budget, fb.actual);
 
     totalBudget += fb.budget;
     totalActual += fb.actual;
+    totalPlanned += effectivePlanned;
     if (done) {
       paidActual += fb.actual;
       paidCount += 1;
@@ -1694,6 +1708,7 @@ export function calcMonthChristmasSummary(md = {}) {
     const bucket = catMap[catMeta.key];
     bucket.budget += fb.budget;
     bucket.actual += fb.actual;
+    bucket.planned += effectivePlanned;
     if (done) bucket.paid += fb.actual;
     bucket.count += 1;
 
@@ -1717,6 +1732,7 @@ export function calcMonthChristmasSummary(md = {}) {
       recipient: recName,
       budget: fb.budget,
       amount: fb.actual,
+      effectivePlanned,
       done,
       fundingSource: fb.fundingSource,
       breakdown: fb,
@@ -1727,7 +1743,9 @@ export function calcMonthChristmasSummary(md = {}) {
     const b = catMap[c.key];
     return {
       ...b,
+      unpaidPlanned: Math.max(0, b.planned - b.actual),
       sharePct: totalActual > 0 ? (b.actual / totalActual) * 100 : 0,
+      plannedSharePct: totalPlanned > 0 ? (b.planned / totalPlanned) * 100 : 0,
     };
   });
 
@@ -1759,6 +1777,8 @@ export function calcMonthChristmasSummary(md = {}) {
     unpaidCount,
     totalBudget,
     totalActual,
+    totalPlanned,
+    unpaidPlanned: Math.max(0, totalPlanned - totalActual),
     paidActual,
     unpaidActual,
     variance: totalBudget - totalActual,
@@ -1838,7 +1858,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
     const config = getChristmasYearConfig(budgetData, yr);
     const catMap = {};
     CHRISTMAS_CATEGORIES.forEach((c) => {
-      catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
+      catMap[c.key] = { ...c, budget: 0, actual: 0, planned: 0, paid: 0, count: 0 };
     });
     const recMap = new Map();
     const cardMap = new Map();
@@ -1847,6 +1867,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
 
     let totalBudget = 0;
     let totalActual = 0;
+    let totalPlanned = 0;
     let paidActual = 0;
     let unpaidActual = 0;
     let itemCount = 0;
@@ -1872,6 +1893,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
           label: (MONTH_NAMES[m] || '').slice(0, 3),
           budget: summary.totalBudget,
           actual: summary.totalActual,
+          planned: summary.totalPlanned,
           count: summary.count,
         });
       }
@@ -1879,6 +1901,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
 
       totalBudget += summary.totalBudget;
       totalActual += summary.totalActual;
+      totalPlanned += summary.totalPlanned;
       paidActual += summary.paidActual;
       unpaidActual += summary.unpaidActual;
       itemCount += summary.count;
@@ -1894,6 +1917,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       summary.byCategory.forEach((c) => {
         catMap[c.key].budget += c.budget;
         catMap[c.key].actual += c.actual;
+        catMap[c.key].planned += c.planned;
         catMap[c.key].paid += c.paid;
         catMap[c.key].count += c.count;
       });
@@ -1949,20 +1973,41 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       pools.thirteenthPool > 0 ? (thirteenthSpent / pools.thirteenthPool) * 100 : 0;
     const paidPct = totalActual > 0 ? Math.min(100, (paidActual / totalActual) * 100) : 0;
 
-    const limitStatus = evaluateBudgetLimitStatus(
+    const unpaidPlanned = Math.max(0, totalPlanned - totalActual);
+    const actualLimitStatus = evaluateBudgetLimitStatus(
       totalActual,
       config.effectiveWholeBudgetLimit,
       config.warningThresholdPct
     );
+    const plannedLimitStatus = evaluateBudgetLimitStatus(
+      totalPlanned,
+      config.effectiveWholeBudgetLimit,
+      config.warningThresholdPct
+    );
+    const limitStatus = plannedLimitStatus;
 
     const byCategory = CHRISTMAS_CATEGORIES.map((c) => {
       const b = catMap[c.key];
       const catLimit = config.categoryLimits[c.key] || 0;
+      const catActualStatus = evaluateBudgetLimitStatus(
+        b.actual,
+        catLimit,
+        config.warningThresholdPct
+      );
+      const catPlannedStatus = evaluateBudgetLimitStatus(
+        b.planned,
+        catLimit,
+        config.warningThresholdPct
+      );
       return {
         ...b,
+        unpaidPlanned: Math.max(0, b.planned - b.actual),
         sharePct: totalActual > 0 ? (b.actual / totalActual) * 100 : 0,
+        plannedSharePct: totalPlanned > 0 ? (b.planned / totalPlanned) * 100 : 0,
         limit: catLimit,
-        limitStatus: evaluateBudgetLimitStatus(b.actual, catLimit, config.warningThresholdPct),
+        actualLimitStatus: catActualStatus,
+        plannedLimitStatus: catPlannedStatus,
+        limitStatus: catPlannedStatus,
       };
     });
 
@@ -1990,8 +2035,12 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
       year: yr,
       config,
       limitStatus,
+      plannedLimitStatus,
+      actualLimitStatus,
       totalBudget,
       totalActual,
+      totalPlanned,
+      unpaidPlanned,
       paidActual,
       unpaidActual,
       paidPct,
@@ -2029,6 +2078,7 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
         label: String(yr),
         budget: yData.totalBudget,
         actual: yData.totalActual,
+        planned: yData.totalPlanned,
         wholeBudgetLimit: yData.config.effectiveWholeBudgetLimit,
         thirteenthPool: yData.pools.thirteenthPool,
         itemCount: yData.itemCount,

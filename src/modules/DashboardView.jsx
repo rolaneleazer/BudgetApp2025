@@ -20,7 +20,9 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
 import {
+  calcChristmasYearAnalytics,
   calcMonth,
   classifyExpense,
   displayKey,
@@ -28,6 +30,7 @@ import {
   getMonthKeys,
   getOtConfig,
   makeKey,
+  parseKey,
   shortKey,
 } from '@/lib/utils';
 
@@ -95,6 +98,15 @@ export default function DashboardView({
     () => calcMonth(budgetData[activeMonthKey] || {}, otConfig),
     [budgetData, activeMonthKey, otConfig]
   );
+
+  const christmasYear = parseKey(activeMonthKey)?.year || now.getFullYear();
+  const christmasSummary = useMemo(
+    () => calcChristmasYearAnalytics(budgetData, christmasYear).current,
+    [budgetData, christmasYear]
+  );
+  const showChristmasLimitCard =
+    christmasSummary.itemCount > 0 ||
+    christmasSummary.config.effectiveWholeBudgetLimit > 0;
 
   const cashFlowSeries = useMemo(() => {
     const count = range === '3m' ? 3 : range === '6m' ? 6 : range === '12m' ? 12 : allMonthKeys.length;
@@ -273,6 +285,23 @@ export default function DashboardView({
           onClick={() => setTab('debts')}
         />
       </div>
+
+      {/* ─── CHRISTMAS SEASON BUDGET LIMIT TRACKER (WHEN ACTIVE) ─────────── */}
+      {showChristmasLimitCard && (
+        <ChristmasLimitTrackerCard
+          year={christmasYear}
+          config={christmasSummary.config}
+          limitStatus={christmasSummary.limitStatus}
+          actualLimitStatus={christmasSummary.actualLimitStatus}
+          totalBudget={christmasSummary.totalBudget}
+          totalActual={christmasSummary.totalActual}
+          totalPlanned={christmasSummary.totalPlanned}
+          unpaidPlanned={christmasSummary.unpaidPlanned}
+          byCategory={christmasSummary.byCategory}
+          fakeMode={fakeMode}
+          onOpenAnalytics={setTab ? () => setTab('christmas-analytics') : undefined}
+        />
+      )}
 
       {/* ─── PRIMARY CHARTS ROW: NET WORTH + CASH FLOW ───────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

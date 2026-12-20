@@ -28,7 +28,9 @@ export default function ChristmasBudgetConfigModal({
   budgetData = {},
   setBudgetData,
   yearSpent = 0,
+  yearPlanned = null,
   categorySpentByKey = {},
+  categoryPlannedByKey = null,
   fakeMode = false,
   readOnly = false,
   canWrite = true,
@@ -72,9 +74,12 @@ export default function ChristmasBudgetConfigModal({
     [catLimits]
   );
 
+  const effectiveYearPlanned =
+    yearPlanned !== null && yearPlanned !== undefined ? yearPlanned : yearSpent;
+
   const liveStatus = useMemo(
-    () => evaluateBudgetLimitStatus(yearSpent, parsedWhole, parsedThreshold),
-    [yearSpent, parsedWhole, parsedThreshold]
+    () => evaluateBudgetLimitStatus(effectiveYearPlanned, parsedWhole, parsedThreshold),
+    [effectiveYearPlanned, parsedWhole, parsedThreshold]
   );
 
   const handleSave = (e) => {
@@ -129,10 +134,10 @@ export default function ChristmasBudgetConfigModal({
         >
           {/* Whole Season Budget Limit */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor="xmas-whole-limit">Whole Season Budget Limit (₱)</Label>
               <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                Spent YTD: {formatPeso(yearSpent, fakeMode)}
+                Planned: {formatPeso(effectiveYearPlanned, fakeMode)} · Actual: {formatPeso(yearSpent, fakeMode)}
               </span>
             </div>
             <Input
@@ -233,6 +238,10 @@ export default function ChristmasBudgetConfigModal({
             <div className="space-y-2 pt-1">
               {CHRISTMAS_CATEGORIES.map((cat) => {
                 const spent = Math.max(0, Number(categorySpentByKey[cat.key]) || 0);
+                const planned =
+                  categoryPlannedByKey && categoryPlannedByKey[cat.key] !== undefined
+                    ? Math.max(0, Number(categoryPlannedByKey[cat.key]) || 0)
+                    : spent;
                 return (
                   <div
                     key={cat.key}
@@ -246,7 +255,7 @@ export default function ChristmasBudgetConfigModal({
                         {cat.label}
                       </Label>
                       <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                        Spent {formatPeso(spent, fakeMode)}
+                        Planned {formatPeso(planned, fakeMode)} · Actual {formatPeso(spent, fakeMode)}
                       </span>
                     </div>
                     <div className="col-span-6">

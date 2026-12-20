@@ -63,6 +63,7 @@ import {
   getChristmasCategoryDisplayLabel,
   getChristmasCategoryMeta,
   getChristmasFundingMeta,
+  getChristmasItemEffectivePlanned,
   getChristmasItemFundingBreakdown,
   getNextMonthKey,
   reorderArray,
@@ -144,6 +145,14 @@ export default function ChristmasBudgetPanel({
     const map = {};
     (yearAnalytics.byCategory || []).forEach((c) => {
       map[c.key] = c.actual;
+    });
+    return map;
+  }, [yearAnalytics.byCategory]);
+
+  const categoryPlannedByKey = useMemo(() => {
+    const map = {};
+    (yearAnalytics.byCategory || []).forEach((c) => {
+      map[c.key] = c.planned;
     });
     return map;
   }, [yearAnalytics.byCategory]);
@@ -474,23 +483,31 @@ export default function ChristmasBudgetPanel({
     const delta13th = nextFb.thirteenthAmount - (prevFb?.thirteenthAmount || 0);
     const deltaOther = nextFb.otherIncomeAmount - (prevFb?.otherIncomeAmount || 0);
 
-    // Live Whole Season Limit & Per-Category Cap projection
-    const prevActual = prevItem ? Math.max(0, Number(prevItem.amount) || 0) : 0;
-    const projectedYearSpend = Math.max(0, yearAnalytics.totalActual - prevActual + enteredActual);
+    // Live Whole Season Limit & Per-Category Cap projection using Effective Planned (Actual if paid, else Budget)
+    const prevEffectivePlanned = prevItem ? getChristmasItemEffectivePlanned(prevItem) : 0;
+    const enteredEffectivePlanned = getChristmasItemEffectivePlanned(enteredBudget, enteredActual);
+    const projectedYearPlanned = Math.max(
+      0,
+      yearAnalytics.totalPlanned - prevEffectivePlanned + enteredEffectivePlanned
+    );
     const wholeLimit = yearAnalytics.config.effectiveWholeBudgetLimit || 0;
     const thresholdPct = yearAnalytics.config.warningThresholdPct || 80;
     const projectedWholeStatus = evaluateBudgetLimitStatus(
-      projectedYearSpend,
+      projectedYearPlanned,
       wholeLimit,
       thresholdPct
     );
 
     const catLimit = yearAnalytics.config.categoryLimits?.[form.category] || 0;
-    const curCatSpent = categorySpentByKey[form.category] || 0;
-    const prevSameCatActual = prevItem && prevItem.category === form.category ? prevActual : 0;
-    const projectedCatSpend = Math.max(0, curCatSpent - prevSameCatActual + enteredActual);
+    const curCatPlanned = categoryPlannedByKey[form.category] || 0;
+    const prevSameCatPlanned =
+      prevItem && prevItem.category === form.category ? prevEffectivePlanned : 0;
+    const projectedCatPlanned = Math.max(
+      0,
+      curCatPlanned - prevSameCatPlanned + enteredEffectivePlanned
+    );
     const projectedCatStatus = evaluateBudgetLimitStatus(
-      projectedCatSpend,
+      projectedCatPlanned,
       catLimit,
       thresholdPct
     );
@@ -546,9 +563,9 @@ export default function ChristmasBudgetPanel({
       splitUnallocated: Math.max(0, enteredActual - splitSum),
       projectedThirteenthRemaining: thirteenthRemaining - delta13th,
       projectedOtherRemaining: otherRemaining - deltaOther,
-      projectedYearSpend,
+      projectedYearPlanned,
       projectedWholeStatus,
-      projectedCatSpend,
+      projectedCatPlanned,
       projectedCatStatus,
       selectedCard,
       curCardBalance,
@@ -568,7 +585,7 @@ export default function ChristmasBudgetPanel({
     thirteenthRemaining,
     otherRemaining,
     yearAnalytics,
-    categorySpentByKey,
+    categoryPlannedByKey,
     debtsById,
     budgetData?.ccHistory,
     budgetData?.installmentPlans,
@@ -1066,16 +1083,16 @@ export default function ChristmasBudgetPanel({
               </div>
             </div>
 
-            {/* 3. Month Christmas Spend */}
+            {/* 3. Month Total Planned */}
             <div className="p-3.5 sm:p-4">
               <div className="text-[11px] font-medium text-muted-foreground">
-                {MONTH_NAMES[monthIdx]} Christmas Spend
+                {MONTH_NAMES[monthIdx]} Total Planned
               </div>
               <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
-                {formatPeso(xmas.totalActual, fakeMode)}
+                {formatPeso(xmas.totalPlanned, fakeMode)}
               </div>
               <div className="mt-1 text-[11px] font-mono tabular-nums text-muted-foreground truncate">
-                Budget {formatPeso(xmas.totalBudget, fakeMode)} · Paid {formatPeso(xmas.paidActual, fakeMode)}
+                Actual {formatPeso(xmas.totalActual, fakeMode)} · Budget {formatPeso(xmas.totalBudget, fakeMode)}
               </div>
             </div>
 
@@ -1115,11 +1132,17 @@ export default function ChristmasBudgetPanel({
         year={year}
         config={yearAnalytics.config}
         limitStatus={yearAnalytics.limitStatus}
+        actualLimitStatus={yearAnalytics.actualLimitStatus}
+        totalBudget={yearAnalytics.totalBudget}
+        totalActual={yearAnalytics.totalActual}
+        totalPlanned={yearAnalytics.totalPlanned}
+        unpaidPlanned={yearAnalytics.unpaidPlanned}
         byCategory={yearAnalytics.byCategory}
         fakeMode={fakeMode}
         canEdit={!readOnly && canWrite}
         onOpenConfig={() => setConfigOpen(true)}
         monthActual={xmas.totalActual}
+        monthPlanned={xmas.totalPlanned}
         monthLabel={MONTH_NAMES[monthIdx]}
       />
 
@@ -1460,7 +1483,9 @@ export default function ChristmasBudgetPanel({
         budgetData={budgetData}
         setBudgetData={setBudgetData}
         yearSpent={yearAnalytics.totalActual}
+        yearPlanned={yearAnalytics.totalPlanned}
         categorySpentByKey={categorySpentByKey}
+        categoryPlannedByKey={categoryPlannedByKey}
         fakeMode={fakeMode}
         readOnly={readOnly}
         canWrite={canWrite}
@@ -2012,9 +2037,9 @@ export default function ChristmasBudgetPanel({
               {modalPreview.projectedWholeStatus.limit > 0 && (
                 <div className="space-y-1 pb-1.5 border-b border-border">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">Whole {year} Limit</span>
+                    <span className="text-muted-foreground">Whole {year} Planned Limit</span>
                     <span className="font-mono tabular-nums">
-                      {formatPeso(yearAnalytics.totalActual, fakeMode)}{' '}
+                      {formatPeso(yearAnalytics.totalPlanned, fakeMode)}{' '}
                       <span className="text-muted-foreground">→</span>{' '}
                       <span
                         className={cn(
@@ -2026,7 +2051,7 @@ export default function ChristmasBudgetPanel({
                               : 'text-emerald-600 dark:text-emerald-400'
                         )}
                       >
-                        {formatPeso(modalPreview.projectedYearSpend, fakeMode)}
+                        {formatPeso(modalPreview.projectedYearPlanned, fakeMode)}
                       </span>
                       <span className="text-muted-foreground">
                         {' '}
@@ -2059,7 +2084,7 @@ export default function ChristmasBudgetPanel({
                 <div className="space-y-1 pb-1.5 border-b border-border">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-muted-foreground">
-                      {getChristmasCategoryMeta(form.category).shortLabel} Cap
+                      {getChristmasCategoryMeta(form.category).shortLabel} Planned Cap
                     </span>
                     <span className="font-mono tabular-nums">
                       <span
@@ -2072,7 +2097,7 @@ export default function ChristmasBudgetPanel({
                               : 'text-emerald-600 dark:text-emerald-400'
                         )}
                       >
-                        {formatPeso(modalPreview.projectedCatSpend, fakeMode)}
+                        {formatPeso(modalPreview.projectedCatPlanned, fakeMode)}
                       </span>
                       <span className="text-muted-foreground">
                         {' '}

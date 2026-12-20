@@ -92,6 +92,14 @@ export default function ChristmasAnalyticsView({
     return map;
   }, [cur.byCategory]);
 
+  const categoryPlannedByKey = useMemo(() => {
+    const map = {};
+    cur.byCategory.forEach((c) => {
+      map[c.key] = c.planned;
+    });
+    return map;
+  }, [cur.byCategory]);
+
   const categoryDonutData = useMemo(
     () =>
       cur.byCategory
@@ -313,17 +321,13 @@ export default function ChristmasAnalyticsView({
       {/* ─── EXECUTIVE KPI STRIP ─────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <KpiCard
-          label={`Christmas Spend (${selectedYear})`}
-          value={formatPeso(cur.totalActual, fakeMode)}
+          label={`Christmas Planned (${selectedYear})`}
+          value={formatPeso(cur.totalPlanned, fakeMode)}
           subtext={
             cur.limitStatus.limit > 0
-              ? `${cur.limitStatus.statusLabel} · ${cur.limitStatus.usedPct.toFixed(0)}% of ${formatPeso(cur.limitStatus.limit, fakeMode)}`
+              ? `${cur.limitStatus.statusLabel} · ${cur.limitStatus.usedPct.toFixed(0)}% of ${formatPeso(cur.limitStatus.limit, fakeMode)} · Paid ${formatPeso(cur.totalActual, fakeMode)}`
               : cur.totalBudget > 0
-                ? `Budget ${formatPeso(cur.totalBudget, fakeMode)} · ${
-                    cur.variance >= 0
-                      ? `${formatPeso(cur.variance, fakeMode)} under`
-                      : `${formatPeso(Math.abs(cur.variance), fakeMode)} over`
-                  }`
+                ? `Actual ${formatPeso(cur.totalActual, fakeMode)} · Budgeted ${formatPeso(cur.totalBudget, fakeMode)}`
                 : `${cur.itemCount} ${cur.itemCount === 1 ? 'item' : 'items'} logged`
           }
           tone={
@@ -331,9 +335,7 @@ export default function ChristmasAnalyticsView({
               ? 'negative'
               : cur.limitStatus.status === 'near_limit'
                 ? 'warning'
-                : cur.variance >= 0
-                  ? 'info'
-                  : 'negative'
+                : 'info'
           }
         />
 
@@ -364,7 +366,7 @@ export default function ChristmasAnalyticsView({
         <KpiCard
           label="Holiday Paid Progress"
           value={formatPeso(cur.paidActual, fakeMode)}
-          subtext={`${cur.paidCount} of ${cur.itemCount} items settled (${cur.paidPct.toFixed(0)}%)`}
+          subtext={`${cur.paidCount} of ${cur.itemCount} settled (${cur.paidPct.toFixed(0)}%) · Unpaid ${formatPeso(cur.unpaidPlanned, fakeMode)}`}
           tone="positive"
           progress={cur.paidPct}
         />
@@ -375,6 +377,11 @@ export default function ChristmasAnalyticsView({
         year={selectedYear}
         config={cur.config}
         limitStatus={cur.limitStatus}
+        actualLimitStatus={cur.actualLimitStatus}
+        totalBudget={cur.totalBudget}
+        totalActual={cur.totalActual}
+        totalPlanned={cur.totalPlanned}
+        unpaidPlanned={cur.unpaidPlanned}
         byCategory={cur.byCategory}
         fakeMode={fakeMode}
         canEdit={canEditConfig}
@@ -414,7 +421,7 @@ export default function ChristmasAnalyticsView({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
         <DonutChartCard
           title="Spending by Holiday Category"
-          description={`Distribution across Gifts, Food, Aguinaldo, Travel, and Decor in ${selectedYear}`}
+          description={`Distribution across Gifts, Food, Aguinaldo, Travel, Decor, and Other in ${selectedYear}`}
           data={categoryDonutData}
           masked={fakeMode}
           centerLabel="Actual"
@@ -721,7 +728,9 @@ export default function ChristmasAnalyticsView({
           budgetData={budgetData}
           setBudgetData={setBudgetData}
           yearSpent={cur.totalActual}
+          yearPlanned={cur.totalPlanned}
           categorySpentByKey={categorySpentByKey}
+          categoryPlannedByKey={categoryPlannedByKey}
           fakeMode={fakeMode}
           readOnly={readOnly}
           canWrite={canWrite}
