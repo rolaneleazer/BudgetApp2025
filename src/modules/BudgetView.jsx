@@ -67,6 +67,7 @@ import {
   classifyExpense,
   cn,
   computeDoleRates,
+  computeOffsetSplitPreview,
   cutoffToOrdinal,
   describeCutoffDistance,
   formatPeso,
@@ -165,6 +166,8 @@ export default function BudgetView({
     amount: '',
     note: '',
     syncToAccount: false,
+    markPaid: false,
+    markPaidTouched: false,
   });
 
   const [carryOverOpen, setCarryOverOpen] = useState(false);
@@ -1155,12 +1158,33 @@ export default function BudgetView({
     const meta = getExpenseBalanceMeta(exp);
     const om = getExpenseOffsetMeta(exp);
     const defaultAccId = om.accountId || accounts[0]?.id || '';
+    const prevOrigActual =
+      exp.offset?.origActualBeforeOffset !== undefined
+        ? exp.offset.origActualBeforeOffset
+        : null;
+    const basePreview = computeOffsetSplitPreview({
+      budget: meta.budget,
+      actual: meta.actual,
+      prevOffsetAmount: om.hasOffset ? om.offsetAmount : 0,
+      prevOrigActual,
+      enteredOffset: 0,
+    });
+    const initialAmt = om.hasOffset ? om.offsetAmount : basePreview.defaultOffset;
+    const initPreview = computeOffsetSplitPreview({
+      budget: meta.budget,
+      actual: meta.actual,
+      prevOffsetAmount: om.hasOffset ? om.offsetAmount : 0,
+      prevOrigActual,
+      enteredOffset: initialAmt,
+    });
     setOffsetIdx(idx);
     setOffsetForm({
       accountId: defaultAccId,
-      amount: om.hasOffset ? String(om.offsetAmount) : String(meta.actual),
+      amount: initialAmt > 0 ? String(initialAmt) : '',
       note: om.note || '',
       syncToAccount: om.isSynced,
+      markPaid: initPreview.isFullyCovered ? true : Boolean(exp.done),
+      markPaidTouched: false,
     });
     setOffsetModalOpen(true);
   };
@@ -1172,8 +1196,19 @@ export default function BudgetView({
     if (!targetItem) return;
 
     const meta = getExpenseBalanceMeta(targetItem);
-    const rawAmt = Math.max(0, Number(offsetForm.amount) || 0);
-    const clampedAmt = meta.actual > 0 ? Math.min(meta.actual, rawAmt) : rawAmt;
+    const prevOm = getExpenseOffsetMeta(targetItem);
+    const prevOrigActual =
+      targetItem.offset?.origActualBeforeOffset !== undefined
+        ? targetItem.offset.origActualBeforeOffset
+        : null;
+    const split = computeOffsetSplitPreview({
+      budget: meta.budget,
+      actual: meta.actual,
+      prevOffsetAmount: prevOm.hasOffset ? prevOm.offsetAmount : 0,
+      prevOrigActual,
+      enteredOffset: offsetForm.amount,
+    });
+    const clampedAmt = split.clampedOffset;
 
     if (!offsetForm.accountId || clampedAmt <= 0) {
       toast.error('Select an account and enter an offset amount greater than ₱0.');
@@ -1189,13 +1224,28 @@ export default function BudgetView({
       note: offsetForm.note,
     });
 
+    const enrichedOffsetObj = nextOffsetObj
+      ? {
+          ...nextOffsetObj,
+          origActualBeforeOffset: split.baseSalaryPortion,
+        }
+      : undefined;
+
     setBudgetData((prev) => {
       const md = prev[monthKey] || makeDefaultMonthData(false);
       const pd = md[periodKey] || makeDefaultPeriod(false);
       const list = [...(pd.expenses || [])];
       if (offsetIdx >= 0 && offsetIdx < list.length) {
-        const updated = { ...list[offsetIdx], offset: nextOffsetObj };
-        if (!nextOffsetObj) delete updated.offset;
+        const updated = {
+          ...list[offsetIdx],
+          amount: split.nextActual,
+          done: Boolean(offsetForm.markPaid),
+          offset: enrichedOffsetObj,
+        };
+        if (!enrichedOffsetObj) delete updated.offset;
+        if (split.nextActual >= meta.budget && meta.budget > 0 && updated.carryOverTo) {
+          delete updated.carryOverTo;
+        }
         list[offsetIdx] = updated;
       }
       const nextState = {
@@ -1212,8 +1262,9 @@ export default function BudgetView({
     });
 
     const accName = accountsById[offsetForm.accountId]?.name || 'account';
+    const paidTag = offsetForm.markPaid && !targetItem.done ? ' · Marked Paid' : '';
     toast.success(
-      `Offset ${formatPeso(clampedAmt, fakeMode)} of ${targetItem.name} via ${accName}${syncToastNote}`
+      `Offset ${formatPeso(clampedAmt, fakeMode)} of ${targetItem.name} via ${accName}${paidTag}${syncToastNote}`
     );
     setOffsetModalOpen(false);
   };
@@ -1222,6 +1273,11 @@ export default function BudgetView({
     if (readOnly || !canUpdate || offsetIdx === null) return;
     const targetItem = (periodData.expenses || [])[offsetIdx];
     if (!targetItem) return;
+
+    const restoredActual =
+      targetItem.offset?.origActualBeforeOffset !== undefined
+        ? Math.max(0, Number(targetItem.offset.origActualBeforeOffset) || 0)
+        : Math.max(0, Number(targetItem.amount) || 0);
 
     const { txMutation, syncToastNote } = reconcileAccountOffset({
       prevOffset: targetItem.offset,
@@ -1238,7 +1294,10 @@ export default function BudgetView({
       const list = [...(pd.expenses || [])];
       if (offsetIdx >= 0 && offsetIdx < list.length) {
         const { offset: _removed, ...rest } = list[offsetIdx];
-        list[offsetIdx] = rest;
+        list[offsetIdx] = {
+          ...rest,
+          amount: restoredActual,
+        };
       }
       const nextState = {
         ...prev,
@@ -1288,12 +1347,17 @@ export default function BudgetView({
       }
     }
 
+    const billCapForInlineOffset = Math.max(budget, amount);
     const rawOffsetAmt = expenseForm.offsetAccountId
       ? expenseForm.offsetAmount === ''
-        ? amount
+        ? billCapForInlineOffset
         : Math.max(0, Number(expenseForm.offsetAmount) || 0)
       : 0;
-    const clampedOffsetAmt = amount > 0 ? Math.min(amount, rawOffsetAmt) : 0;
+    const clampedOffsetAmt = billCapForInlineOffset > 0 ? Math.min(billCapForInlineOffset, rawOffsetAmt) : 0;
+    const finalAmountWithOffset =
+      clampedOffsetAmt > amount && billCapForInlineOffset > amount
+        ? Math.min(billCapForInlineOffset, amount + clampedOffsetAmt)
+        : amount;
 
     const { nextOffsetObj, txMutation, syncToastNote } = reconcileAccountOffset({
       prevOffset: existing?.offset,
@@ -1308,12 +1372,20 @@ export default function BudgetView({
       ...(existing || {}),
       name,
       budget,
-      amount,
+      amount: finalAmountWithOffset,
       done: Boolean(expenseForm.done),
       linkedDebtId: linkedDebtId || undefined,
       billingMode: linkedDebtId ? expenseForm.billingMode || 'manual' : undefined,
       syncedDebtPaid: linkedDebtId ? nextSyncedPaid : undefined,
-      offset: nextOffsetObj,
+      offset: nextOffsetObj
+        ? {
+            ...nextOffsetObj,
+            origActualBeforeOffset:
+              existing?.offset?.origActualBeforeOffset !== undefined
+                ? existing.offset.origActualBeforeOffset
+                : amount,
+          }
+        : undefined,
     };
 
     if (!linkedDebtId) {
@@ -1830,9 +1902,50 @@ export default function BudgetView({
     [offsetSourceItem]
   );
   const offsetTargetAcc = offsetForm.accountId ? accountsById[offsetForm.accountId] : null;
-  const offsetBillActual = offsetSourceMeta ? offsetSourceMeta.actual : 0;
-  const offsetAmtClamped = Math.min(offsetBillActual, Math.max(0, Number(offsetForm.amount) || 0));
-  const offsetSalaryLeft = Math.max(0, offsetBillActual - offsetAmtClamped);
+  const offsetSplit = useMemo(() => {
+    if (!offsetSourceMeta || !offsetSourceItem) {
+      return computeOffsetSplitPreview({});
+    }
+    const prevOrigActual =
+      offsetSourceItem.offset?.origActualBeforeOffset !== undefined
+        ? offsetSourceItem.offset.origActualBeforeOffset
+        : null;
+    return computeOffsetSplitPreview({
+      budget: offsetSourceMeta.budget,
+      actual: offsetSourceMeta.actual,
+      prevOffsetAmount: offsetPrevMeta?.hasOffset ? offsetPrevMeta.offsetAmount : 0,
+      prevOrigActual,
+      enteredOffset: offsetForm.amount,
+    });
+  }, [offsetSourceItem, offsetSourceMeta, offsetPrevMeta, offsetForm.amount]);
+
+  const offsetAmtClamped = offsetSplit.clampedOffset;
+  const offsetSalaryLeft = offsetSplit.nextSalaryPortion;
+
+  const handleOffsetAmountChange = (nextValStr) => {
+    setOffsetForm((f) => {
+      if (f.markPaidTouched || !offsetSourceMeta || !offsetSourceItem) {
+        return { ...f, amount: nextValStr };
+      }
+      const prevOrigActual =
+        offsetSourceItem.offset?.origActualBeforeOffset !== undefined
+          ? offsetSourceItem.offset.origActualBeforeOffset
+          : null;
+      const nextSplit = computeOffsetSplitPreview({
+        budget: offsetSourceMeta.budget,
+        actual: offsetSourceMeta.actual,
+        prevOffsetAmount: offsetPrevMeta?.hasOffset ? offsetPrevMeta.offsetAmount : 0,
+        prevOrigActual,
+        enteredOffset: nextValStr,
+      });
+      return {
+        ...f,
+        amount: nextValStr,
+        markPaid: nextSplit.isFullyCovered ? true : Boolean(offsetSourceItem.done),
+      };
+    });
+  };
+
   const offsetBalPreview = (() => {
     if (!offsetTargetAcc) return null;
     const curBal = Number(offsetTargetAcc.balance) || 0;
@@ -3204,7 +3317,7 @@ export default function BudgetView({
                                         </>
                                       ) : (
                                         <>
-                                          {accounts.length > 0 && meta.actual > 0 && (
+                                          {accounts.length > 0 && (meta.budget > 0 || meta.actual > 0) && (
                                             <Button
                                               variant="outline"
                                               size="xs"
@@ -3281,7 +3394,7 @@ export default function BudgetView({
                         const linkedCard = item.linkedDebtId ? debtsById[item.linkedDebtId] : null;
                         const rolledInfo = item.carryOverTo;
                         const carriedFromInfo = item.carryOverFrom;
-                        const canOffsetRow = accounts.length > 0 && meta.actual > 0;
+                        const canOffsetRow = accounts.length > 0 && (meta.budget > 0 || meta.actual > 0);
                         const liveCardBilling =
                           linkedCard && item.billingMode && item.billingMode !== 'manual'
                             ? resolveCardBillingAmount(linkedCard, instPlans, item.billingMode)
@@ -5209,21 +5322,15 @@ export default function BudgetView({
               className="flex flex-col flex-1 min-h-0 overflow-hidden"
             >
               <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
-                {/* Live 3-Column Split Summary */}
-                <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-secondary/25 text-center">
+                {/* Live 4-Metric Split Summary (2x2 Mobile / 4-Col Desktop) */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-secondary/25 text-center">
                   <div className="p-3">
-                    <div className="text-[11px] font-medium text-muted-foreground">Bill Actual</div>
+                    <div className="text-[11px] font-medium text-muted-foreground">Total Bill</div>
                     <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-foreground">
-                      {formatPeso(offsetBillActual, fakeMode)}
+                      {formatPeso(offsetSplit.billCap, fakeMode)}
                     </div>
                   </div>
-                  <div className="p-3">
-                    <div className="text-[11px] font-medium text-muted-foreground">From Account</div>
-                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-sky-600 dark:text-sky-400">
-                      {formatPeso(offsetAmtClamped, fakeMode)}
-                    </div>
-                  </div>
-                  <div className="p-3">
+                  <div className="p-3 border-l border-border sm:border-l-0">
                     <div className="text-[11px] font-medium text-muted-foreground">From Salary</div>
                     <div
                       className={cn(
@@ -5234,6 +5341,27 @@ export default function BudgetView({
                       )}
                     >
                       {formatPeso(offsetSalaryLeft, fakeMode)}
+                    </div>
+                  </div>
+                  <div className="p-3">
+                    <div className="text-[11px] font-medium text-muted-foreground">From Account</div>
+                    <div className="mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums text-sky-600 dark:text-sky-400">
+                      {formatPeso(offsetAmtClamped, fakeMode)}
+                    </div>
+                  </div>
+                  <div className="p-3 border-l border-border sm:border-l-0">
+                    <div className="text-[11px] font-medium text-muted-foreground">Still Left</div>
+                    <div
+                      className={cn(
+                        'mt-0.5 font-mono text-xs sm:text-sm font-semibold tabular-nums',
+                        offsetSplit.stillLeft === 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      )}
+                    >
+                      {offsetSplit.stillLeft === 0
+                        ? '₱0 · Settled'
+                        : formatPeso(offsetSplit.stillLeft, fakeMode)}
                     </div>
                   </div>
                 </div>
@@ -5258,23 +5386,28 @@ export default function BudgetView({
                   </NativeSelect>
                 </div>
 
-                {/* Offset Amount + Quick Split Presets */}
+                {/* Offset Amount + Smart Presets (Remaining, Full Bill, Half) */}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <Label htmlFor="offset-modal-amount">Offset Amount</Label>
                     <div className="inline-flex items-center rounded-lg border border-border bg-secondary/40 p-0.5">
-                      {[
-                        { label: 'Full (100%)', val: offsetBillActual },
-                        { label: 'Half (50%)', val: Math.round(offsetBillActual / 2) },
-                      ].map((preset) => {
+                      {(offsetSplit.hasRemainingGap
+                        ? [
+                            { label: `Remaining`, val: offsetSplit.remainingGap },
+                            { label: 'Full Bill', val: offsetSplit.billCap },
+                            { label: 'Half', val: Math.round(offsetSplit.billCap / 2) },
+                          ]
+                        : [
+                            { label: 'Full (100%)', val: offsetSplit.billCap },
+                            { label: 'Half (50%)', val: Math.round(offsetSplit.billCap / 2) },
+                          ]
+                      ).map((preset) => {
                         const isActive = Math.abs(offsetAmtClamped - preset.val) < 0.01 && preset.val > 0;
                         return (
                           <button
                             key={preset.label}
                             type="button"
-                            onClick={() =>
-                              setOffsetForm((f) => ({ ...f, amount: String(preset.val) }))
-                            }
+                            onClick={() => handleOffsetAmountChange(String(preset.val))}
                             className={cn(
                               'px-2.5 h-8 md:h-7 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap',
                               isActive
@@ -5301,19 +5434,39 @@ export default function BudgetView({
                       inputMode="decimal"
                       step="any"
                       min="0"
-                      max={offsetBillActual || undefined}
+                      max={offsetSplit.billCap || undefined}
                       value={offsetForm.amount}
-                      onChange={(e) =>
-                        setOffsetForm((f) => ({ ...f, amount: e.target.value }))
-                      }
+                      onChange={(e) => handleOffsetAmountChange(e.target.value)}
                       className="pl-7 font-mono tabular-nums"
                       required
                     />
                   </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {offsetAmtClamped >= offsetBillActual && offsetBillActual > 0
-                      ? 'Full offset — ₱0 will be deducted from your payday salary.'
-                      : `Partial split — ${formatPeso(offsetSalaryLeft, fakeMode)} stays funded by your ${periodKey} salary.`}
+                  <div className="text-[11px] text-muted-foreground leading-relaxed">
+                    {offsetSalaryLeft === 0 && offsetSplit.billCap > 0 ? (
+                      <>
+                        Full account offset — <span className="font-mono tabular-nums text-foreground">₱0</span> deducted from your {periodKey} salary.
+                      </>
+                    ) : offsetSplit.stillLeft === 0 && offsetSplit.billCap > 0 ? (
+                      <>
+                        Covers remaining balance — bill Actual updates to{' '}
+                        <span className="font-mono tabular-nums font-medium text-foreground">
+                          {formatPeso(offsetSplit.nextActual, fakeMode)}
+                        </span>{' '}
+                        ({formatPeso(offsetSalaryLeft, fakeMode)} Salary + {formatPeso(offsetAmtClamped, fakeMode)} Account).
+                      </>
+                    ) : (
+                      <>
+                        Partial split — Actual updates to{' '}
+                        <span className="font-mono tabular-nums font-medium text-foreground">
+                          {formatPeso(offsetSplit.nextActual, fakeMode)}
+                        </span>{' '}
+                        ({formatPeso(offsetSalaryLeft, fakeMode)} Salary + {formatPeso(offsetAmtClamped, fakeMode)} Account), with{' '}
+                        <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                          {formatPeso(offsetSplit.stillLeft, fakeMode)} left
+                        </span>
+                        .
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -5324,9 +5477,34 @@ export default function BudgetView({
                     id="offset-modal-note"
                     value={offsetForm.note}
                     onChange={(e) => setOffsetForm((f) => ({ ...f, note: e.target.value }))}
-                    placeholder="e.g. Paid via Maya transfer, savings allocation"
+                    placeholder="e.g. Paid remaining via savings transfer"
                   />
                 </div>
+
+                {/* Mark Bill as Paid Toggle (Auto-ON when Still Left === ₱0) */}
+                <label className="flex items-start justify-between gap-3 rounded-lg border border-border bg-secondary/25 px-3.5 py-3 text-xs cursor-pointer select-none">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-foreground">
+                      Mark {offsetSourceItem.name} as Paid
+                    </div>
+                    <div className="text-[11px] text-muted-foreground leading-relaxed">
+                      {offsetSplit.isFullyCovered
+                        ? 'Auto-enabled because Salary + Account now covers 100% of this bill.'
+                        : `${formatPeso(offsetSplit.stillLeft, fakeMode)} still unpaid — leave unchecked until fully settled.`}
+                    </div>
+                  </div>
+                  <Switch
+                    checked={Boolean(offsetForm.markPaid)}
+                    onCheckedChange={(checked) =>
+                      setOffsetForm((f) => ({
+                        ...f,
+                        markPaid: checked,
+                        markPaidTouched: true,
+                      }))
+                    }
+                    className="mt-0.5 shrink-0"
+                  />
+                </label>
 
                 {/* Optional Balance Deduction & Transactions Sync Toggle */}
                 {offsetTargetAcc && (

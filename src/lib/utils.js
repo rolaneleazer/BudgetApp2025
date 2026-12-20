@@ -1087,3 +1087,42 @@ export function moveItemByStep(list, index, delta) {
   if (targetIdx < 0 || targetIdx >= list.length) return list;
   return reorderArray(list, index, targetIdx);
 }
+
+export function computeOffsetSplitPreview({
+  budget = 0,
+  actual = 0,
+  prevOffsetAmount = 0,
+  prevOrigActual = null,
+  enteredOffset = 0,
+} = {}) {
+  const cleanBudget = Math.max(0, Number(budget) || 0);
+  const cleanActual = Math.max(0, Number(actual) || 0);
+  const cleanPrevOffset = Math.max(0, Number(prevOffsetAmount) || 0);
+  const billCap = Math.max(cleanBudget, cleanActual);
+  const baseSalaryPortion =
+    prevOrigActual !== null && prevOrigActual !== undefined
+      ? Math.max(0, Number(prevOrigActual) || 0)
+      : Math.max(0, cleanActual - cleanPrevOffset);
+  const remainingGap = Math.max(0, billCap - baseSalaryPortion);
+  const rawOffset = Math.max(0, Number(enteredOffset) || 0);
+  const clampedOffset = billCap > 0 ? Math.min(billCap, rawOffset) : rawOffset;
+  const nextActual =
+    billCap > 0 ? Math.min(billCap, baseSalaryPortion + clampedOffset) : clampedOffset;
+  const nextSalaryPortion = Math.max(0, nextActual - clampedOffset);
+  const stillLeft = Math.max(0, billCap - nextActual);
+  const defaultOffset = remainingGap > 0 ? remainingGap : billCap;
+
+  return {
+    billCap,
+    baseSalaryPortion,
+    remainingGap,
+    hasRemainingGap: remainingGap > 0 && baseSalaryPortion > 0,
+    clampedOffset,
+    nextActual,
+    nextSalaryPortion,
+    stillLeft,
+    isFullyCovered: billCap > 0 && stillLeft === 0,
+    defaultOffset,
+  };
+}
+
