@@ -159,16 +159,70 @@ export function calcOT(ot = { weekday: 0, weekend: 0, weekendOt: 0 }, otConfig =
   };
 }
 
+export const EXTRA_INCOME_CATEGORIES = [
+  { key: 'tax-refund', label: 'Tax Refund' },
+  { key: 'bonus', label: 'Bonus / 13th Month' },
+  { key: 'reimbursement', label: 'Reimbursement' },
+  { key: 'side-income', label: 'Side Income' },
+  { key: 'other', label: 'Other' },
+];
+
+export function getExtraIncomeCategoryLabel(key) {
+  const match = EXTRA_INCOME_CATEGORIES.find((c) => c.key === key);
+  return match ? match.label : 'Other';
+}
+
+export function getExtraIncomes(period = {}) {
+  if (!Array.isArray(period?.extraIncomes)) return [];
+  return period.extraIncomes
+    .filter((item) => item && typeof item === 'object')
+    .map((item, idx) => ({
+      ...item,
+      id: item.id || `extra-${idx}`,
+      label: String(item.label || '').trim() || 'Additional Income',
+      category: EXTRA_INCOME_CATEGORIES.some((c) => c.key === item.category)
+        ? item.category
+        : 'other',
+      amount: Math.max(0, Number(item.amount) || 0),
+      date: item.date || '',
+      note: item.note || '',
+    }));
+}
+
+export function getExtraIncomeSummary(period = {}) {
+  const items = getExtraIncomes(period);
+  let total = 0;
+  let depositedTotal = 0;
+  let depositedCount = 0;
+  items.forEach((item) => {
+    total += item.amount;
+    if (item.deposit && item.deposit.syncedAccountId && Number(item.deposit.syncedAccountAmount) > 0) {
+      depositedTotal += Math.max(0, Number(item.deposit.syncedAccountAmount) || 0);
+      depositedCount += 1;
+    }
+  });
+  return {
+    items,
+    total,
+    count: items.length,
+    depositedTotal,
+    depositedCount,
+  };
+}
+
 export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG) {
   const otCalc = calcOT(period.ot, otConfig);
   const salary = Number(period.salary) || 0;
+  const extraIncome = getExtraIncomeSummary(period);
   const expenses = Array.isArray(period.expenses) ? period.expenses : [];
-  const totalIncome = salary + otCalc.net;
+  const totalIncome = salary + otCalc.net + extraIncome.total;
   const totalExpenses = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalBudgeted = expenses.reduce((s, e) => s + (Number(e.budget) || 0), 0);
   const paidExpenses = expenses.filter((e) => e.done).reduce((s, e) => s + (Number(e.amount) || 0), 0);
   return {
     otCalc,
+    extraIncomeTotal: extraIncome.total,
+    extraIncomeCount: extraIncome.count,
     totalIncome,
     totalExpenses,
     totalBudgeted,
@@ -178,8 +232,8 @@ export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG) {
 }
 
 export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG) {
-  const p5 = md['5th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, expenses: [] };
-  const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, expenses: [] };
+  const p5 = md['5th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, extraIncomes: [], expenses: [] };
+  const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, extraIncomes: [], expenses: [] };
   const s5 = calcSummary(p5, otConfig);
   const s20 = calcSummary(p20, otConfig);
   const income = s5.totalIncome + s20.totalIncome;
@@ -197,6 +251,8 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG) {
     otGross: s5.otCalc.gross + s20.otCalc.gross,
     otTax: s5.otCalc.tax + s20.otCalc.tax,
     otHours: s5.otCalc.totalHours + s20.otCalc.totalHours,
+    extraIncome: (s5.extraIncomeTotal || 0) + (s20.extraIncomeTotal || 0),
+    extraIncomeCount: (s5.extraIncomeCount || 0) + (s20.extraIncomeCount || 0),
     savingsRate: income > 0 ? (savings / income) * 100 : 0,
   };
 }
@@ -230,6 +286,7 @@ export function makeDefaultPeriod(withTemplate = false) {
   return {
     salary: withTemplate ? 27000 : 0,
     ot: { weekday: 0, weekend: 0, weekendOt: 0 },
+    extraIncomes: [],
     expenses: withTemplate ? tpl.map((e) => ({ ...e, done: false })) : [],
   };
 }
@@ -455,6 +512,8 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     },
     baseSalaryTotal: curExtra.baseSalary,
     otNetTotal: curStats.otIncome,
+    extraIncomeTotal: curStats.extraIncome || 0,
+    extraIncomeCount: curStats.extraIncomeCount || 0,
     baseCoveragePct,
     baseSurplus,
     otNeededForBills,
@@ -594,6 +653,8 @@ export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG) 
   return {
     baseSalary,
     otNet,
+    extraIncomeTotal: summary.extraIncomeTotal || 0,
+    extraIncomeCount: summary.extraIncomeCount || 0,
     takeHome,
     totalExpenses: summary.totalExpenses,
     paidFromSalary,

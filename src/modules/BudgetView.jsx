@@ -52,6 +52,7 @@ import {
 } from '@/components/ui/primitives';
 import {
   DEFAULT_OT_CONFIG,
+  EXTRA_INCOME_CATEGORIES,
   MONTH_NAMES,
   applyMasterTemplateToMonth,
   buildCutoffInfo,
@@ -69,6 +70,8 @@ import {
   getCardBudgetPlan,
   getExpenseBalanceMeta,
   getExpenseOffsetMeta,
+  getExtraIncomeCategoryLabel,
+  getExtraIncomeSummary,
   getMasterTemplate,
   getNextCutoff,
   getNextMonthSameCutoff,
@@ -212,6 +215,20 @@ export default function BudgetView({
     preserveRollovers: true,
   });
 
+  // Additional / Unexpected Income Modal State
+  const [extraIncomeDialogOpen, setExtraIncomeDialogOpen] = useState(false);
+  const [editingExtraIncomeId, setEditingExtraIncomeId] = useState(null);
+  const [confirmDeleteExtraId, setConfirmDeleteExtraId] = useState(null);
+  const [extraIncomeForm, setExtraIncomeForm] = useState({
+    label: '',
+    category: 'tax-refund',
+    amount: '',
+    date: new Date().toISOString().slice(0, 10),
+    note: '',
+    syncToAccount: false,
+    accountId: '',
+  });
+
   const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
   const instPlans = useMemo(
     () => (Array.isArray(budgetData?.installmentPlans) ? budgetData.installmentPlans : []),
@@ -264,6 +281,28 @@ export default function BudgetView({
   );
 
   const salaryRunway = cutoffInsights.salaryRunway;
+  const extraIncomeSummary = useMemo(() => getExtraIncomeSummary(periodData), [periodData]);
+
+  const extraIncomeImpactPreview = useMemo(() => {
+    const enteredAmount = Math.max(0, Number(extraIncomeForm.amount) || 0);
+    const prevEntry = editingExtraIncomeId
+      ? extraIncomeSummary.items.find((it) => it.id === editingExtraIncomeId)
+      : null;
+    const prevAmount = prevEntry ? prevEntry.amount : 0;
+    const delta = enteredAmount - prevAmount;
+    const currentTakeHome = salaryRunway.takeHome;
+    const projectedTakeHome = Math.max(0, currentTakeHome + delta);
+    const currentRemaining = salaryRunway.remainingSalary;
+    const projectedRemaining = currentRemaining + delta;
+    return {
+      enteredAmount,
+      delta,
+      currentTakeHome,
+      projectedTakeHome,
+      currentRemaining,
+      projectedRemaining,
+    };
+  }, [extraIncomeForm.amount, editingExtraIncomeId, extraIncomeSummary.items, salaryRunway.takeHome, salaryRunway.remainingSalary]);
 
   const monthlyHealth = useMemo(
     () => calcMonthlyHealth(budgetData, year, monthIdx),
@@ -440,11 +479,13 @@ export default function BudgetView({
         '5th': {
           salary: source['5th']?.salary || 0,
           ot: { weekday: 0, weekend: 0, weekendOt: 0 },
+          extraIncomes: [],
           expenses: (source['5th']?.expenses || []).map(cleanTemplateItem),
         },
         '20th': {
           salary: source['20th']?.salary || 0,
           ot: { weekday: 0, weekend: 0, weekendOt: 0 },
+          extraIncomes: [],
           expenses: (source['20th']?.expenses || []).map(cleanTemplateItem),
         },
       },
@@ -590,6 +631,257 @@ export default function BudgetView({
       : undefined;
 
     return { nextOffsetObj, txMutation, syncToastNote };
+  };
+
+  const reconcileExtraIncomeDeposit = ({
+    prevDeposit,
+    nextAccountId,
+    nextAmount,
+    wantSync,
+    label,
+    category,
+    date,
+    note = '',
+  }) => {
+    const prevSyncedAccId = prevDeposit?.syncedAccountId || '';
+    const prevSyncedAmt = Math.max(0, Number(prevDeposit?.syncedAccountAmount) || 0);
+    const prevTxId = prevDeposit?.txId || '';
+
+    const nextAcc = nextAccountId ? accountsById[nextAccountId] : null;
+    const cleanAmount = Math.max(0, Number(nextAmount) || 0);
+    const shouldSync = Boolean(wantSync && nextAcc && cleanAmount > 0);
+
+    const deltas = {};
+    let nextSyncedAccId = '';
+    let nextSyncedAmt = 0;
+    let nextTxId = '';
+    let txMutation = null;
+    let syncToastNote = '';
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const cleanDate = date || prevDeposit?.date || todayStr;
+    const cleanNote = String(note || '').trim();
+
+    if (!shouldSync) {
+      if (prevSyncedAccId && prevSyncedAmt > 0) {
+        deltas[prevSyncedAccId] = (deltas[prevSyncedAccId] || 0) - prevSyncedAmt;
+        const oldName = accountsById[prevSyncedAccId]?.name || prevDeposit?.accountName || 'account';
+        syncToastNote = ` · Reversed ${formatPeso(prevSyncedAmt, fakeMode)} from ${oldName}`;
+      }
+      if (prevTxId) {
+        txMutation = { action: 'remove', txId: prevTxId };
+      }
+    } else {
+      if (prevSyncedAccId && prevSyncedAccId === nextAccountId) {
+        const diff = cleanAmount - prevSyncedAmt;
+        if (diff !== 0) {
+          deltas[nextAccountId] = (deltas[nextAccountId] || 0) + diff;
+          syncToastNote =
+            diff > 0
+              ? ` · Credited +${formatPeso(diff, fakeMode)} to ${nextAcc.name}`
+              : ` · Adjusted -${formatPeso(Math.abs(diff), fakeMode)} on ${nextAcc.name}`;
+        }
+      } else {
+        if (prevSyncedAccId && prevSyncedAmt > 0) {
+          deltas[prevSyncedAccId] = (deltas[prevSyncedAccId] || 0) - prevSyncedAmt;
+        }
+        deltas[nextAccountId] = (deltas[nextAccountId] || 0) + cleanAmount;
+        syncToastNote = ` · Deposited ${formatPeso(cleanAmount, fakeMode)} to ${nextAcc.name}`;
+      }
+      nextSyncedAccId = nextAccountId;
+      nextSyncedAmt = cleanAmount;
+      nextTxId = prevTxId || `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      txMutation = {
+        action: 'upsert',
+        entry: {
+          id: nextTxId,
+          accountId: nextAccountId,
+          accountName: nextAcc.name,
+          amount: cleanAmount,
+          description: `Extra Income: ${label} (${currentCutoffLabel})${cleanNote ? ` · ${cleanNote}` : ''}`,
+          date: cleanDate,
+          period: periodKey,
+          isCredit: true,
+          excludeFromBudget: true,
+          budgetExtraIncomeMeta: {
+            monthKey,
+            periodKey,
+            label,
+            category,
+          },
+          timestamp: new Date().toISOString(),
+        },
+      };
+    }
+
+    const deltaKeys = Object.keys(deltas);
+    if (deltaKeys.length > 0 && setAccounts) {
+      setAccounts((prev) =>
+        (prev || []).map((a) =>
+          Object.prototype.hasOwnProperty.call(deltas, a.id)
+            ? { ...a, balance: Math.max(0, (Number(a.balance) || 0) + deltas[a.id]) }
+            : a
+        )
+      );
+    }
+
+    const nextDepositObj = shouldSync
+      ? {
+          accountId: nextAccountId,
+          accountName: nextAcc.name,
+          date: cleanDate,
+          syncedAccountId: nextSyncedAccId,
+          syncedAccountAmount: nextSyncedAmt,
+          txId: nextTxId,
+        }
+      : undefined;
+
+    return { nextDepositObj, txMutation, syncToastNote };
+  };
+
+  const openAddExtraIncome = (presetCategory = 'tax-refund') => {
+    const presetMeta = EXTRA_INCOME_CATEGORIES.find((c) => c.key === presetCategory);
+    setEditingExtraIncomeId(null);
+    setExtraIncomeForm({
+      label: presetCategory === 'tax-refund' ? 'Tax Refund' : (presetMeta?.label || ''),
+      category: presetCategory,
+      amount: '',
+      date: new Date().toISOString().slice(0, 10),
+      note: '',
+      syncToAccount: false,
+      accountId: accounts[0]?.id || '',
+    });
+    setExtraIncomeDialogOpen(true);
+  };
+
+  const openEditExtraIncome = (item) => {
+    const isSynced = Boolean(
+      item.deposit && item.deposit.syncedAccountId && Number(item.deposit.syncedAccountAmount) > 0
+    );
+    setEditingExtraIncomeId(item.id);
+    setExtraIncomeForm({
+      label: item.label || '',
+      category: item.category || 'other',
+      amount: String(item.amount ?? ''),
+      date: item.date || new Date().toISOString().slice(0, 10),
+      note: item.note || '',
+      syncToAccount: isSynced,
+      accountId: item.deposit?.accountId || accounts[0]?.id || '',
+    });
+    setExtraIncomeDialogOpen(true);
+  };
+
+  const handleSaveExtraIncome = (e) => {
+    e.preventDefault();
+    if (readOnly) return;
+    if (editingExtraIncomeId ? !canUpdate : !canWrite) return;
+
+    const cleanLabel = extraIncomeForm.label.trim();
+    const cleanAmount = Math.max(0, Number(extraIncomeForm.amount) || 0);
+    if (!cleanLabel) {
+      toast.error('Please enter an income label (e.g. Tax Refund).');
+      return;
+    }
+    if (cleanAmount <= 0) {
+      toast.error('Please enter an amount greater than ₱0.');
+      return;
+    }
+    if (extraIncomeForm.syncToAccount && !extraIncomeForm.accountId) {
+      toast.error('Select an account to deposit this income into, or turn off account deposit.');
+      return;
+    }
+
+    const prevItem = editingExtraIncomeId
+      ? extraIncomeSummary.items.find((it) => it.id === editingExtraIncomeId)
+      : null;
+
+    const { nextDepositObj, txMutation, syncToastNote } = reconcileExtraIncomeDeposit({
+      prevDeposit: prevItem?.deposit,
+      nextAccountId: extraIncomeForm.accountId,
+      nextAmount: cleanAmount,
+      wantSync: extraIncomeForm.syncToAccount,
+      label: cleanLabel,
+      category: extraIncomeForm.category,
+      date: extraIncomeForm.date,
+      note: extraIncomeForm.note,
+    });
+
+    const entryId =
+      editingExtraIncomeId || `xinc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nextItem = {
+      id: entryId,
+      label: cleanLabel,
+      category: extraIncomeForm.category || 'other',
+      amount: cleanAmount,
+      date: extraIncomeForm.date || new Date().toISOString().slice(0, 10),
+      note: String(extraIncomeForm.note || '').trim(),
+      ...(nextDepositObj ? { deposit: nextDepositObj } : {}),
+    };
+
+    setBudgetData((prev) => {
+      const md = prev[monthKey] || makeDefaultMonthData(false);
+      const pd = md[periodKey] || makeDefaultPeriod(false);
+      const list = Array.isArray(pd.extraIncomes) ? [...pd.extraIncomes] : [];
+      if (editingExtraIncomeId) {
+        const idx = list.findIndex((it) => it.id === editingExtraIncomeId);
+        if (idx >= 0) list[idx] = nextItem;
+        else list.push(nextItem);
+      } else {
+        list.push(nextItem);
+      }
+      const nextState = {
+        ...prev,
+        [monthKey]: {
+          ...md,
+          [periodKey]: { ...pd, extraIncomes: list },
+        },
+      };
+      if (txMutation) {
+        nextState.debitHistory = applyDebitHistoryMutation(prev.debitHistory, txMutation);
+      }
+      return nextState;
+    });
+
+    toast.success(
+      `${editingExtraIncomeId ? 'Updated' : 'Added'} ${cleanLabel} (+${formatPeso(cleanAmount, fakeMode)})${syncToastNote}`
+    );
+    setExtraIncomeDialogOpen(false);
+  };
+
+  const handleDeleteExtraIncome = (item) => {
+    if (readOnly || !canUpdate || !item) return;
+    const { txMutation, syncToastNote } = reconcileExtraIncomeDeposit({
+      prevDeposit: item.deposit,
+      nextAccountId: '',
+      nextAmount: 0,
+      wantSync: false,
+      label: item.label,
+      category: item.category,
+      date: item.date,
+      note: item.note,
+    });
+
+    setBudgetData((prev) => {
+      const md = prev[monthKey] || makeDefaultMonthData(false);
+      const pd = md[periodKey] || makeDefaultPeriod(false);
+      const list = (Array.isArray(pd.extraIncomes) ? pd.extraIncomes : []).filter(
+        (it) => it.id !== item.id
+      );
+      const nextState = {
+        ...prev,
+        [monthKey]: {
+          ...md,
+          [periodKey]: { ...pd, extraIncomes: list },
+        },
+      };
+      if (txMutation) {
+        nextState.debitHistory = applyDebitHistoryMutation(prev.debitHistory, txMutation);
+      }
+      return nextState;
+    });
+
+    setConfirmDeleteExtraId(null);
+    toast.success(`Removed ${item.label}${syncToastNote}`);
   };
 
   const openMasterTemplateModal = (initialTab = 'edit') => {
@@ -1648,8 +1940,12 @@ export default function BudgetView({
           value={formatPeso(activeStats.income, fakeMode)}
           subtext={
             activeTab === 'overview'
-              ? `OT net ${formatPeso(monthStats.otIncome, fakeMode)}`
-              : `OT net ${formatPeso(periodStats.otCalc.net, fakeMode)}`
+              ? monthStats.extraIncome > 0
+                ? `OT ${formatPeso(monthStats.otIncome, fakeMode)} · Extra +${formatPeso(monthStats.extraIncome, fakeMode)}`
+                : `OT net ${formatPeso(monthStats.otIncome, fakeMode)}`
+              : periodStats.extraIncomeTotal > 0
+                ? `OT ${formatPeso(periodStats.otCalc.net, fakeMode)} · Extra +${formatPeso(periodStats.extraIncomeTotal, fakeMode)}`
+                : `OT net ${formatPeso(periodStats.otCalc.net, fakeMode)}`
           }
           tone="info"
         />
@@ -1709,17 +2005,32 @@ export default function BudgetView({
                   </CardDescription>
                 </div>
                 {!readOnly && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={openOtConfigModal}
-                    className="shrink-0 whitespace-nowrap"
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span className="sm:hidden">Rates</span>
-                    <span className="hidden sm:inline">Configure OT Rates</span>
-                  </Button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openAddExtraIncome('tax-refund')}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span className="sm:hidden">Income</span>
+                        <span className="hidden sm:inline">Add Income</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={openOtConfigModal}
+                      className="shrink-0 whitespace-nowrap"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span className="sm:hidden">Rates</span>
+                      <span className="hidden sm:inline">Configure OT Rates</span>
+                    </Button>
+                  </div>
                 )}
               </CardHeader>
               <CardContent className="space-y-4">
@@ -2004,6 +2315,156 @@ export default function BudgetView({
                     </div>
                   </div>
                 </div>
+
+                {/* Additional / Unexpected Income (Tax Refund, Bonus, Reimbursements, Side Income) */}
+                <div className="border-t border-border pt-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-foreground">
+                        Additional Income ({pKey} Cutoff)
+                      </div>
+                      <div className="text-[11px] text-muted-foreground mt-0.5">
+                        {extraIncomeSummary.count > 0
+                          ? `${extraIncomeSummary.count} ${extraIncomeSummary.count === 1 ? 'entry' : 'entries'} added directly to ${pKey} Take-Home & Remaining Salary`
+                          : 'Tax refund, bonus, reimbursement, or unexpected cash for this cutoff'}
+                      </div>
+                    </div>
+                    {!readOnly && canWrite && extraIncomeSummary.count > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openAddExtraIncome('tax-refund')}
+                        className="shrink-0 whitespace-nowrap"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Income
+                      </Button>
+                    )}
+                  </div>
+
+                  {extraIncomeSummary.count === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border/80 bg-secondary/15 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <span className="text-xs text-muted-foreground">
+                        No additional income logged for {currentCutoffLabel} yet.
+                      </span>
+                      {!readOnly && canWrite && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => openAddExtraIncome('tax-refund')}
+                          className="w-full sm:w-auto shrink-0 whitespace-nowrap"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Tax Refund / Extra Income
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-border bg-secondary/20 divide-y divide-border/70 overflow-hidden">
+                      {extraIncomeSummary.items.map((item) => {
+                        const isDeposited = Boolean(
+                          item.deposit?.syncedAccountId && Number(item.deposit?.syncedAccountAmount) > 0
+                        );
+                        const depositAccName =
+                          accountsById[item.deposit?.syncedAccountId]?.name ||
+                          item.deposit?.accountName ||
+                          '';
+                        const isConfirming = confirmDeleteExtraId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs sm:text-sm font-medium text-foreground truncate">
+                                {item.label}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span>{getExtraIncomeCategoryLabel(item.category)}</span>
+                                {item.date && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono tabular-nums">{item.date}</span>
+                                  </>
+                                )}
+                                {isDeposited && depositAccName && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-sky-600 dark:text-sky-400 font-medium">
+                                      Deposited to {depositAccName}
+                                    </span>
+                                  </>
+                                )}
+                                {item.note && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="truncate max-w-[220px]">{item.note}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                              <span className="font-mono text-xs sm:text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                +{formatPeso(item.amount, fakeMode)}
+                              </span>
+                              {!readOnly && canUpdate && (
+                                isConfirming ? (
+                                  <div className="flex items-center gap-1">
+                                    <Button
+                                      type="button"
+                                      variant="destructive"
+                                      size="sm"
+                                      onClick={() => handleDeleteExtraIncome(item)}
+                                      className="h-8 px-2.5 text-xs"
+                                    >
+                                      Remove
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setConfirmDeleteExtraId(null)}
+                                      className="h-8 px-2 text-xs"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => openEditExtraIncome(item)}
+                                      aria-label={`Edit ${item.label}`}
+                                      className="min-h-[40px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteExtraId(item.id)}
+                                      aria-label={`Delete ${item.label}`}
+                                      className="min-h-[40px] min-w-[36px] sm:min-h-[32px] sm:min-w-[32px] inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-secondary transition-colors"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <div className="px-3.5 py-2.5 bg-secondary/45 flex items-center justify-between gap-2 text-xs font-semibold">
+                        <span className="text-foreground">Total Additional Income</span>
+                        <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                          +{formatPeso(extraIncomeSummary.total, fakeMode)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
 
@@ -2047,6 +2508,9 @@ export default function BudgetView({
                     </div>
                     <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
                       Base {formatPeso(salaryRunway.baseSalary, fakeMode)} + OT {formatPeso(salaryRunway.otNet, fakeMode)}
+                      {salaryRunway.extraIncomeTotal > 0
+                        ? ` + Extra ${formatPeso(salaryRunway.extraIncomeTotal, fakeMode)}`
+                        : ''}
                     </div>
                   </div>
 
@@ -3016,7 +3480,12 @@ export default function BudgetView({
                     </span>
                   </div>
                   <Progress value={Math.min(100, monthlyHealth.baseCoveragePct)} className="h-2" />
-                  <div className="grid grid-cols-2 gap-3 pt-1 text-xs">
+                  <div
+                    className={cn(
+                      'grid gap-3 pt-1 text-xs',
+                      monthlyHealth.extraIncomeTotal > 0 ? 'grid-cols-3' : 'grid-cols-2'
+                    )}
+                  >
                     <div>
                       <div className="text-muted-foreground">Base Salary (5th + 20th)</div>
                       <div className="font-mono font-semibold tabular-nums text-foreground mt-0.5">
@@ -3029,6 +3498,14 @@ export default function BudgetView({
                         {formatPeso(monthlyHealth.otNetTotal, fakeMode)}
                       </div>
                     </div>
+                    {monthlyHealth.extraIncomeTotal > 0 && (
+                      <div>
+                        <div className="text-muted-foreground">Additional Income</div>
+                        <div className="font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          +{formatPeso(monthlyHealth.extraIncomeTotal, fakeMode)}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -3046,7 +3523,7 @@ export default function BudgetView({
                       <span className="font-mono font-semibold tabular-nums">
                         {formatPeso(monthlyHealth.otNeededForBills, fakeMode)}
                       </span>{' '}
-                      — relying on overtime to bridge monthly bills.
+                      — relying on {monthlyHealth.extraIncomeTotal > 0 ? 'overtime & extra income' : 'overtime'} to bridge monthly bills.
                     </>
                   ) : (
                     <>
@@ -3160,6 +3637,14 @@ export default function BudgetView({
                       <span className="text-muted-foreground">Total Income</span>
                       <span className="font-mono font-semibold tabular-nums">{formatPeso(s.totalIncome, fakeMode)}</span>
                     </div>
+                    {s.extraIncomeTotal > 0 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-muted-foreground">Includes Additional Income</span>
+                        <span className="font-mono font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
+                          +{formatPeso(s.extraIncomeTotal, fakeMode)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-muted-foreground">Total Expenses</span>
                       <span className="font-mono font-semibold tabular-nums">{formatPeso(s.totalExpenses, fakeMode)}</span>
@@ -5489,6 +5974,253 @@ export default function BudgetView({
                 </Button>
               </div>
             )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── ADD / EDIT ADDITIONAL INCOME MODAL (WEB DIALOG / IPHONE BOTTOM SHEET) ─── */}
+      <Dialog open={extraIncomeDialogOpen} onOpenChange={setExtraIncomeDialogOpen}>
+        <DialogContent className="max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-t-2xl max-sm:rounded-b-none max-sm:max-w-none max-sm:max-h-[92dvh] sm:max-w-[520px] sm:max-h-[88vh] p-0 gap-0 overflow-hidden flex flex-col">
+          <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+            <div className="h-1 w-10 rounded-full bg-border" />
+          </div>
+
+          <DialogHeader className="px-5 pt-3 sm:pt-5 pb-3.5 border-b border-border shrink-0 text-left">
+            <DialogTitle>
+              {editingExtraIncomeId
+                ? `Edit Additional Income (${periodKey} Payday)`
+                : `Add Additional Income (${periodKey} Payday)`}
+            </DialogTitle>
+            <DialogDescription>
+              Log a tax refund, bonus, or unexpected cash for {MONTH_NAMES[monthIdx]} {year} ({periodKey} cutoff). It adds directly to Take-Home &amp; Remaining Salary.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            id="extra-income-form"
+            onSubmit={handleSaveExtraIncome}
+            className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
+          >
+            {/* Quick Category Presets */}
+            <div className="space-y-1.5">
+              <Label>Income Type</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {EXTRA_INCOME_CATEGORIES.map((cat) => {
+                  const isActive = extraIncomeForm.category === cat.key;
+                  const presetLabels = new Set(EXTRA_INCOME_CATEGORIES.map((c) => c.label));
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() =>
+                        setExtraIncomeForm((f) => {
+                          const trimmed = f.label.trim();
+                          const shouldAutoFill = !trimmed || presetLabels.has(trimmed);
+                          return {
+                            ...f,
+                            category: cat.key,
+                            label: shouldAutoFill ? (cat.key === 'other' ? '' : cat.label) : f.label,
+                          };
+                        })
+                      }
+                      className={cn(
+                        'min-h-[38px] sm:min-h-[34px] px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap',
+                        isActive
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-secondary/40 text-foreground border-border hover:bg-secondary'
+                      )}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Label & Amount */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="extra-inc-label">Source / Label</Label>
+                <Input
+                  id="extra-inc-label"
+                  value={extraIncomeForm.label}
+                  onChange={(e) => setExtraIncomeForm((f) => ({ ...f, label: e.target.value }))}
+                  placeholder="e.g. BIR Tax Refund"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="extra-inc-amount">Amount (₱)</Label>
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
+                  >
+                    ₱
+                  </span>
+                  <Input
+                    id="extra-inc-amount"
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0"
+                    value={extraIncomeForm.amount}
+                    onChange={(e) => setExtraIncomeForm((f) => ({ ...f, amount: e.target.value }))}
+                    placeholder="25000"
+                    className="pl-7 font-mono tabular-nums"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Date & Optional Note */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="extra-inc-date">Date Received</Label>
+                <Input
+                  id="extra-inc-date"
+                  type="date"
+                  value={extraIncomeForm.date}
+                  onChange={(e) => setExtraIncomeForm((f) => ({ ...f, date: e.target.value }))}
+                  className="font-mono tabular-nums"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="extra-inc-note">Note (optional)</Label>
+                <Input
+                  id="extra-inc-note"
+                  value={extraIncomeForm.note}
+                  onChange={(e) => setExtraIncomeForm((f) => ({ ...f, note: e.target.value }))}
+                  placeholder="e.g. For Dec credit card bills"
+                />
+              </div>
+            </div>
+
+            {/* Optional Account Deposit & Transactions Ledger Sync */}
+            <div className="rounded-lg border border-border bg-secondary/20 p-3.5 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <Label htmlFor="extra-inc-sync" className="text-xs font-semibold cursor-pointer">
+                    Also deposit into an Account &amp; log in Transactions
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    {extraIncomeForm.syncToAccount
+                      ? 'Credits the selected account balance and adds a Manual Credit inflow in Transactions.'
+                      : 'Budget-only by default — boosts your Cutoff Take-Home without changing account balances.'}
+                  </p>
+                </div>
+                <Switch
+                  id="extra-inc-sync"
+                  checked={extraIncomeForm.syncToAccount}
+                  onCheckedChange={(checked) =>
+                    setExtraIncomeForm((f) => ({
+                      ...f,
+                      syncToAccount: checked,
+                      accountId: f.accountId || accounts[0]?.id || '',
+                    }))
+                  }
+                />
+              </div>
+
+              {extraIncomeForm.syncToAccount && (
+                <div className="space-y-1.5 pt-2 border-t border-border/70">
+                  <Label htmlFor="extra-inc-account">Destination Account</Label>
+                  {accounts.length === 0 ? (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      No accounts found. Add an account in the Accounts module first, or keep this budget-only.
+                    </p>
+                  ) : (
+                    <>
+                      <NativeSelect
+                        id="extra-inc-account"
+                        value={extraIncomeForm.accountId}
+                        onChange={(e) =>
+                          setExtraIncomeForm((f) => ({ ...f, accountId: e.target.value }))
+                        }
+                      >
+                        <option value="">Select an account…</option>
+                        {accounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.name} ({formatPeso(acc.balance, fakeMode)})
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      {extraIncomeForm.accountId && accountsById[extraIncomeForm.accountId] && extraIncomeImpactPreview.enteredAmount > 0 && (
+                        <div className="text-[11px] font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                          Credits +{formatPeso(extraIncomeImpactPreview.enteredAmount, fakeMode)} to{' '}
+                          {accountsById[extraIncomeForm.accountId].name}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Live Impact Preview */}
+            <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2 text-xs">
+              <div className="font-medium text-foreground">
+                Live {periodKey} Payday Impact
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Cutoff Take-Home</span>
+                <span className="font-mono tabular-nums text-foreground">
+                  {formatPeso(extraIncomeImpactPreview.currentTakeHome, fakeMode)}{' '}
+                  <span className="text-muted-foreground">→</span>{' '}
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                    {formatPeso(extraIncomeImpactPreview.projectedTakeHome, fakeMode)}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Remaining Salary</span>
+                <span className="font-mono tabular-nums">
+                  <span
+                    className={cn(
+                      extraIncomeImpactPreview.currentRemaining >= 0
+                        ? 'text-muted-foreground'
+                        : 'text-rose-600 dark:text-rose-400'
+                    )}
+                  >
+                    {extraIncomeImpactPreview.currentRemaining > 0 ? '+' : ''}
+                    {formatPeso(extraIncomeImpactPreview.currentRemaining, fakeMode)}
+                  </span>{' '}
+                  <span className="text-muted-foreground">→</span>{' '}
+                  <span
+                    className={cn(
+                      'font-semibold',
+                      extraIncomeImpactPreview.projectedRemaining >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    )}
+                  >
+                    {extraIncomeImpactPreview.projectedRemaining > 0 ? '+' : ''}
+                    {formatPeso(extraIncomeImpactPreview.projectedRemaining, fakeMode)}
+                  </span>
+                </span>
+              </div>
+            </div>
+          </form>
+
+          <div className="border-t border-border bg-card px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:py-3.5 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setExtraIncomeDialogOpen(false)}
+                className="w-full sm:w-auto order-2 sm:order-1 min-h-[44px] sm:min-h-[38px]"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                form="extra-income-form"
+                className="w-full sm:w-auto order-1 sm:order-2 min-h-[44px] sm:min-h-[38px]"
+              >
+                {editingExtraIncomeId ? 'Update Income' : 'Save Additional Income'}
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
