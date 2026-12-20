@@ -210,19 +210,67 @@ export function getExtraIncomeSummary(period = {}) {
   };
 }
 
-export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG) {
+export const INCOME_VIEW_MODES = [
+  {
+    key: 'base',
+    label: 'Pure Salary',
+    shortLabel: 'Pure Salary',
+    subtitle: 'Base pay only',
+    detail: 'No OT · No extra income',
+  },
+  {
+    key: 'salary_ot',
+    label: 'Salary + OT',
+    shortLabel: 'Salary + OT',
+    subtitle: 'Base + overtime',
+    detail: 'Excludes 13th month & extra',
+  },
+  {
+    key: 'mixed',
+    label: 'Mixed',
+    shortLabel: 'Mixed',
+    subtitle: 'All income',
+    detail: 'Base + OT + extra income',
+  },
+];
+
+export function normalizeIncomeViewMode(mode, fallback = 'mixed') {
+  if (mode === 'base' || mode === 'salary_ot' || mode === 'mixed') return mode;
+  return fallback;
+}
+
+export function computeIncomeForMode(baseSalary = 0, otNet = 0, extraIncomeTotal = 0, incomeMode = 'mixed') {
+  const safeBase = Math.max(0, Number(baseSalary) || 0);
+  const safeOt = Math.max(0, Number(otNet) || 0);
+  const safeExtra = Math.max(0, Number(extraIncomeTotal) || 0);
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
+  if (mode === 'base') return safeBase;
+  if (mode === 'salary_ot') return safeBase + safeOt;
+  return safeBase + safeOt + safeExtra;
+}
+
+export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'mixed') {
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
   const otCalc = calcOT(period.ot, otConfig);
-  const salary = Number(period.salary) || 0;
+  const salary = Math.max(0, Number(period.salary) || 0);
   const extraIncome = getExtraIncomeSummary(period);
   const expenses = Array.isArray(period.expenses) ? period.expenses : [];
-  const totalIncome = salary + otCalc.net + extraIncome.total;
+  const mixedIncome = salary + otCalc.net + extraIncome.total;
+  const totalIncome = computeIncomeForMode(salary, otCalc.net, extraIncome.total, mode);
   const totalExpenses = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   const totalBudgeted = expenses.reduce((s, e) => s + (Number(e.budget) || 0), 0);
   const paidExpenses = expenses.filter((e) => e.done).reduce((s, e) => s + (Number(e.amount) || 0), 0);
   return {
+    incomeMode: mode,
+    baseSalary: salary,
     otCalc,
     extraIncomeTotal: extraIncome.total,
     extraIncomeCount: extraIncome.count,
+    includedOtNet: mode === 'base' ? 0 : otCalc.net,
+    includedExtraIncome: mode === 'mixed' ? extraIncome.total : 0,
+    excludedOtNet: mode === 'base' ? otCalc.net : 0,
+    excludedExtraIncome: mode === 'mixed' ? 0 : extraIncome.total,
+    mixedIncome,
     totalIncome,
     totalExpenses,
     totalBudgeted,
@@ -231,28 +279,39 @@ export function calcSummary(period = {}, otConfig = DEFAULT_OT_CONFIG) {
   };
 }
 
-export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG) {
+export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'mixed') {
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
   const p5 = md['5th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, extraIncomes: [], expenses: [] };
   const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, extraIncomes: [], expenses: [] };
-  const s5 = calcSummary(p5, otConfig);
-  const s20 = calcSummary(p20, otConfig);
+  const s5 = calcSummary(p5, otConfig, mode);
+  const s20 = calcSummary(p20, otConfig, mode);
   const income = s5.totalIncome + s20.totalIncome;
+  const baseSalary = (s5.baseSalary || 0) + (s20.baseSalary || 0);
   const expenses = s5.totalExpenses + s20.totalExpenses;
   const budgeted = s5.totalBudgeted + s20.totalBudgeted;
   const savings = s5.netSavings + s20.netSavings;
+  const otIncome = s5.otCalc.net + s20.otCalc.net;
+  const extraIncome = (s5.extraIncomeTotal || 0) + (s20.extraIncomeTotal || 0);
   return {
+    incomeMode: mode,
+    baseSalary,
     income,
+    mixedIncome: s5.mixedIncome + s20.mixedIncome,
     expenses,
     budgeted,
     savings,
     s5,
     s20,
-    otIncome: s5.otCalc.net + s20.otCalc.net,
+    otIncome,
     otGross: s5.otCalc.gross + s20.otCalc.gross,
     otTax: s5.otCalc.tax + s20.otCalc.tax,
     otHours: s5.otCalc.totalHours + s20.otCalc.totalHours,
-    extraIncome: (s5.extraIncomeTotal || 0) + (s20.extraIncomeTotal || 0),
+    extraIncome,
     extraIncomeCount: (s5.extraIncomeCount || 0) + (s20.extraIncomeCount || 0),
+    includedOtNet: mode === 'base' ? 0 : otIncome,
+    includedExtraIncome: mode === 'mixed' ? extraIncome : 0,
+    excludedOtNet: mode === 'base' ? otIncome : 0,
+    excludedExtraIncome: mode === 'mixed' ? 0 : extraIncome,
     savingsRate: income > 0 ? (savings / income) * 100 : 0,
   };
 }
@@ -349,9 +408,17 @@ const CATEGORY_COLORS = {
   Variable: 'var(--chart-3)',
 };
 
-export function calcCutoffInsights(periodData = {}, budgetData = {}, year, monthIdx, periodKey) {
+export function calcCutoffInsights(
+  periodData = {},
+  budgetData = {},
+  year,
+  monthIdx,
+  periodKey,
+  incomeMode = 'mixed'
+) {
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
   const otConfig = getOtConfig(budgetData);
-  const summary = calcSummary(periodData, otConfig);
+  const summary = calcSummary(periodData, otConfig, mode);
   const expenses = Array.isArray(periodData.expenses) ? periodData.expenses : [];
 
   const totalsByCat = { Fixed: 0, Debt: 0, Investment: 0, Variable: 0 };
@@ -375,12 +442,19 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
     }
   });
 
-  const salaryRunway = calcSalaryRunway(periodData, otConfig);
+  const salaryRunway = calcSalaryRunway(periodData, otConfig, mode);
   const safeToSpend = salaryRunway.remainingSalary;
   const cashLeftToday = salaryRunway.cashOnHandToday;
   const debtTotal = totalsByCat.Debt;
   const dtiPct = summary.totalIncome > 0 ? (debtTotal / summary.totalIncome) * 100 : 0;
-  const dtiStatus = dtiPct <= 25 ? 'Healthy' : dtiPct <= 40 ? 'Watch' : 'High';
+  const dtiStatus =
+    summary.totalIncome === 0 && debtTotal > 0
+      ? 'High'
+      : dtiPct <= 25
+        ? 'Healthy'
+        : dtiPct <= 40
+          ? 'Watch'
+          : 'High';
   const carryoverDragPct =
     summary.totalExpenses > 0 ? Math.min(100, (carryoverInTotal / summary.totalExpenses) * 100) : 0;
 
@@ -408,6 +482,7 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
   });
 
   return {
+    incomeMode: mode,
     summary,
     salaryRunway,
     safeToSpend,
@@ -415,6 +490,7 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
     debtTotal,
     dtiPct,
     dtiStatus,
+    hasIncome: summary.totalIncome > 0,
     carryoverInTotal,
     carryoverInCount,
     carryoverInterestIn,
@@ -428,17 +504,18 @@ export function calcCutoffInsights(periodData = {}, budgetData = {}, year, month
   };
 }
 
-export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
+export function calcMonthlyHealth(budgetData = {}, year, monthIdx, incomeMode = 'mixed') {
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
   const otConfig = getOtConfig(budgetData);
   const curKey = makeKey(year, monthIdx);
   const curMd = budgetData[curKey] || makeDefaultMonthData(false);
-  const curStats = calcMonth(curMd, otConfig);
+  const curStats = calcMonth(curMd, otConfig, mode);
 
   const prevYear = monthIdx === 0 ? year - 1 : year;
   const prevMonthIdx = monthIdx === 0 ? 11 : monthIdx - 1;
   const prevKey = makeKey(prevYear, prevMonthIdx);
   const prevMd = budgetData[prevKey];
-  const prevStats = prevMd ? calcMonth(prevMd, otConfig) : null;
+  const prevStats = prevMd ? calcMonth(prevMd, otConfig, mode) : null;
   const hasPrevData = Boolean(prevStats && (prevStats.income > 0 || prevStats.expenses > 0));
   const prevMonthLabel = (MONTH_NAMES[prevMonthIdx] || 'Prev').slice(0, 3);
 
@@ -484,10 +561,18 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
   };
 
   const monthlyDtiPct = curStats.income > 0 ? (curExtra.debt / curStats.income) * 100 : 0;
-  const monthlyDtiStatus = monthlyDtiPct <= 25 ? 'Healthy' : monthlyDtiPct <= 40 ? 'Watch' : 'High';
+  const monthlyDtiStatus =
+    curStats.income === 0 && curExtra.debt > 0
+      ? 'High'
+      : monthlyDtiPct <= 25
+        ? 'Healthy'
+        : monthlyDtiPct <= 40
+          ? 'Watch'
+          : 'High';
 
   const monthlySalaryFunded = Math.max(0, curStats.expenses - curExtra.offsetTotal);
   const monthlyRemainingSalary = curStats.income - monthlySalaryFunded;
+  const monthlyShortfall = monthlyRemainingSalary < 0 ? Math.abs(monthlyRemainingSalary) : 0;
 
   const baseCoveragePct =
     monthlySalaryFunded > 0
@@ -501,6 +586,7 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     curStats.savings > 0 ? Math.min(100, (curStats.otIncome / curStats.savings) * 100) : 0;
 
   return {
+    incomeMode: mode,
     curStats,
     hasPrevData,
     prevMonthLabel,
@@ -514,6 +600,10 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     otNetTotal: curStats.otIncome,
     extraIncomeTotal: curStats.extraIncome || 0,
     extraIncomeCount: curStats.extraIncomeCount || 0,
+    includedOtNet: curStats.includedOtNet || 0,
+    includedExtraIncome: curStats.includedExtraIncome || 0,
+    excludedOtNet: curStats.excludedOtNet || 0,
+    excludedExtraIncome: curStats.excludedExtraIncome || 0,
     baseCoveragePct,
     baseSurplus,
     otNeededForBills,
@@ -521,6 +611,7 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     monthlyDebtTotal: curExtra.debt,
     monthlyDtiPct,
     monthlyDtiStatus,
+    hasIncome: curStats.income > 0,
     monthlyInterestIn: curExtra.interestIn,
     monthlyRolledOut: curExtra.rolledOut,
     monthlyRolledOutCount: curExtra.rolledOutCount,
@@ -528,6 +619,7 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx) {
     monthlyOffsetCount: curExtra.offsetCount,
     monthlySalaryFunded,
     monthlyRemainingSalary,
+    monthlyShortfall,
   };
 }
 
@@ -591,8 +683,9 @@ export function getExpenseOffsetMeta(item = {}) {
   };
 }
 
-export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG) {
-  const summary = calcSummary(periodData, otConfig);
+export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'mixed') {
+  const mode = normalizeIncomeViewMode(incomeMode, 'mixed');
+  const summary = calcSummary(periodData, otConfig, mode);
   const baseSalary = Math.max(0, Number(periodData.salary) || 0);
   const otNet = summary.otCalc.net;
   const takeHome = summary.totalIncome;
@@ -651,11 +744,17 @@ export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG) 
   const byAccount = [...accountMap.values()].sort((a, b) => b.amount - a.amount);
 
   return {
+    incomeMode: mode,
     baseSalary,
     otNet,
     extraIncomeTotal: summary.extraIncomeTotal || 0,
     extraIncomeCount: summary.extraIncomeCount || 0,
+    includedOtNet: summary.includedOtNet || 0,
+    includedExtraIncome: summary.includedExtraIncome || 0,
+    excludedOtNet: summary.excludedOtNet || 0,
+    excludedExtraIncome: summary.excludedExtraIncome || 0,
     takeHome,
+    mixedTakeHome: summary.mixedIncome,
     totalExpenses: summary.totalExpenses,
     paidFromSalary,
     paidSalaryCount,
@@ -673,6 +772,79 @@ export function calcSalaryRunway(periodData = {}, otConfig = DEFAULT_OT_CONFIG) 
     pendingPctOfBar,
     freePctOfTakeHome,
   };
+}
+
+export function calcIncomeViewComparisons({
+  activeTab = '5th',
+  periodData = {},
+  budgetData = {},
+  year,
+  monthIdx,
+  periodKey = '5th',
+}) {
+  const isOverview = activeTab === 'overview';
+  return INCOME_VIEW_MODES.map((meta) => {
+    if (isOverview) {
+      const mh = calcMonthlyHealth(budgetData, year, monthIdx, meta.key);
+      const income = mh.curStats.income;
+      const expenses = mh.curStats.expenses;
+      const salaryFunded = mh.monthlySalaryFunded;
+      const remaining = mh.monthlyRemainingSalary;
+      const shortfall = mh.monthlyShortfall;
+      const freePct = income > 0 ? (remaining / income) * 100 : 0;
+      const allocationPct =
+        income > 0 ? Math.min(100, (salaryFunded / income) * 100) : salaryFunded > 0 ? 100 : 0;
+      return {
+        ...meta,
+        income,
+        baseSalary: mh.baseSalaryTotal,
+        includedOtNet: mh.includedOtNet,
+        includedExtraIncome: mh.includedExtraIncome,
+        excludedOtNet: mh.excludedOtNet,
+        excludedExtraIncome: mh.excludedExtraIncome,
+        expenses,
+        salaryFunded,
+        offsetTotal: mh.monthlyOffsetTotal,
+        remaining,
+        netSavings: mh.curStats.savings,
+        shortfall,
+        freePct,
+        allocationPct,
+        dtiPct: mh.monthlyDtiPct,
+        dtiStatus: mh.monthlyDtiStatus,
+        hasIncome: mh.hasIncome,
+      };
+    }
+
+    const ci = calcCutoffInsights(periodData, budgetData, year, monthIdx, periodKey, meta.key);
+    const rw = ci.salaryRunway;
+    const income = rw.takeHome;
+    const salaryFunded = rw.totalSalaryFunded;
+    const remaining = rw.remainingSalary;
+    const shortfall = rw.shortfall;
+    const allocationPct =
+      income > 0 ? Math.min(100, (salaryFunded / income) * 100) : salaryFunded > 0 ? 100 : 0;
+    return {
+      ...meta,
+      income,
+      baseSalary: rw.baseSalary,
+      includedOtNet: rw.includedOtNet,
+      includedExtraIncome: rw.includedExtraIncome,
+      excludedOtNet: rw.excludedOtNet,
+      excludedExtraIncome: rw.excludedExtraIncome,
+      expenses: rw.totalExpenses,
+      salaryFunded,
+      offsetTotal: rw.offsetTotal,
+      remaining,
+      netSavings: ci.summary.netSavings,
+      shortfall,
+      freePct: rw.freePctOfTakeHome,
+      allocationPct,
+      dtiPct: ci.dtiPct,
+      dtiStatus: ci.dtiStatus,
+      hasIncome: ci.hasIncome,
+    };
+  });
 }
 
 export function matchDebtByName(expenseName = '', debts = []) {

@@ -56,11 +56,13 @@ import {
 import {
   DEFAULT_OT_CONFIG,
   EXTRA_INCOME_CATEGORIES,
+  INCOME_VIEW_MODES,
   MONTH_NAMES,
   applyMasterTemplateToMonth,
   buildCutoffInfo,
   buildMasterTemplateSnapshot,
   calcCutoffInsights,
+  calcIncomeViewComparisons,
   calcMonth,
   calcMonthlyHealth,
   calcSummary,
@@ -84,10 +86,13 @@ import {
   makeDefaultPeriod,
   makeKey,
   matchDebtByName,
+  normalizeIncomeViewMode,
   parseKey,
   reorderArray,
   resolveCardBillingAmount,
 } from '@/lib/utils';
+
+const INCOME_VIEW_STORAGE_KEY = 'budget_income_view_mode';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 
@@ -241,6 +246,31 @@ export default function BudgetView({
   const [draggingExpenseIdx, setDraggingExpenseIdx] = useState(null);
   const [dragOverExpenseIdx, setDragOverExpenseIdx] = useState(null);
 
+  // Active Income Dashboard Lens ('base' | 'salary_ot' | 'mixed') — remembered across visits
+  const [incomeViewMode, setIncomeViewModeState] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(INCOME_VIEW_STORAGE_KEY);
+      return normalizeIncomeViewMode(saved, 'salary_ot');
+    } catch {
+      return 'salary_ot';
+    }
+  });
+
+  const setIncomeViewMode = (nextMode) => {
+    const normalized = normalizeIncomeViewMode(nextMode, 'salary_ot');
+    setIncomeViewModeState(normalized);
+    try {
+      window.localStorage.setItem(INCOME_VIEW_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage write errors in restricted browsing contexts
+    }
+  };
+
+  const activeIncomeMeta = useMemo(
+    () => INCOME_VIEW_MODES.find((m) => m.key === incomeViewMode) || INCOME_VIEW_MODES[1],
+    [incomeViewMode]
+  );
+
   const otConfig = useMemo(() => getOtConfig(budgetData), [budgetData]);
   const instPlans = useMemo(
     () => (Array.isArray(budgetData?.installmentPlans) ? budgetData.installmentPlans : []),
@@ -284,16 +314,35 @@ export default function BudgetView({
     return map;
   }, [accounts]);
 
-  const monthStats = useMemo(() => calcMonth(monthData, otConfig), [monthData, otConfig]);
-  const periodStats = useMemo(() => calcSummary(periodData, otConfig), [periodData, otConfig]);
+  const monthStats = useMemo(
+    () => calcMonth(monthData, otConfig, incomeViewMode),
+    [monthData, otConfig, incomeViewMode]
+  );
+  const periodStats = useMemo(
+    () => calcSummary(periodData, otConfig, incomeViewMode),
+    [periodData, otConfig, incomeViewMode]
+  );
 
   const cutoffInsights = useMemo(
-    () => calcCutoffInsights(periodData, budgetData, year, monthIdx, periodKey),
-    [periodData, budgetData, year, monthIdx, periodKey]
+    () => calcCutoffInsights(periodData, budgetData, year, monthIdx, periodKey, incomeViewMode),
+    [periodData, budgetData, year, monthIdx, periodKey, incomeViewMode]
   );
 
   const salaryRunway = cutoffInsights.salaryRunway;
   const extraIncomeSummary = useMemo(() => getExtraIncomeSummary(periodData), [periodData]);
+
+  const incomeComparisons = useMemo(
+    () =>
+      calcIncomeViewComparisons({
+        activeTab,
+        periodData,
+        budgetData,
+        year,
+        monthIdx,
+        periodKey,
+      }),
+    [activeTab, periodData, budgetData, year, monthIdx, periodKey]
+  );
 
   const extraIncomeImpactPreview = useMemo(() => {
     const enteredAmount = Math.max(0, Number(extraIncomeForm.amount) || 0);
@@ -302,9 +351,9 @@ export default function BudgetView({
       : null;
     const prevAmount = prevEntry ? prevEntry.amount : 0;
     const delta = enteredAmount - prevAmount;
-    const currentTakeHome = salaryRunway.takeHome;
+    const currentTakeHome = salaryRunway.mixedTakeHome;
     const projectedTakeHome = Math.max(0, currentTakeHome + delta);
-    const currentRemaining = salaryRunway.remainingSalary;
+    const currentRemaining = currentTakeHome - salaryRunway.totalSalaryFunded;
     const projectedRemaining = currentRemaining + delta;
     return {
       enteredAmount,
@@ -314,11 +363,17 @@ export default function BudgetView({
       currentRemaining,
       projectedRemaining,
     };
-  }, [extraIncomeForm.amount, editingExtraIncomeId, extraIncomeSummary.items, salaryRunway.takeHome, salaryRunway.remainingSalary]);
+  }, [
+    extraIncomeForm.amount,
+    editingExtraIncomeId,
+    extraIncomeSummary.items,
+    salaryRunway.mixedTakeHome,
+    salaryRunway.totalSalaryFunded,
+  ]);
 
   const monthlyHealth = useMemo(
-    () => calcMonthlyHealth(budgetData, year, monthIdx),
-    [budgetData, year, monthIdx]
+    () => calcMonthlyHealth(budgetData, year, monthIdx, incomeViewMode),
+    [budgetData, year, monthIdx, incomeViewMode]
   );
 
   const activeStats = activeTab === 'overview'
@@ -338,6 +393,35 @@ export default function BudgetView({
       };
 
   const paidPct = activeStats.expenses > 0 ? Math.min(100, (activeStats.paid / activeStats.expenses) * 100) : 0;
+
+  const renderIncomeModeSwitcher = (ariaLabel = 'Select income dashboard view') => (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className="inline-flex items-center rounded-lg border border-border bg-secondary/45 p-0.5 max-w-full overflow-x-auto"
+    >
+      {INCOME_VIEW_MODES.map((m) => {
+        const isActive = incomeViewMode === m.key;
+        return (
+          <button
+            key={m.key}
+            type="button"
+            role="radio"
+            aria-checked={isActive}
+            onClick={() => setIncomeViewMode(m.key)}
+            className={cn(
+              'px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+              isActive
+                ? 'bg-card text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {m.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const unrolledRemainingItems = useMemo(() => {
     return (periodData.expenses || [])
@@ -2075,19 +2159,189 @@ export default function BudgetView({
         </div>
       </div>
 
+      {/* ─── THREE-LENS INCOME DASHBOARD COMPARISON STRIP ────────────────── */}
+      <section aria-label="Income dashboard comparison" className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="text-xs font-medium text-muted-foreground">
+            Income Dashboards
+            <span aria-hidden="true" className="mx-1.5">·</span>
+            <span className="text-foreground">
+              {activeTab === 'overview' ? `Full Month (${MONTH_NAMES[monthIdx]} ${year})` : `${periodKey} Payday`}
+            </span>
+          </div>
+          <div className="text-[11px] text-muted-foreground">
+            Select a lens to switch KPIs, Salary Monitor &amp; Health metrics
+          </div>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Income dashboard comparison cards"
+          className="grid grid-cols-1 md:grid-cols-3 gap-3"
+        >
+          {incomeComparisons.map((card) => {
+            const isActive = incomeViewMode === card.key;
+            const isSurplus = card.remaining >= 0;
+            const excludedParts = [];
+            if (card.excludedOtNet > 0) {
+              excludedParts.push(`OT ${formatPeso(card.excludedOtNet, fakeMode)}`);
+            }
+            if (card.excludedExtraIncome > 0) {
+              excludedParts.push(`Extra ${formatPeso(card.excludedExtraIncome, fakeMode)}`);
+            }
+            const dtiDisplay =
+              !card.hasIncome && card.dtiStatus === 'High'
+                ? 'N/A'
+                : `${card.dtiPct.toFixed(0)}%`;
+
+            return (
+              <button
+                key={card.key}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                onClick={() => setIncomeViewMode(card.key)}
+                className={cn(
+                  'group text-left rounded-xl border bg-card p-4 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+                  isActive
+                    ? 'border-primary/70 ring-1 ring-primary/30 bg-primary/[0.03]'
+                    : 'border-border hover:border-foreground/25'
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-foreground leading-tight">
+                      {card.label}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5 truncate">
+                      {card.subtitle}
+                      <span aria-hidden="true"> · </span>
+                      {card.detail}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors',
+                      isActive
+                        ? 'text-primary font-semibold'
+                        : 'text-muted-foreground group-hover:text-foreground'
+                    )}
+                  >
+                    {isActive ? 'Active' : 'Select'}
+                  </span>
+                </div>
+
+                {/* Primary Balance / Runway Readout */}
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <div
+                    className={cn(
+                      'font-mono text-lg sm:text-xl font-semibold tabular-nums tracking-tight',
+                      isSurplus
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    )}
+                  >
+                    {card.remaining > 0 ? '+' : ''}
+                    {formatPeso(card.remaining, fakeMode)}
+                  </div>
+                  <span
+                    className={cn(
+                      'text-[11px] font-medium font-mono tabular-nums whitespace-nowrap shrink-0',
+                      isSurplus
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    )}
+                  >
+                    {isSurplus
+                      ? `Surplus · ${Math.max(0, card.freePct).toFixed(0)}% free`
+                      : 'Shortfall'}
+                  </span>
+                </div>
+
+                {/* Allocation Progress Bar */}
+                <div className="mt-2.5 h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                  <div
+                    style={{ width: `${Math.min(100, Math.max(0, card.allocationPct))}%` }}
+                    className={cn(
+                      'h-full transition-all duration-150',
+                      isSurplus ? 'bg-emerald-500' : 'bg-rose-500'
+                    )}
+                  />
+                </div>
+
+                {/* Income vs Bills Pair */}
+                <div className="mt-3 pt-2.5 border-t border-border/70 grid grid-cols-2 gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-muted-foreground">Income</div>
+                    <div className="font-mono font-semibold tabular-nums text-foreground mt-0.5 truncate">
+                      {formatPeso(card.income, fakeMode)}
+                    </div>
+                  </div>
+                  <div className="min-w-0 text-right">
+                    <div className="text-[11px] text-muted-foreground">
+                      {card.offsetTotal > 0 ? 'Salary-Funded Bills' : 'Expenses'}
+                    </div>
+                    <div className="font-mono font-semibold tabular-nums text-foreground mt-0.5 truncate">
+                      {formatPeso(card.salaryFunded, fakeMode)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quiet Unboxed Footer Metadata */}
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span className="truncate">
+                    {excludedParts.length > 0
+                      ? `Excludes ${excludedParts.join(' · ')}`
+                      : card.key === 'mixed'
+                        ? 'Includes all logged income'
+                        : 'No excluded income'}
+                  </span>
+                  <span className="font-mono tabular-nums whitespace-nowrap shrink-0">
+                    DTI {dtiDisplay}{' '}
+                    <span className={cn('font-sans font-medium', dtiToneClass(card.dtiStatus))}>
+                      {card.dtiStatus}
+                    </span>
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       {/* ─── CORE KPI STRIP ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <KpiCard
-          label={activeTab === 'overview' ? 'Monthly Income' : `${periodKey} Pay Income`}
+          label={
+            activeTab === 'overview'
+              ? `Monthly Income · ${activeIncomeMeta.shortLabel}`
+              : `${periodKey} Income · ${activeIncomeMeta.shortLabel}`
+          }
           value={formatPeso(activeStats.income, fakeMode)}
           subtext={
             activeTab === 'overview'
-              ? monthStats.extraIncome > 0
-                ? `OT ${formatPeso(monthStats.otIncome, fakeMode)} · Extra +${formatPeso(monthStats.extraIncome, fakeMode)}`
-                : `OT net ${formatPeso(monthStats.otIncome, fakeMode)}`
-              : periodStats.extraIncomeTotal > 0
-                ? `OT ${formatPeso(periodStats.otCalc.net, fakeMode)} · Extra +${formatPeso(periodStats.extraIncomeTotal, fakeMode)}`
-                : `OT net ${formatPeso(periodStats.otCalc.net, fakeMode)}`
+              ? incomeViewMode === 'base'
+                ? monthStats.excludedOtNet > 0 || monthStats.excludedExtraIncome > 0
+                  ? 'Base pay only · excludes OT & extra'
+                  : 'Base pay only (5th + 20th)'
+                : incomeViewMode === 'salary_ot'
+                  ? monthStats.excludedExtraIncome > 0
+                    ? `Base ${formatPeso(monthStats.baseSalary, fakeMode)} + OT ${formatPeso(monthStats.otIncome, fakeMode)} · excl. extra`
+                    : `Base ${formatPeso(monthStats.baseSalary, fakeMode)} + OT ${formatPeso(monthStats.otIncome, fakeMode)}`
+                  : monthStats.extraIncome > 0
+                    ? `OT ${formatPeso(monthStats.otIncome, fakeMode)} · Extra +${formatPeso(monthStats.extraIncome, fakeMode)}`
+                    : `OT net ${formatPeso(monthStats.otIncome, fakeMode)}`
+              : incomeViewMode === 'base'
+                ? periodStats.excludedOtNet > 0 || periodStats.excludedExtraIncome > 0
+                  ? 'Base pay only · excludes OT & extra'
+                  : 'Base salary only'
+                : incomeViewMode === 'salary_ot'
+                  ? periodStats.excludedExtraIncome > 0
+                    ? `Base ${formatPeso(periodStats.baseSalary, fakeMode)} + OT ${formatPeso(periodStats.otCalc.net, fakeMode)} · excl. extra`
+                    : `Base ${formatPeso(periodStats.baseSalary, fakeMode)} + OT ${formatPeso(periodStats.otCalc.net, fakeMode)}`
+                  : periodStats.extraIncomeTotal > 0
+                    ? `OT ${formatPeso(periodStats.otCalc.net, fakeMode)} · Extra +${formatPeso(periodStats.extraIncomeTotal, fakeMode)}`
+                    : `OT net ${formatPeso(periodStats.otCalc.net, fakeMode)}`
           }
           tone="info"
         />
@@ -2108,9 +2362,13 @@ export default function BudgetView({
           progress={paidPct}
         />
         <KpiCard
-          label="Net Savings"
+          label={`Net Savings · ${activeIncomeMeta.shortLabel}`}
           value={formatPeso(activeStats.savings, fakeMode)}
-          subtext={`${activeStats.savingsRate.toFixed(1)}% savings rate`}
+          subtext={
+            activeStats.income <= 0 && activeStats.expenses > 0
+              ? `No income in ${activeIncomeMeta.shortLabel} view`
+              : `${activeStats.savingsRate.toFixed(1)}% savings rate`
+          }
           tone={activeStats.savings >= 0 ? 'positive' : 'negative'}
         />
       </div>
@@ -2466,9 +2724,25 @@ export default function BudgetView({
                         Additional Income ({pKey} Cutoff)
                       </div>
                       <div className="text-[11px] text-muted-foreground mt-0.5">
-                        {extraIncomeSummary.count > 0
-                          ? `${extraIncomeSummary.count} ${extraIncomeSummary.count === 1 ? 'entry' : 'entries'} added directly to ${pKey} Take-Home & Remaining Salary`
-                          : 'Tax refund, bonus, reimbursement, or unexpected cash for this cutoff'}
+                        {extraIncomeSummary.count > 0 ? (
+                          incomeViewMode === 'mixed' ? (
+                            `${extraIncomeSummary.count} ${extraIncomeSummary.count === 1 ? 'entry' : 'entries'} included in Mixed ${pKey} Take-Home & Remaining Salary`
+                          ) : (
+                            <>
+                              Excluded from active {activeIncomeMeta.label} view
+                              <span aria-hidden="true"> · </span>
+                              <button
+                                type="button"
+                                onClick={() => setIncomeViewMode('mixed')}
+                                className="font-medium text-primary hover:underline cursor-pointer"
+                              >
+                                Switch to Mixed
+                              </button>
+                            </>
+                          )
+                        ) : (
+                          'Tax refund, bonus, reimbursement, or unexpected cash for this cutoff'
+                        )}
                       </div>
                     </div>
                     {!readOnly && canWrite && extraIncomeSummary.count > 0 && (
@@ -2612,29 +2886,39 @@ export default function BudgetView({
 
             {/* ─── LIVE REMAINING SALARY MONITOR CARD ──────────────────── */}
             <Card>
-              <CardHeader className="pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 space-y-0">
+              <CardHeader className="pb-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3 space-y-0">
                 <div className="min-w-0">
-                  <CardTitle className="flex items-center gap-2">
+                  <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <Wallet className="h-4 w-4 text-primary shrink-0" />
                     <span className="truncate">Salary Monitor ({pKey} Payday)</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      · {activeIncomeMeta.label}
+                    </span>
                   </CardTitle>
                   <CardDescription className="mt-0.5">
-                    Live paycheck runway across paid bills, pending bills, and account offsets
+                    {incomeViewMode === 'base'
+                      ? 'Pure base salary runway — excludes overtime and extra income'
+                      : incomeViewMode === 'salary_ot'
+                        ? 'Regular payroll runway (Base + OT) — excludes 13th month and extra income'
+                        : 'Combined paycheck runway across base salary, overtime, extra income, and account offsets'}
                   </CardDescription>
                 </div>
-                <div className="sm:text-right shrink-0">
-                  <div className="text-[11px] font-medium text-muted-foreground">
-                    Cash on hand today
-                  </div>
-                  <div
-                    className={cn(
-                      'font-mono text-sm sm:text-base font-semibold tabular-nums',
-                      salaryRunway.cashOnHandToday >= 0
-                        ? 'text-foreground'
-                        : 'text-rose-600 dark:text-rose-400'
-                    )}
-                  >
-                    {formatPeso(salaryRunway.cashOnHandToday, fakeMode)}
+                <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
+                  {renderIncomeModeSwitcher(`Switch ${pKey} Payday Salary Monitor view`)}
+                  <div className="text-right shrink-0">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      Cash on hand today
+                    </div>
+                    <div
+                      className={cn(
+                        'font-mono text-sm sm:text-base font-semibold tabular-nums',
+                        salaryRunway.cashOnHandToday >= 0
+                          ? 'text-foreground'
+                          : 'text-rose-600 dark:text-rose-400'
+                      )}
+                    >
+                      {formatPeso(salaryRunway.cashOnHandToday, fakeMode)}
+                    </div>
                   </div>
                 </div>
               </CardHeader>
@@ -2643,16 +2927,29 @@ export default function BudgetView({
                   {/* 1. Cutoff Take-Home */}
                   <div className="p-3.5 sm:p-4">
                     <div className="text-[11px] font-medium text-muted-foreground">
-                      Cutoff Take-Home
+                      {incomeViewMode === 'base'
+                        ? 'Pure Base Salary'
+                        : incomeViewMode === 'salary_ot'
+                          ? 'Salary + OT Take-Home'
+                          : 'Cutoff Take-Home (Mixed)'}
                     </div>
                     <div className="mt-1 font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
                       {formatPeso(salaryRunway.takeHome, fakeMode)}
                     </div>
                     <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
-                      Base {formatPeso(salaryRunway.baseSalary, fakeMode)} + OT {formatPeso(salaryRunway.otNet, fakeMode)}
-                      {salaryRunway.extraIncomeTotal > 0
-                        ? ` + Extra ${formatPeso(salaryRunway.extraIncomeTotal, fakeMode)}`
-                        : ''}
+                      {incomeViewMode === 'base'
+                        ? salaryRunway.excludedOtNet > 0 || salaryRunway.excludedExtraIncome > 0
+                          ? `Base only · excl. OT & extra`
+                          : `Base ${formatPeso(salaryRunway.baseSalary, fakeMode)}`
+                        : incomeViewMode === 'salary_ot'
+                          ? `Base ${formatPeso(salaryRunway.baseSalary, fakeMode)} + OT ${formatPeso(salaryRunway.includedOtNet, fakeMode)}${
+                              salaryRunway.excludedExtraIncome > 0 ? ' · excl. extra' : ''
+                            }`
+                          : `Base ${formatPeso(salaryRunway.baseSalary, fakeMode)} + OT ${formatPeso(salaryRunway.includedOtNet, fakeMode)}${
+                              salaryRunway.includedExtraIncome > 0
+                                ? ` + Extra ${formatPeso(salaryRunway.includedExtraIncome, fakeMode)}`
+                                : ''
+                            }`}
                     </div>
                   </div>
 
@@ -2692,7 +2989,7 @@ export default function BudgetView({
                   {/* 4. Remaining Salary */}
                   <div className="p-3.5 sm:p-4 border-l border-border lg:border-l-0">
                     <div className="text-[11px] font-medium text-muted-foreground">
-                      Remaining Salary
+                      {salaryRunway.shortfall > 0 ? 'Salary Shortfall' : 'Remaining Salary'}
                     </div>
                     <div
                       className={cn(
@@ -2707,7 +3004,11 @@ export default function BudgetView({
                     </div>
                     <div className="mt-1 text-[11px] text-muted-foreground font-mono tabular-nums truncate">
                       {salaryRunway.shortfall > 0
-                        ? 'Shortfall · offset or roll over'
+                        ? incomeViewMode === 'base' && (salaryRunway.excludedOtNet > 0 || salaryRunway.excludedExtraIncome > 0)
+                          ? 'Shortfall on pure base pay'
+                          : incomeViewMode === 'salary_ot' && salaryRunway.excludedExtraIncome > 0
+                            ? 'Shortfall without extra income'
+                            : 'Shortfall · offset or roll over'
                         : `${Math.max(0, salaryRunway.freePctOfTakeHome).toFixed(1)}% of paycheck free`}
                     </div>
                   </div>
@@ -2850,11 +3151,13 @@ export default function BudgetView({
                   {/* 2. Debt-to-Income */}
                   <div className="p-3.5 sm:p-4 border-l border-border lg:border-l-0">
                     <div className="text-[11px] font-medium text-muted-foreground">
-                      Debt-to-Income
+                      Debt-to-Income ({activeIncomeMeta.shortLabel})
                     </div>
                     <div className="mt-1 flex items-baseline gap-1.5">
                       <span className="font-mono text-base sm:text-lg font-semibold tabular-nums text-foreground">
-                        {cutoffInsights.dtiPct.toFixed(1)}%
+                        {!cutoffInsights.hasIncome && cutoffInsights.debtTotal > 0
+                          ? '—'
+                          : `${cutoffInsights.dtiPct.toFixed(1)}%`}
                       </span>
                       <span className={cn('text-[11px] font-semibold', dtiToneClass(cutoffInsights.dtiStatus))}>
                         {cutoffInsights.dtiStatus}
@@ -3629,22 +3932,28 @@ export default function BudgetView({
           {/* Month-over-Month Comparison Strip */}
           <Card>
             <CardHeader className="pb-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle>Month-over-Month Performance</CardTitle>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>Month-over-Month Performance</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      · {activeIncomeMeta.label}
+                    </span>
+                  </CardTitle>
                   <CardDescription>
                     {monthlyHealth.hasPrevData
-                      ? `${MONTH_NAMES[monthIdx]} ${year} compared against ${monthlyHealth.prevMonthLabel}`
+                      ? `${MONTH_NAMES[monthIdx]} ${year} compared against ${monthlyHealth.prevMonthLabel} using ${activeIncomeMeta.label}`
                       : `No saved data for ${monthlyHealth.prevMonthLabel} to compare yet`}
                   </CardDescription>
                 </div>
+                {renderIncomeModeSwitcher('Switch Full Month performance view')}
               </div>
             </CardHeader>
             <CardContent className="p-0 border-t border-border mt-2">
               <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
                 {[
                   {
-                    label: 'Monthly Income',
+                    label: `Monthly Income (${activeIncomeMeta.shortLabel})`,
                     value: formatPeso(monthlyHealth.curStats.income, fakeMode),
                     delta: formatMomDelta(monthlyHealth.mom.income, false),
                   },
@@ -3659,7 +3968,7 @@ export default function BudgetView({
                     delta: formatMomDelta(monthlyHealth.mom.debt, true),
                   },
                   {
-                    label: 'Net Savings',
+                    label: `Net Savings (${activeIncomeMeta.shortLabel})`,
                     value: formatPeso(monthlyHealth.curStats.savings, fakeMode),
                     delta: formatMomDelta(monthlyHealth.mom.savings, false),
                   },
@@ -3800,9 +4109,13 @@ export default function BudgetView({
               <CardContent className="space-y-2.5 text-sm flex-1 flex flex-col justify-between">
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between py-1 border-b border-border/60">
-                    <span className="text-muted-foreground">Full-Month Debt-to-Income</span>
+                    <span className="text-muted-foreground">
+                      Full-Month Debt-to-Income ({activeIncomeMeta.shortLabel})
+                    </span>
                     <span className="font-mono font-semibold tabular-nums">
-                      {monthlyHealth.monthlyDtiPct.toFixed(1)}%{' '}
+                      {!monthlyHealth.hasIncome && monthlyHealth.monthlyDebtTotal > 0
+                        ? '—'
+                        : `${monthlyHealth.monthlyDtiPct.toFixed(1)}%`}{' '}
                       <span className={cn('ml-1', dtiToneClass(monthlyHealth.monthlyDtiStatus))}>
                         ({monthlyHealth.monthlyDtiStatus})
                       </span>
@@ -3839,7 +4152,9 @@ export default function BudgetView({
                     </span>
                   </div>
                   <div className="flex items-center justify-between py-1">
-                    <span className="text-muted-foreground">Remaining Monthly Salary</span>
+                    <span className="text-muted-foreground">
+                      Remaining Monthly Salary ({activeIncomeMeta.shortLabel})
+                    </span>
                     <span
                       className={cn(
                         'font-mono font-semibold tabular-nums',
@@ -3880,18 +4195,35 @@ export default function BudgetView({
                 <Card key={p}>
                   <CardHeader className="pb-2">
                     <CardTitle>{p} Pay Period Summary</CardTitle>
-                    <CardDescription>{MONTH_NAMES[monthIdx]} {year}</CardDescription>
+                    <CardDescription>
+                      {MONTH_NAMES[monthIdx]} {year} · {activeIncomeMeta.label}
+                    </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-2 text-sm">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">Total Income</span>
+                      <span className="text-muted-foreground">
+                        Income ({activeIncomeMeta.shortLabel})
+                      </span>
                       <span className="font-mono font-semibold tabular-nums">{formatPeso(s.totalIncome, fakeMode)}</span>
                     </div>
-                    {s.extraIncomeTotal > 0 && (
+                    {incomeViewMode === 'mixed' && s.includedExtraIncome > 0 && (
                       <div className="flex justify-between text-xs">
                         <span className="text-muted-foreground">Includes Additional Income</span>
                         <span className="font-mono font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                          +{formatPeso(s.extraIncomeTotal, fakeMode)}
+                          +{formatPeso(s.includedExtraIncome, fakeMode)}
+                        </span>
+                      </div>
+                    )}
+                    {incomeViewMode !== 'mixed' && (s.excludedOtNet > 0 || s.excludedExtraIncome > 0) && (
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>Excluded in {activeIncomeMeta.shortLabel}</span>
+                        <span className="font-mono tabular-nums">
+                          {[
+                            s.excludedOtNet > 0 ? `OT ${formatPeso(s.excludedOtNet, fakeMode)}` : null,
+                            s.excludedExtraIncome > 0 ? `Extra ${formatPeso(s.excludedExtraIncome, fakeMode)}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </span>
                       </div>
                     )}
@@ -3900,7 +4232,9 @@ export default function BudgetView({
                       <span className="font-mono font-semibold tabular-nums">{formatPeso(s.totalExpenses, fakeMode)}</span>
                     </div>
                     <div className="flex justify-between pt-2 border-t border-border">
-                      <span className="font-medium text-foreground">Net Surplus</span>
+                      <span className="font-medium text-foreground">
+                        {s.netSavings >= 0 ? 'Net Surplus' : 'Net Shortfall'}
+                      </span>
                       <span
                         className={cn(
                           'font-mono font-semibold tabular-nums',
@@ -6476,7 +6810,7 @@ export default function BudgetView({
             {/* Live Impact Preview */}
             <div className="rounded-lg border border-border bg-secondary/30 p-3.5 space-y-2 text-xs">
               <div className="font-medium text-foreground">
-                Live {periodKey} Payday Impact
+                Live {periodKey} Payday Impact (Mixed View)
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground">Cutoff Take-Home</span>
