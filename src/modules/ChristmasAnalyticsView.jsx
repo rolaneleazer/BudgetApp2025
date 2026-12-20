@@ -42,6 +42,8 @@ import {
   calcChristmasYearAnalytics,
   cn,
   formatPeso,
+  formatStatementCutoffLabel,
+  getChristmasCategoryDisplayLabel,
   getChristmasCategoryMeta,
   getChristmasFundingMeta,
   getChristmasItemFundingBreakdown,
@@ -126,7 +128,12 @@ export default function ChristmasAnalyticsView({
     const fb = item.breakdown || getChristmasItemFundingBreakdown(item);
     if (fb.fundingSource === 'credit_card') {
       const card = fb.cardName || debtsById[fb.cardId]?.name || 'Credit Card';
-      return fb.isCardSynced ? `${card} · Synced` : card;
+      const stmtSuffix = fb.cardBillingMonthKey
+        ? ` · ${formatStatementCutoffLabel(fb.cardBillingMonthKey, fb.cardBillingPeriod)}${fb.cardBillingCycle === 'future' ? ' (Future)' : ''}`
+        : fb.isCardSynced
+          ? ' · Synced'
+          : '';
+      return `${card}${stmtSuffix}`;
     }
     if (fb.fundingSource === 'account') {
       const acc = fb.accountName || 'Bank Account';
@@ -136,7 +143,13 @@ export default function ChristmasAnalyticsView({
       const tags = [];
       if (fb.thirteenthAmount > 0) tags.push('13th');
       if (fb.otherIncomeAmount > 0) tags.push('Other');
-      if (fb.cardAmount > 0) tags.push(fb.cardName || debtsById[fb.cardId]?.name || 'Card');
+      if (fb.cardAmount > 0) {
+        const cLabel = fb.cardName || debtsById[fb.cardId]?.name || 'Card';
+        const stmtPart = fb.cardBillingMonthKey
+          ? ` ${formatStatementCutoffLabel(fb.cardBillingMonthKey, fb.cardBillingPeriod)}`
+          : '';
+        tags.push(`${cLabel}${stmtPart}`);
+      }
       if (fb.accountAmount > 0) tags.push(fb.accountName || 'Account');
       if (fb.salaryAmount > 0) tags.push('Salary');
       return tags.length > 0 ? `Split (${tags.join(' + ')})` : 'Mixed Split';
@@ -151,7 +164,7 @@ export default function ChristmasAnalyticsView({
       if (fundingFilter !== 'all' && item.fundingSource !== fundingFilter) return false;
       if (q) {
         const cardName = item.breakdown?.cardName || debtsById[item.breakdown?.cardId]?.name || '';
-        const hay = `${item.name} ${item.recipient} ${item.note || ''} ${item.monthLabel} ${cardName}`.toLowerCase();
+        const hay = `${item.name} ${item.recipient} ${item.note || ''} ${item.customCategoryLabel || ''} ${item.monthLabel} ${cardName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -665,7 +678,7 @@ export default function ChristmasAnalyticsView({
                           {item.recipient || '—'}
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                          {cat.shortLabel}
+                          {getChristmasCategoryDisplayLabel(item)}
                         </TableCell>
                         <TableCell className="text-xs text-foreground whitespace-nowrap">
                           {formatLedgerFunding(item)}

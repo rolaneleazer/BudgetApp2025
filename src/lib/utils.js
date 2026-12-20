@@ -1338,6 +1338,7 @@ export const CHRISTMAS_CATEGORIES = [
   { key: 'aguinaldo', label: 'Aguinaldo / Cash Gifts', shortLabel: 'Aguinaldo', color: 'var(--chart-3)' },
   { key: 'travel', label: 'Travel & Gatherings', shortLabel: 'Travel', color: 'var(--chart-4)' },
   { key: 'decor', label: 'Decor & Misc', shortLabel: 'Decor', color: 'var(--chart-5)' },
+  { key: 'other', label: 'Other Holiday Expenses', shortLabel: 'Other', color: 'var(--chart-6)' },
 ];
 
 export const CHRISTMAS_FUNDING_SOURCES = [
@@ -1350,6 +1351,18 @@ export const CHRISTMAS_FUNDING_SOURCES = [
 
 export function getChristmasCategoryMeta(key) {
   return CHRISTMAS_CATEGORIES.find((c) => c.key === key) || CHRISTMAS_CATEGORIES[0];
+}
+
+export function getChristmasCategoryDisplayLabel(itemOrKey, customLabel = '') {
+  const isObj = itemOrKey && typeof itemOrKey === 'object';
+  const catKey = isObj ? itemOrKey.category : itemOrKey;
+  const rawCustom = isObj ? (itemOrKey.customCategoryLabel ?? customLabel) : customLabel;
+  const meta = getChristmasCategoryMeta(catKey);
+  const trimmed = String(rawCustom || '').trim();
+  if (meta.key === 'other' && trimmed) {
+    return `${meta.shortLabel} · ${trimmed}`;
+  }
+  return meta.shortLabel;
 }
 
 export function getChristmasFundingMeta(key) {
@@ -1550,6 +1563,25 @@ export function getChristmasItemFundingBreakdown(item = {}) {
   const syncedCardId = item.cardSync?.syncedCardId || '';
   const syncedCardAmount = Math.max(0, Number(item.cardSync?.syncedCardAmount) || 0);
   const isCardSynced = Boolean(syncedCardId && syncedCardAmount > 0);
+  const cardBillingCycle =
+    item.cardBillingCycle === 'future' || item.cardSync?.billingCycle === 'future'
+      ? 'future'
+      : 'current';
+  const cardBillingMonthKey = item.cardBillingMonthKey || item.cardSync?.billingMonthKey || '';
+  const rawBillingPeriod = item.cardBillingPeriod || item.cardSync?.billingPeriod || '';
+  const cardBillingPeriod =
+    rawBillingPeriod === '5th' || rawBillingPeriod === '20th' ? rawBillingPeriod : '';
+  const syncedCardBalanceAmount = Math.max(
+    0,
+    Number(
+      item.cardSync?.syncedCardBalanceAmount ??
+        (item.cardSync?.billingCycle === 'future' ? 0 : item.cardSync?.syncedCardAmount)
+    ) || 0
+  );
+  const syncedBudgetMonthKey = item.cardSync?.syncedBudgetMonthKey || '';
+  const syncedBudgetPeriod = item.cardSync?.syncedBudgetPeriod || '';
+  const syncedBudgetAmount = Math.max(0, Number(item.cardSync?.syncedBudgetAmount) || 0);
+  const customCategoryLabel = String(item.customCategoryLabel || '').trim();
 
   return {
     fundingSource,
@@ -1574,6 +1606,14 @@ export function getChristmasItemFundingBreakdown(item = {}) {
     syncedCardId,
     syncedCardAmount,
     ccTxId: item.cardSync?.ccTxId || '',
+    cardBillingCycle,
+    cardBillingMonthKey,
+    cardBillingPeriod,
+    syncedCardBalanceAmount,
+    syncedBudgetMonthKey,
+    syncedBudgetPeriod,
+    syncedBudgetAmount,
+    customCategoryLabel,
   };
 }
 
@@ -1673,6 +1713,7 @@ export function calcMonthChristmasSummary(md = {}) {
       id: it.id || `xmas-${idx}`,
       name: String(it.name || 'Christmas Item').trim(),
       category: catMeta.key,
+      customCategoryLabel: fb.customCategoryLabel,
       recipient: recName,
       budget: fb.budget,
       amount: fb.actual,
@@ -2008,6 +2049,348 @@ export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
     yearComparison,
   };
 }
+
+// ─── CREDIT CARD CURRENT VS. FUTURE STATEMENT ENGINE ─────────────────────────
+
+export function isValidMonthKey(monthKey) {
+  return typeof monthKey === 'string' && /^\d{4}-\d{2}$/.test(monthKey.trim());
+}
+
+export function getNextMonthKey(monthKey, offsetMonths = 1) {
+  const now = new Date();
+  let baseYear = now.getFullYear();
+  let baseMonthIdx = now.getMonth();
+  if (isValidMonthKey(monthKey)) {
+    const parsed = parseKey(monthKey.trim());
+    if (Number.isFinite(parsed.year) && Number.isFinite(parsed.monthIdx)) {
+      baseYear = parsed.year;
+      baseMonthIdx = parsed.monthIdx;
+    }
+  }
+  const shifted = new Date(baseYear, baseMonthIdx + (Number(offsetMonths) || 0), 1);
+  return makeKey(shifted.getFullYear(), shifted.getMonth());
+}
+
+export function formatStatementCutoffLabel(monthKey, periodKey = '') {
+  const cleanPeriod = periodKey === '5th' || periodKey === '20th' ? periodKey : '';
+  if (isValidMonthKey(monthKey)) {
+    const { year, monthIdx } = parseKey(monthKey.trim());
+    const shortMon = (MONTH_NAMES[monthIdx] || 'Jan').slice(0, 3);
+    return cleanPeriod ? `${shortMon} ${year} · ${cleanPeriod}` : `${shortMon} ${year}`;
+  }
+  return cleanPeriod ? `${cleanPeriod} Cutoff` : 'Current Statement';
+}
+
+export function buildStatementCutoffPresets(card = {}, referenceMonthKey = '') {
+  const now = new Date();
+  const refKey = isValidMonthKey(referenceMonthKey)
+    ? referenceMonthKey.trim()
+    : makeKey(now.getFullYear(), now.getMonth());
+  const nextMonthKey = getNextMonthKey(refKey, 1);
+  const plan = getCardBudgetPlan(card);
+  const defaultPeriod = plan.periodKey === '5th' ? '5th' : '20th';
+
+  return [
+    {
+      key: 'current',
+      billingCycle: 'current',
+      billingMonthKey: refKey,
+      billingPeriod: defaultPeriod,
+      shortLabel: `Current (${formatStatementCutoffLabel(refKey, defaultPeriod)})`,
+      label: formatStatementCutoffLabel(refKey, defaultPeriod),
+    },
+    {
+      key: 'next_5th',
+      billingCycle: 'future',
+      billingMonthKey: nextMonthKey,
+      billingPeriod: '5th',
+      shortLabel: formatStatementCutoffLabel(nextMonthKey, '5th'),
+      label: formatStatementCutoffLabel(nextMonthKey, '5th'),
+    },
+    {
+      key: 'next_20th',
+      billingCycle: 'future',
+      billingMonthKey: nextMonthKey,
+      billingPeriod: '20th',
+      shortLabel: formatStatementCutoffLabel(nextMonthKey, '20th'),
+      label: formatStatementCutoffLabel(nextMonthKey, '20th'),
+    },
+  ];
+}
+
+export function normalizeCardStatementTx(tx = {}, fallbackMonthKey = '') {
+  const amount = Math.max(0, Number(tx.amount) || 0);
+  const billingCycle = tx.billingCycle === 'future' ? 'future' : 'current';
+  const inferredMonth =
+    typeof tx.date === 'string' && /^\d{4}-\d{2}/.test(tx.date) ? tx.date.slice(0, 7) : '';
+  const billingMonthKey = isValidMonthKey(tx.billingMonthKey)
+    ? tx.billingMonthKey.trim()
+    : isValidMonthKey(inferredMonth)
+      ? inferredMonth
+      : isValidMonthKey(fallbackMonthKey)
+        ? fallbackMonthKey.trim()
+        : '';
+  const billingPeriod = tx.billingPeriod === '5th' ? '5th' : tx.billingPeriod === '20th' ? '20th' : '20th';
+  const type = tx.type || 'charge';
+  const isCharge = type !== 'payment';
+  const syncedCardBalanceAmount =
+    tx.syncedCardBalanceAmount !== undefined && tx.syncedCardBalanceAmount !== null
+      ? Math.max(0, Number(tx.syncedCardBalanceAmount) || 0)
+      : isCharge && billingCycle === 'current'
+        ? amount
+        : 0;
+  const syncedBudgetAmount = Math.max(0, Number(tx.syncedBudgetAmount) || 0);
+
+  return {
+    ...tx,
+    amount,
+    type,
+    isCharge,
+    billingCycle,
+    billingMonthKey,
+    billingPeriod,
+    syncToBudget: Boolean(tx.syncToBudget),
+    syncedCardBalanceAmount,
+    syncedBudgetMonthKey: tx.syncedBudgetMonthKey || '',
+    syncedBudgetPeriod: tx.syncedBudgetPeriod || '',
+    syncedBudgetAmount,
+    statementLabel: formatStatementCutoffLabel(billingMonthKey, billingPeriod),
+  };
+}
+
+export function computeCardStatementTotals(card = {}, ccHistory = [], installmentPlans = []) {
+  const cardId = card?.id || '';
+  const normCardName = String(card?.name || '').trim().toLowerCase();
+  const currentBalance = Math.max(0, Number(card?.balance) || 0);
+  const limit = Math.max(0, Number(card?.limit) || 0);
+
+  let futureUnbilled = 0;
+  let futureCount = 0;
+  let currentLoggedCharges = 0;
+  let currentLoggedCount = 0;
+  let earliestFutureSort = null;
+  let nextFutureLabel = '';
+
+  (Array.isArray(ccHistory) ? ccHistory : []).forEach((rawTx) => {
+    if (!rawTx || rawTx.type === 'payment') return;
+    const tx = normalizeCardStatementTx(rawTx);
+    const matchesId = Boolean(cardId && tx.cardId && tx.cardId === cardId);
+    const matchesName = Boolean(
+      !tx.cardId && normCardName && String(tx.cardName || '').trim().toLowerCase() === normCardName
+    );
+    if (!matchesId && !matchesName) return;
+
+    if (tx.billingCycle === 'future') {
+      futureUnbilled += tx.amount;
+      futureCount += 1;
+      const sortKey = `${tx.billingMonthKey || '9999-99'}-${tx.billingPeriod === '5th' ? '1' : '2'}`;
+      if (!earliestFutureSort || sortKey < earliestFutureSort) {
+        earliestFutureSort = sortKey;
+        nextFutureLabel = tx.statementLabel;
+      }
+    } else {
+      currentLoggedCharges += tx.amount;
+      currentLoggedCount += 1;
+    }
+  });
+
+  let installmentsRemaining = 0;
+  (Array.isArray(installmentPlans) ? installmentPlans : []).forEach((plan) => {
+    const matchesId = Boolean(cardId && plan.cardId && plan.cardId === cardId);
+    const matchesName = Boolean(
+      !plan.cardId && normCardName && String(plan.cardName || '').trim().toLowerCase() === normCardName
+    );
+    if (!matchesId && !matchesName) return;
+    const total = Math.max(0, Number(plan.total) || 0);
+    const months = Math.max(1, Number(plan.months) || 12);
+    const paid = Math.max(0, Number(plan.paidMonths) || 0);
+    const monthly = Number(plan.customMonthly) > 0 ? Number(plan.customMonthly) : total / months;
+    installmentsRemaining += Math.max(0, total - paid * monthly);
+  });
+
+  const effectiveUsed = currentBalance + futureUnbilled + installmentsRemaining;
+  const availableCredit = Math.max(0, limit - effectiveUsed);
+  const utilizationPct = limit > 0 ? Math.min(100, (effectiveUsed / limit) * 100) : 0;
+
+  return {
+    currentBalance,
+    futureUnbilled: Math.round(futureUnbilled * 100) / 100,
+    futureCount,
+    nextFutureLabel,
+    currentLoggedCharges: Math.round(currentLoggedCharges * 100) / 100,
+    currentLoggedCount,
+    installmentsRemaining: Math.round(installmentsRemaining * 100) / 100,
+    limit,
+    effectiveUsed: Math.round(effectiveUsed * 100) / 100,
+    availableCredit: Math.round(availableCredit * 100) / 100,
+    utilizationPct,
+  };
+}
+
+export function applyCardChargeDeltaToDebts(debts = [], prevTx = null, nextTx = null) {
+  let nextDebts = Array.isArray(debts) ? [...debts] : [];
+
+  if (prevTx && prevTx.cardId) {
+    const prevBalDelta = Math.max(
+      0,
+      Number(
+        prevTx.syncedCardBalanceAmount !== undefined && prevTx.syncedCardBalanceAmount !== null
+          ? prevTx.syncedCardBalanceAmount
+          : prevTx.billingCycle === 'future'
+            ? 0
+            : prevTx.amount
+      ) || 0
+    );
+    if (prevBalDelta > 0) {
+      nextDebts = nextDebts.map((d) =>
+        d.id === prevTx.cardId
+          ? {
+              ...d,
+              balance: Math.max(0, Math.round(((Number(d.balance) || 0) - prevBalDelta) * 100) / 100),
+            }
+          : d
+      );
+    }
+  }
+
+  let nextSyncedCardBalanceAmount = 0;
+  if (nextTx && nextTx.cardId) {
+    const nextAmt = Math.max(0, Number(nextTx.amount) || 0);
+    const isCurrent = nextTx.billingCycle !== 'future';
+    if (isCurrent && nextAmt > 0) {
+      nextSyncedCardBalanceAmount = nextAmt;
+      nextDebts = nextDebts.map((d) =>
+        d.id === nextTx.cardId
+          ? {
+              ...d,
+              balance: Math.max(0, Math.round(((Number(d.balance) || 0) + nextAmt) * 100) / 100),
+            }
+          : d
+      );
+    }
+  }
+
+  return {
+    nextDebts,
+    syncedCardBalanceAmount: nextSyncedCardBalanceAmount,
+  };
+}
+
+export function applyCardChargeDeltaToBudget(
+  budgetData = {},
+  prevTx = null,
+  nextTx = null,
+  cardMeta = {}
+) {
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  const nextBd = { ...(budgetData || {}) };
+
+  const adjustPeriodCardBill = (monthKey, periodKey, cardId, cardName, delta) => {
+    if (
+      !isValidMonthKey(monthKey) ||
+      (periodKey !== '5th' && periodKey !== '20th') ||
+      !Number.isFinite(delta) ||
+      delta === 0
+    ) {
+      return;
+    }
+
+    const existingMd = nextBd[monthKey];
+    if (!existingMd && delta < 0) return;
+
+    const md = existingMd ? { ...existingMd } : makeDefaultMonthData(false);
+    const pd = md[periodKey] ? { ...md[periodKey] } : makeDefaultPeriod(false);
+    const expenses = Array.isArray(pd.expenses) ? pd.expenses.map((e) => ({ ...e })) : [];
+
+    const idx = expenses.findIndex(
+      (e) =>
+        (cardId && e.linkedDebtId === cardId) ||
+        (cardName && norm(e.name) === norm(cardName))
+    );
+
+    if (idx >= 0) {
+      const cur = expenses[idx];
+      const prevBudget = Math.max(0, Number(cur.budget) || 0);
+      const prevActual = Math.max(0, Number(cur.amount) || 0);
+      const prevScheduled = Math.max(0, Number(cur.scheduledChargesTotal) || 0);
+      const nextBudget = Math.max(0, Math.round((prevBudget + delta) * 100) / 100);
+      const nextScheduled = Math.max(0, Math.round((prevScheduled + delta) * 100) / 100);
+      const shouldTrackActual = !cur.done && (prevActual === prevBudget || prevActual === 0);
+
+      if (cur.autoScheduledCardRow && !cur.done && nextBudget === 0 && delta < 0) {
+        expenses.splice(idx, 1);
+      } else {
+        expenses[idx] = {
+          ...cur,
+          linkedDebtId: cur.linkedDebtId || cardId || '',
+          budget: nextBudget,
+          amount: shouldTrackActual ? nextBudget : prevActual,
+          scheduledChargesTotal: nextScheduled,
+        };
+      }
+    } else if (delta > 0) {
+      const cleanDelta = Math.round(delta * 100) / 100;
+      expenses.push({
+        name: cardName || cardMeta?.name || 'Credit Card',
+        budget: cleanDelta,
+        amount: cleanDelta,
+        done: false,
+        linkedDebtId: cardId || '',
+        billingMode: 'statement',
+        scheduledChargesTotal: cleanDelta,
+        autoScheduledCardRow: true,
+      });
+    }
+
+    md[periodKey] = {
+      ...pd,
+      expenses,
+    };
+    nextBd[monthKey] = md;
+  };
+
+  if (prevTx && Number(prevTx.syncedBudgetAmount) > 0) {
+    adjustPeriodCardBill(
+      prevTx.syncedBudgetMonthKey,
+      prevTx.syncedBudgetPeriod,
+      prevTx.cardId,
+      prevTx.cardName || cardMeta?.name || '',
+      -Math.abs(Number(prevTx.syncedBudgetAmount) || 0)
+    );
+  }
+
+  let syncedBudgetMonthKey = '';
+  let syncedBudgetPeriod = '';
+  let syncedBudgetAmount = 0;
+
+  if (
+    nextTx &&
+    nextTx.syncToBudget &&
+    Number(nextTx.amount) > 0 &&
+    isValidMonthKey(nextTx.billingMonthKey) &&
+    (nextTx.billingPeriod === '5th' || nextTx.billingPeriod === '20th')
+  ) {
+    const cleanAmt = Math.round(Math.max(0, Number(nextTx.amount) || 0) * 100) / 100;
+    adjustPeriodCardBill(
+      nextTx.billingMonthKey,
+      nextTx.billingPeriod,
+      nextTx.cardId,
+      nextTx.cardName || cardMeta?.name || '',
+      cleanAmt
+    );
+    syncedBudgetMonthKey = nextTx.billingMonthKey;
+    syncedBudgetPeriod = nextTx.billingPeriod;
+    syncedBudgetAmount = cleanAmt;
+  }
+
+  return {
+    nextBudgetData: nextBd,
+    syncedBudgetMonthKey,
+    syncedBudgetPeriod,
+    syncedBudgetAmount,
+  };
+}
+
 
 
 

@@ -32,7 +32,14 @@ import {
   Switch,
   EmptyState,
 } from '@/components/ui/primitives';
-import { cn, formatPeso, makeDefaultMonthData, makeDefaultPeriod } from '@/lib/utils';
+import {
+  applyCardChargeDeltaToBudget,
+  cn,
+  formatPeso,
+  makeDefaultMonthData,
+  makeDefaultPeriod,
+  normalizeCardStatementTx,
+} from '@/lib/utils';
 import { usePaginatedList } from '@/hooks/usePaginatedList';
 import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination';
 import useInteractiveTable from '@/hooks/useInteractiveTable';
@@ -79,11 +86,17 @@ export default function TransactionsView({
       source: 'manual',
       sourceLabel: d.isCredit ? 'Manual Credit' : 'Manual Debit',
     }));
-    const cc = (budgetData.ccHistory || []).map((d) => ({
-      ...d,
-      source: 'cc',
-      sourceLabel: 'Card Charge',
-    }));
+    const cc = (budgetData.ccHistory || []).map((d) => {
+      const norm = normalizeCardStatementTx(d);
+      const isFuture = norm.billingCycle === 'future';
+      return {
+        ...norm,
+        accountName: norm.cardName || norm.accountName || 'Credit Card',
+        source: 'cc',
+        sourceLabel: isFuture ? 'Future Card Charge' : 'Card Charge',
+        statementDetail: norm.billingMonthKey ? norm.statementLabel : '',
+      };
+    });
     const inst = (budgetData.installmentHistory || []).map((d) => ({
       ...d,
       source: 'installment',
@@ -234,17 +247,20 @@ export default function TransactionsView({
           : `${tx.description} (${tx.accountName})`;
 
     setBudgetData((prev) => {
-      const next = { ...prev };
+      let next = { ...prev };
       if (tx.source === 'installment') {
         next.installmentHistory = (prev.installmentHistory || []).filter((h) => h.id !== tx.id);
       } else if (tx.source === 'cc') {
-        next.ccHistory = (prev.ccHistory || []).filter((h) => h.id !== tx.id);
+        if (Number(tx.syncedBudgetAmount) > 0) {
+          next = applyCardChargeDeltaToBudget(next, tx, null, { name: tx.cardName || tx.accountName }).nextBudgetData;
+        }
+        next.ccHistory = (next.ccHistory || []).filter((h) => h.id !== tx.id);
       } else {
         next.debitHistory = (prev.debitHistory || []).filter((h) => h.id !== tx.id);
       }
 
-      if (!tx.isCredit && !tx.excludeFromBudget && oldKey) {
-        const md = prev[oldKey] || makeDefaultMonthData(false);
+      if (!tx.isCredit && !tx.excludeFromBudget && oldKey && tx.source !== 'cc') {
+        const md = next[oldKey] || makeDefaultMonthData(false);
         const pd = md[tx.period || '5th'] || makeDefaultPeriod(false);
         next[oldKey] = {
           ...md,
@@ -508,8 +524,14 @@ export default function TransactionsView({
                             {tx.accountName || '—'}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {tx.sourceLabel}
-                            {tx.period ? ` · ${tx.period}` : ''}
+                            <span className={cn(tx.billingCycle === 'future' && 'text-amber-600 dark:text-amber-400 font-medium')}>
+                              {tx.sourceLabel}
+                            </span>
+                            {tx.statementDetail
+                              ? ` · ${tx.statementDetail}`
+                              : tx.period
+                                ? ` · ${tx.period}`
+                                : ''}
                           </TableCell>
                           <TableCell
                             className={cn(
@@ -573,7 +595,8 @@ export default function TransactionsView({
                             {tx.description || 'Untitled'}
                           </div>
                           <div className="mt-0.5 text-xs text-muted-foreground truncate">
-                            {tx.accountName || 'Account'} · {tx.sourceLabel} · {tx.date || '—'}
+                            {tx.accountName || 'Account'} · {tx.sourceLabel}
+                            {tx.statementDetail ? ` (${tx.statementDetail})` : ''} · {tx.date || '—'}
                           </div>
                         </div>
                         <div

@@ -48,15 +48,23 @@ import {
   CHRISTMAS_CATEGORIES,
   CHRISTMAS_FUNDING_SOURCES,
   MONTH_NAMES,
+  applyCardChargeDeltaToBudget,
+  applyCardChargeDeltaToDebts,
+  buildStatementCutoffPresets,
   calcChristmasYearAnalytics,
   calcHolidayIncomePools,
   calcMonthChristmasSummary,
   cn,
+  computeCardStatementTotals,
   evaluateBudgetLimitStatus,
   formatPeso,
+  formatStatementCutoffLabel,
+  getCardBudgetPlan,
+  getChristmasCategoryDisplayLabel,
   getChristmasCategoryMeta,
   getChristmasFundingMeta,
   getChristmasItemFundingBreakdown,
+  getNextMonthKey,
   reorderArray,
 } from '@/lib/utils';
 
@@ -88,6 +96,7 @@ export default function ChristmasBudgetPanel({
   const [form, setForm] = useState({
     name: '',
     category: 'gifts',
+    customCategoryLabel: '',
     recipient: '',
     budget: '',
     amount: '',
@@ -101,7 +110,10 @@ export default function ChristmasBudgetPanel({
     accountId: '',
     syncToAccount: false,
     cardId: '',
-    syncToCard: false,
+    syncToCard: true,
+    cardBillingCycle: 'current',
+    cardBillingMonthKey: monthKey,
+    cardBillingPeriod: '20th',
     date: new Date().toISOString().slice(0, 10),
     note: '',
   });
@@ -181,7 +193,8 @@ export default function ChristmasBudgetPanel({
         label: 'Expense & Recipient',
         type: 'text',
         getValue: (item) => item.name || '',
-        getFilterValue: (item) => `${item.name || ''} ${item.recipient || ''} ${item.note || ''}`,
+        getFilterValue: (item) =>
+          `${item.name || ''} ${item.recipient || ''} ${item.note || ''} ${item.customCategoryLabel || ''}`,
       },
       {
         key: 'category',
@@ -344,91 +357,33 @@ export default function ChristmasBudgetPanel({
     };
   };
 
-  // Atomic Credit Card charge / delta / reversal helper
-  const reconcileChristmasCardSync = ({
-    prevItem,
-    nextCardId,
-    nextCardAmount,
-    wantSync,
-    itemLabel,
-    categoryLabel,
-    date,
-    note,
-  }) => {
-    const prevFb = prevItem ? getChristmasItemFundingBreakdown(prevItem) : null;
-    const prevSyncedCardId = prevFb?.isCardSynced ? prevFb.syncedCardId : '';
-    const prevSyncedAmt = prevFb?.isCardSynced ? prevFb.syncedCardAmount : 0;
-    const prevCcTxId = prevFb?.ccTxId || '';
-
-    const cleanAmt = wantSync && nextCardId ? Math.max(0, Number(nextCardAmount) || 0) : 0;
-    const targetCard = nextCardId ? debtsById[nextCardId] : null;
-
-    if (typeof setDebts === 'function') {
-      const hasPrev = Boolean(prevSyncedCardId && prevSyncedAmt > 0);
-      const hasNext = Boolean(cleanAmt > 0 && nextCardId);
-
-      if (hasPrev || hasNext) {
-        setDebts((prevDebts) =>
-          (prevDebts || []).map((card) => {
-            let bal = Number(card.balance) || 0;
-            if (hasPrev && card.id === prevSyncedCardId) {
-              bal = Math.max(0, bal - prevSyncedAmt); // reverse previous synced card charge
-            }
-            if (hasNext && card.id === nextCardId) {
-              bal += cleanAmt; // apply new synced card charge
-            }
-            return bal === card.balance ? card : { ...card, balance: bal };
-          })
-        );
-      }
-    }
-
-    const ccTxId =
-      cleanAmt > 0 && nextCardId
-        ? prevCcTxId || `xmas-cc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-        : '';
-
-    const txDate = date || new Date().toISOString().slice(0, 10);
-    const dayNum = parseInt(txDate.split('-')[2] || '1', 10);
-
-    const nextCcEntry =
-      cleanAmt > 0 && nextCardId
-        ? {
-            id: ccTxId,
-            cardId: nextCardId,
-            cardName: targetCard?.name || 'Credit Card',
-            accountName: targetCard?.name || 'Credit Card',
-            amount: cleanAmt,
-            category: `Christmas · ${categoryLabel}`,
-            description: `Christmas (${categoryLabel}) · ${itemLabel}${note ? ` — ${note}` : ''}`,
-            note: `Christmas (${categoryLabel}) · ${itemLabel}${note ? ` — ${note}` : ''}`,
-            date: txDate,
-            period: dayNum <= 15 ? '5th' : '20th',
-            source: 'christmas-cc',
-            timestamp: new Date().toISOString(),
-          }
-        : null;
-
+  const buildPrevCardTxFromItem = (item) => {
+    if (!item) return null;
+    const fb = item.breakdown || getChristmasItemFundingBreakdown(item);
+    if (!fb.isCardSynced) return null;
     return {
-      prevCcTxId,
-      nextCcEntry,
-      cardSyncMeta:
-        cleanAmt > 0 && nextCardId
-          ? {
-              syncedCardId: nextCardId,
-              syncedCardAmount: cleanAmt,
-              cardName: targetCard?.name || '',
-              ccTxId,
-            }
-          : null,
+      id: fb.ccTxId || '',
+      cardId: fb.syncedCardId,
+      cardName: fb.cardName || debtsById[fb.syncedCardId]?.name || 'Credit Card',
+      amount: fb.syncedCardAmount,
+      billingCycle: fb.cardBillingCycle,
+      billingMonthKey: fb.cardBillingMonthKey,
+      billingPeriod: fb.cardBillingPeriod || '20th',
+      syncedCardBalanceAmount: fb.syncedCardBalanceAmount,
+      syncedBudgetMonthKey: fb.syncedBudgetMonthKey,
+      syncedBudgetPeriod: fb.syncedBudgetPeriod,
+      syncedBudgetAmount: fb.syncedBudgetAmount,
     };
   };
 
   const openAddModal = (presetCategory = 'gifts') => {
+    const defCard = defaultCardId ? debtsById[defaultCardId] : null;
+    const defPeriod = getCardBudgetPlan(defCard || {}).periodKey;
     setEditingId(null);
     setForm({
       name: '',
       category: presetCategory,
+      customCategoryLabel: '',
       recipient: '',
       budget: '',
       amount: '',
@@ -442,7 +397,10 @@ export default function ChristmasBudgetPanel({
       accountId: defaultAccountId,
       syncToAccount: false,
       cardId: defaultCardId,
-      syncToCard: false,
+      syncToCard: true,
+      cardBillingCycle: 'current',
+      cardBillingMonthKey: monthKey,
+      cardBillingPeriod: defPeriod,
       date: new Date().toISOString().slice(0, 10),
       note: '',
     });
@@ -451,10 +409,14 @@ export default function ChristmasBudgetPanel({
 
   const openEditModal = (item) => {
     const fb = item.breakdown || getChristmasItemFundingBreakdown(item);
+    const chosenCardId = fb.cardId || defaultCardId;
+    const chosenCard = chosenCardId ? debtsById[chosenCardId] : null;
+    const defaultPeriod = getCardBudgetPlan(chosenCard || {}).periodKey;
     setEditingId(item.id);
     setForm({
       name: item.name || '',
       category: item.category || 'gifts',
+      customCategoryLabel: fb.customCategoryLabel || '',
       recipient: item.recipient || '',
       budget: item.budget > 0 ? String(item.budget) : '',
       amount: item.amount > 0 ? String(item.amount) : '',
@@ -467,13 +429,21 @@ export default function ChristmasBudgetPanel({
       cardAmount: fb.cardAmount > 0 ? String(fb.cardAmount) : '',
       accountId: fb.accountId || defaultAccountId,
       syncToAccount: fb.isSynced,
-      cardId: fb.cardId || defaultCardId,
+      cardId: chosenCardId,
       syncToCard: fb.isCardSynced,
+      cardBillingCycle: fb.cardBillingCycle || 'current',
+      cardBillingMonthKey: fb.cardBillingMonthKey || monthKey,
+      cardBillingPeriod: fb.cardBillingPeriod || defaultPeriod,
       date: item.date || new Date().toISOString().slice(0, 10),
       note: item.note || '',
     });
     setModalOpen(true);
   };
+
+  const cardStatementPresets = useMemo(() => {
+    const selCard = form.cardId ? debtsById[form.cardId] : null;
+    return buildStatementCutoffPresets(selCard || {}, monthKey);
+  }, [form.cardId, debtsById, monthKey]);
 
   const modalPreview = useMemo(() => {
     const enteredBudget = Math.max(0, Number(form.budget) || 0);
@@ -525,16 +495,48 @@ export default function ChristmasBudgetPanel({
       thresholdPct
     );
 
-    // Live Credit Card Balance projection
+    // Live Credit Card Current vs. Future Statement Balance & Limit projection
     const selectedCard = form.cardId ? debtsById[form.cardId] : null;
-    const curCardBalance = selectedCard ? Math.max(0, Number(selectedCard.balance) || 0) : 0;
-    const cardLimit = selectedCard ? Math.max(0, Number(selectedCard.limit) || 0) : 0;
-    const prevSameCardSynced =
-      prevFb?.isCardSynced && prevFb.syncedCardId === form.cardId ? prevFb.syncedCardAmount : 0;
+    const cardMetrics = selectedCard
+      ? computeCardStatementTotals(
+          selectedCard,
+          budgetData?.ccHistory || [],
+          budgetData?.installmentPlans || []
+        )
+      : null;
+    const curCardBalance = cardMetrics ? cardMetrics.currentBalance : 0;
+    const curCardFuture = cardMetrics ? cardMetrics.futureUnbilled : 0;
+    const cardLimit = cardMetrics ? cardMetrics.limit : 0;
+    const prevSameCardBalSynced =
+      prevFb?.isCardSynced && prevFb.syncedCardId === form.cardId
+        ? prevFb.syncedCardBalanceAmount
+        : 0;
+    const prevSameCardFutureSynced =
+      prevFb?.isCardSynced &&
+      prevFb.syncedCardId === form.cardId &&
+      prevFb.cardBillingCycle === 'future'
+        ? prevFb.syncedCardAmount
+        : 0;
     const nextCardCharge = form.syncToCard ? nextFb.cardAmount : 0;
-    const projectedCardBalance = Math.max(0, curCardBalance - prevSameCardSynced + nextCardCharge);
-    const curCardAvail = cardLimit > 0 ? Math.max(0, cardLimit - curCardBalance) : 0;
-    const projectedCardAvail = cardLimit > 0 ? cardLimit - projectedCardBalance : 0;
+    const isFutureCycle = form.cardBillingCycle === 'future';
+    const projectedCardBalance = Math.max(
+      0,
+      curCardBalance - prevSameCardBalSynced + (isFutureCycle ? 0 : nextCardCharge)
+    );
+    const projectedCardFuture = Math.max(
+      0,
+      curCardFuture - prevSameCardFutureSynced + (isFutureCycle ? nextCardCharge : 0)
+    );
+    const curCardAvail = cardMetrics ? cardMetrics.availableCredit : 0;
+    const projectedCardAvail =
+      cardLimit > 0
+        ? cardLimit -
+          (projectedCardBalance + projectedCardFuture + (cardMetrics?.installmentsRemaining || 0))
+        : 0;
+    const statementLabel = formatStatementCutoffLabel(
+      form.cardBillingMonthKey || monthKey,
+      form.cardBillingPeriod || '20th'
+    );
 
     return {
       enteredBudget,
@@ -550,10 +552,14 @@ export default function ChristmasBudgetPanel({
       projectedCatStatus,
       selectedCard,
       curCardBalance,
+      curCardFuture,
       cardLimit,
       projectedCardBalance,
+      projectedCardFuture,
       curCardAvail,
       projectedCardAvail,
+      isFutureCycle,
+      statementLabel,
     };
   }, [
     form,
@@ -564,6 +570,9 @@ export default function ChristmasBudgetPanel({
     yearAnalytics,
     categorySpentByKey,
     debtsById,
+    budgetData?.ccHistory,
+    budgetData?.installmentPlans,
+    monthKey,
   ]);
 
   const handleSaveItem = (e) => {
@@ -614,6 +623,9 @@ export default function ChristmasBudgetPanel({
 
     const prevItem = editingId ? xmas.items.find((i) => i.id === editingId) : null;
     const catMeta = getChristmasCategoryMeta(form.category);
+    const customCategoryLabel = catMeta.key === 'other' ? form.customCategoryLabel.trim() : '';
+    const displayCatLabel = getChristmasCategoryDisplayLabel(catMeta.key, customCategoryLabel);
+    const itemId = editingId || `xmas-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     // Compute normalized breakdown so synced amounts match proportional split scaling if any
     const draftBreakdown = getChristmasItemFundingBreakdown({
@@ -638,21 +650,53 @@ export default function ChristmasBudgetPanel({
       nextAccountAmount: draftBreakdown.accountAmount,
       wantSync: form.syncToAccount && draftBreakdown.accountAmount > 0,
       itemLabel: cleanName,
-      categoryLabel: catMeta.shortLabel,
+      categoryLabel: displayCatLabel,
       date: form.date,
       note: form.note.trim(),
     });
 
-    const { prevCcTxId, nextCcEntry, cardSyncMeta } = reconcileChristmasCardSync({
-      prevItem,
-      nextCardId: form.cardId,
-      nextCardAmount: draftBreakdown.cardAmount,
-      wantSync: form.syncToCard && draftBreakdown.cardAmount > 0,
-      itemLabel: cleanName,
-      categoryLabel: catMeta.shortLabel,
-      date: form.date,
-      note: form.note.trim(),
-    });
+    const prevCardTx = buildPrevCardTxFromItem(prevItem);
+    const prevCcTxId = prevCardTx?.id || '';
+    const wantCardSync = Boolean(form.syncToCard && form.cardId && draftBreakdown.cardAmount > 0);
+    const targetCard = form.cardId ? debtsById[form.cardId] : null;
+    const cardBillingCycle = form.cardBillingCycle === 'future' ? 'future' : 'current';
+    const cardBillingMonthKey = form.cardBillingMonthKey || monthKey;
+    const cardBillingPeriod = form.cardBillingPeriod === '5th' ? '5th' : '20th';
+    const ccTxId = wantCardSync
+      ? prevCcTxId || `xmas-cc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      : '';
+    const txDate = form.date || new Date().toISOString().slice(0, 10);
+
+    const draftCardTx = wantCardSync
+      ? {
+          id: ccTxId,
+          type: 'christmas_charge',
+          cardId: form.cardId,
+          cardName: targetCard?.name || 'Credit Card',
+          accountName: targetCard?.name || 'Credit Card',
+          amount: draftBreakdown.cardAmount,
+          category: `Christmas · ${displayCatLabel}`,
+          description: `Christmas (${displayCatLabel}) · ${cleanName}${form.note.trim() ? ` — ${form.note.trim()}` : ''}`,
+          note: form.note.trim(),
+          date: txDate,
+          period: cardBillingPeriod,
+          billingCycle: cardBillingCycle,
+          billingMonthKey: cardBillingMonthKey,
+          billingPeriod: cardBillingPeriod,
+          syncToBudget: true,
+          source: 'christmas-cc',
+          linkedChristmasItemId: itemId,
+          linkedChristmasMonthKey: monthKey,
+          timestamp: new Date().toISOString(),
+        }
+      : null;
+
+    let syncedCardBalanceAmount = 0;
+    if (typeof setDebts === 'function' && (prevCardTx || draftCardTx)) {
+      const debtResult = applyCardChargeDeltaToDebts(debts, prevCardTx, draftCardTx);
+      syncedCardBalanceAmount = debtResult.syncedCardBalanceAmount;
+      setDebts(debtResult.nextDebts);
+    }
 
     const splitObj =
       fundingSource === 'mixed'
@@ -668,28 +712,73 @@ export default function ChristmasBudgetPanel({
     const hasCardPortion = fundingSource === 'credit_card' || rawCardPortion > 0;
     const hasAccountPortion = fundingSource === 'account' || rawAccountPortion > 0;
 
-    const newItem = {
-      id: editingId || `xmas-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: cleanName,
-      category: catMeta.key,
-      recipient: form.recipient.trim(),
-      budget: cleanBudget,
-      amount: cleanActual,
-      done: Boolean(form.done),
-      fundingSource,
-      ...(splitObj ? { split: splitObj } : {}),
-      accountId: hasAccountPortion ? form.accountId : '',
-      accountName: hasAccountPortion ? accountsById[form.accountId]?.name || '' : '',
-      sync: syncMeta,
-      cardId: hasCardPortion ? form.cardId : '',
-      cardName: hasCardPortion ? debtsById[form.cardId]?.name || '' : '',
-      cardSync: cardSyncMeta,
-      date: form.date || new Date().toISOString().slice(0, 10),
-      note: form.note.trim(),
-    };
-
     setBudgetData((prev) => {
-      const md = prev?.[monthKey] || {};
+      const budgetResult = applyCardChargeDeltaToBudget(
+        prev || {},
+        prevCardTx,
+        draftCardTx,
+        targetCard || {}
+      );
+      const nextBd = budgetResult.nextBudgetData;
+
+      const cardSyncMeta =
+        wantCardSync && draftCardTx
+          ? {
+              syncedCardId: form.cardId,
+              syncedCardAmount: draftBreakdown.cardAmount,
+              syncedCardBalanceAmount,
+              cardName: targetCard?.name || '',
+              ccTxId,
+              billingCycle: cardBillingCycle,
+              billingMonthKey: cardBillingMonthKey,
+              billingPeriod: cardBillingPeriod,
+              syncToBudget: true,
+              syncedBudgetMonthKey: budgetResult.syncedBudgetMonthKey,
+              syncedBudgetPeriod: budgetResult.syncedBudgetPeriod,
+              syncedBudgetAmount: budgetResult.syncedBudgetAmount,
+            }
+          : null;
+
+      const nextCcEntry =
+        wantCardSync && draftCardTx
+          ? {
+              ...draftCardTx,
+              syncedCardBalanceAmount,
+              syncedBudgetMonthKey: budgetResult.syncedBudgetMonthKey,
+              syncedBudgetPeriod: budgetResult.syncedBudgetPeriod,
+              syncedBudgetAmount: budgetResult.syncedBudgetAmount,
+            }
+          : null;
+
+      const newItem = {
+        id: itemId,
+        name: cleanName,
+        category: catMeta.key,
+        ...(customCategoryLabel ? { customCategoryLabel } : {}),
+        recipient: form.recipient.trim(),
+        budget: cleanBudget,
+        amount: cleanActual,
+        done: Boolean(form.done),
+        fundingSource,
+        ...(splitObj ? { split: splitObj } : {}),
+        accountId: hasAccountPortion ? form.accountId : '',
+        accountName: hasAccountPortion ? accountsById[form.accountId]?.name || '' : '',
+        sync: syncMeta,
+        cardId: hasCardPortion ? form.cardId : '',
+        cardName: hasCardPortion ? targetCard?.name || '' : '',
+        ...(hasCardPortion
+          ? {
+              cardBillingCycle,
+              cardBillingMonthKey,
+              cardBillingPeriod,
+            }
+          : {}),
+        cardSync: cardSyncMeta,
+        date: txDate,
+        note: form.note.trim(),
+      };
+
+      const md = nextBd?.[monthKey] || {};
       const curXmas =
         md.christmas && typeof md.christmas === 'object'
           ? md.christmas
@@ -702,7 +791,7 @@ export default function ChristmasBudgetPanel({
         list.push(newItem);
       }
 
-      let debitHistory = Array.isArray(prev?.debitHistory) ? [...prev.debitHistory] : [];
+      let debitHistory = Array.isArray(nextBd?.debitHistory) ? [...nextBd.debitHistory] : [];
       if (prevTxId) {
         debitHistory = debitHistory.filter((tx) => tx.id !== prevTxId);
       }
@@ -710,7 +799,7 @@ export default function ChristmasBudgetPanel({
         debitHistory = [nextDebitEntry, ...debitHistory];
       }
 
-      let ccHistory = Array.isArray(prev?.ccHistory) ? [...prev.ccHistory] : [];
+      let ccHistory = Array.isArray(nextBd?.ccHistory) ? [...nextBd.ccHistory] : [];
       if (prevCcTxId) {
         ccHistory = ccHistory.filter((tx) => tx.id !== prevCcTxId);
       }
@@ -719,7 +808,7 @@ export default function ChristmasBudgetPanel({
       }
 
       return {
-        ...(prev || {}),
+        ...nextBd,
         debitHistory,
         ccHistory,
         [monthKey]: {
@@ -732,7 +821,12 @@ export default function ChristmasBudgetPanel({
     setModalOpen(false);
     const syncNotes = [];
     if (syncMeta) syncNotes.push(`deducted from ${syncMeta.accountName}`);
-    if (cardSyncMeta) syncNotes.push(`charged to ${cardSyncMeta.cardName}`);
+    if (wantCardSync && targetCard) {
+      const stmtText = formatStatementCutoffLabel(cardBillingMonthKey, cardBillingPeriod);
+      syncNotes.push(
+        `${cardBillingCycle === 'future' ? 'scheduled on' : 'charged to'} ${targetCard.name} (${stmtText})`
+      );
+    }
     toast.success(
       editingId
         ? syncNotes.length > 0
@@ -756,7 +850,7 @@ export default function ChristmasBudgetPanel({
 
   const handleDeleteItem = (item) => {
     if (readOnly || !canUpdate) return;
-    const catShort = getChristmasCategoryMeta(item.category).shortLabel;
+    const catShort = getChristmasCategoryDisplayLabel(item);
 
     const { prevTxId } = reconcileChristmasAccountSync({
       prevItem: item,
@@ -769,33 +863,35 @@ export default function ChristmasBudgetPanel({
       note: item.note,
     });
 
-    const { prevCcTxId } = reconcileChristmasCardSync({
-      prevItem: item,
-      nextCardId: '',
-      nextCardAmount: 0,
-      wantSync: false,
-      itemLabel: item.name,
-      categoryLabel: catShort,
-      date: item.date,
-      note: item.note,
-    });
+    const prevCardTx = buildPrevCardTxFromItem(item);
+    const prevCcTxId = prevCardTx?.id || '';
+    if (typeof setDebts === 'function' && prevCardTx) {
+      const { nextDebts } = applyCardChargeDeltaToDebts(debts, prevCardTx, null);
+      setDebts(nextDebts);
+    }
 
     setBudgetData((prev) => {
-      const md = prev?.[monthKey] || {};
+      const { nextBudgetData } = applyCardChargeDeltaToBudget(
+        prev || {},
+        prevCardTx,
+        null,
+        { name: prevCardTx?.cardName || '' }
+      );
+      const md = nextBudgetData?.[monthKey] || {};
       const curXmas =
         md.christmas && typeof md.christmas === 'object'
           ? md.christmas
           : { budgetCap: 0, items: [] };
       const list = (curXmas.items || []).filter((it) => it.id !== item.id);
       const debitHistory = prevTxId
-        ? (prev?.debitHistory || []).filter((tx) => tx.id !== prevTxId)
-        : prev?.debitHistory;
+        ? (nextBudgetData?.debitHistory || []).filter((tx) => tx.id !== prevTxId)
+        : nextBudgetData?.debitHistory;
       const ccHistory = prevCcTxId
-        ? (prev?.ccHistory || []).filter((tx) => tx.id !== prevCcTxId)
-        : prev?.ccHistory;
+        ? (nextBudgetData?.ccHistory || []).filter((tx) => tx.id !== prevCcTxId)
+        : nextBudgetData?.ccHistory;
 
       return {
-        ...(prev || {}),
+        ...nextBudgetData,
         ...(debitHistory ? { debitHistory } : {}),
         ...(ccHistory ? { ccHistory } : {}),
         [monthKey]: {
@@ -835,7 +931,12 @@ export default function ChristmasBudgetPanel({
     }
     if (fb.fundingSource === 'credit_card') {
       const card = fb.cardName || debtsById[fb.cardId]?.name || 'Credit Card';
-      return fb.isCardSynced ? `${card} · Synced` : card;
+      const stmtSuffix = fb.cardBillingMonthKey
+        ? ` · ${formatStatementCutoffLabel(fb.cardBillingMonthKey, fb.cardBillingPeriod)}${fb.cardBillingCycle === 'future' ? ' (Future)' : ''}`
+        : fb.isCardSynced
+          ? ' · Synced'
+          : '';
+      return `${card}${stmtSuffix}`;
     }
     const parts = [];
     if (fb.thirteenthAmount > 0) parts.push(`13th ${formatPeso(fb.thirteenthAmount, fakeMode)}`);
@@ -847,7 +948,10 @@ export default function ChristmasBudgetPanel({
     }
     if (fb.cardAmount > 0) {
       const card = fb.cardName || debtsById[fb.cardId]?.name || 'Card';
-      parts.push(`${card} ${formatPeso(fb.cardAmount, fakeMode)}`);
+      const stmtPart = fb.cardBillingMonthKey
+        ? ` (${formatStatementCutoffLabel(fb.cardBillingMonthKey, fb.cardBillingPeriod)})`
+        : '';
+      parts.push(`${card} ${formatPeso(fb.cardAmount, fakeMode)}${stmtPart}`);
     }
     return parts.length > 0 ? `Split: ${parts.join(' + ')}` : 'Mixed Split';
   };
@@ -1166,7 +1270,7 @@ export default function ChristmasBudgetPanel({
                             )}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                            {cat.shortLabel}
+                            {getChristmasCategoryDisplayLabel(item)}
                           </TableCell>
                           <TableCell className="text-xs text-muted-foreground">
                             <span className="font-medium text-foreground">{formatFundingDetail(item)}</span>
@@ -1266,7 +1370,7 @@ export default function ChristmasBudgetPanel({
                               {item.name}
                             </div>
                             <div className="text-[11px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5">
-                              <span>{cat.shortLabel}</span>
+                              <span>{getChristmasCategoryDisplayLabel(item)}</span>
                               {item.recipient && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -1403,6 +1507,22 @@ export default function ChristmasBudgetPanel({
                   );
                 })}
               </div>
+              {form.category === 'other' && (
+                <div className="pt-1.5 space-y-1">
+                  <Label htmlFor="xmas-custom-cat" className="text-[11px] text-muted-foreground">
+                    Custom Category Label (Optional)
+                  </Label>
+                  <Input
+                    id="xmas-custom-cat"
+                    value={form.customCategoryLabel}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, customCategoryLabel: e.target.value }))
+                    }
+                    placeholder="e.g. Wrapping & Shipping, Outfit, Donation"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Name & Recipient */}
@@ -1567,7 +1687,7 @@ export default function ChristmasBudgetPanel({
               </div>
             )}
 
-            {/* Credit Card Selector & Optional Balance/Transactions Sync */}
+            {/* Credit Card Selector, Billing Statement & Statement/Budget Sync */}
             {showCardControls && (
               <div className="rounded-lg border border-border bg-secondary/20 p-3.5 space-y-3">
                 <div className="space-y-1.5">
@@ -1579,17 +1699,28 @@ export default function ChristmasBudgetPanel({
                     <NativeSelect
                       id="xmas-card"
                       value={form.cardId}
-                      onChange={(e) => setForm((f) => ({ ...f, cardId: e.target.value }))}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const nextCard = nextId ? debtsById[nextId] : null;
+                        const planPeriod = getCardBudgetPlan(nextCard || {}).periodKey;
+                        setForm((f) => ({
+                          ...f,
+                          cardId: nextId,
+                          cardBillingPeriod: editingId ? f.cardBillingPeriod : planPeriod,
+                        }));
+                      }}
                     >
                       <option value="">Select credit card...</option>
                       {debts.map((card) => {
-                        const bal = Math.max(0, Number(card.balance) || 0);
-                        const lim = Math.max(0, Number(card.limit) || 0);
-                        const avail = lim > 0 ? Math.max(0, lim - bal) : null;
+                        const m = computeCardStatementTotals(
+                          card,
+                          budgetData?.ccHistory || [],
+                          budgetData?.installmentPlans || []
+                        );
                         return (
                           <option key={card.id} value={card.id}>
-                            {card.name} · Bal {formatPeso(bal, fakeMode)}
-                            {avail !== null ? ` · Avail ${formatPeso(avail, fakeMode)}` : ''}
+                            {card.name} · Bal {formatPeso(m.currentBalance, fakeMode)}
+                            {m.limit > 0 ? ` · Avail ${formatPeso(m.availableCredit, fakeMode)}` : ''}
                           </option>
                         );
                       })}
@@ -1603,15 +1734,132 @@ export default function ChristmasBudgetPanel({
 
                 {debts.length > 0 && (
                   <>
-                    <div className="flex items-center justify-between gap-3">
+                    {/* Billing Statement Selector (Current vs. Future e.g. Jan 20th) */}
+                    <div className="space-y-2 border-t border-border/70 pt-2.5">
+                      <Label className="text-xs font-medium text-foreground">
+                        Billing Statement
+                      </Label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { key: 'current', label: 'Current Statement', sub: 'Bills this cycle' },
+                          { key: 'future', label: 'Future Statement', sub: 'e.g. Next Jan 20th' },
+                        ].map((opt) => {
+                          const active = form.cardBillingCycle === opt.key;
+                          return (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              onClick={() =>
+                                setForm((f) => ({
+                                  ...f,
+                                  cardBillingCycle: opt.key,
+                                  cardBillingMonthKey:
+                                    opt.key === 'future' && f.cardBillingMonthKey === monthKey
+                                      ? getNextMonthKey(monthKey, 1)
+                                      : opt.key === 'current'
+                                        ? monthKey
+                                        : f.cardBillingMonthKey,
+                                }))
+                              }
+                              className={cn(
+                                'rounded-md border px-2.5 py-2 text-left transition-colors cursor-pointer',
+                                active
+                                  ? 'border-primary bg-primary/10'
+                                  : 'border-border bg-card hover:bg-secondary/30'
+                              )}
+                            >
+                              <div className="text-xs font-semibold text-foreground">{opt.label}</div>
+                              <div className="text-[10px] text-muted-foreground">{opt.sub}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Quick Statement Presets */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {cardStatementPresets.map((preset) => {
+                          const active =
+                            form.cardBillingCycle === preset.billingCycle &&
+                            form.cardBillingMonthKey === preset.billingMonthKey &&
+                            form.cardBillingPeriod === preset.billingPeriod;
+                          return (
+                            <button
+                              key={preset.key}
+                              type="button"
+                              onClick={() =>
+                                setForm((f) => ({
+                                  ...f,
+                                  cardBillingCycle: preset.billingCycle,
+                                  cardBillingMonthKey: preset.billingMonthKey,
+                                  cardBillingPeriod: preset.billingPeriod,
+                                }))
+                              }
+                              className={cn(
+                                'rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer',
+                                active
+                                  ? 'border-primary bg-primary/10 text-foreground'
+                                  : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                              )}
+                            >
+                              {preset.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Statement Month & Payday Cutoff */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label htmlFor="xmas-stmt-month" className="text-[11px] text-muted-foreground">
+                            Statement Month
+                          </Label>
+                          <Input
+                            id="xmas-stmt-month"
+                            type="month"
+                            value={form.cardBillingMonthKey}
+                            onChange={(e) =>
+                              setForm((f) => ({
+                                ...f,
+                                cardBillingMonthKey: e.target.value || monthKey,
+                              }))
+                            }
+                            className="h-9 font-mono text-xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-muted-foreground">Payday Cutoff</Label>
+                          <div className="grid grid-cols-2 gap-1">
+                            {['5th', '20th'].map((pKey) => (
+                              <button
+                                key={pKey}
+                                type="button"
+                                onClick={() => setForm((f) => ({ ...f, cardBillingPeriod: pKey }))}
+                                className={cn(
+                                  'h-9 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                                  form.cardBillingPeriod === pKey
+                                    ? 'border-primary bg-primary/10 text-foreground'
+                                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                                )}
+                              >
+                                {pKey}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-2.5">
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-foreground">
-                          Add charge to Card Balance &amp; log in Transactions
+                          Log in Card Statements &amp; sync to Monthly Budget
                         </div>
                         <div className="text-[11px] text-muted-foreground">
                           {form.syncToCard
-                            ? 'Updates the selected card balance in Debts and adds a Card Charge in Transactions.'
-                            : 'Budget-tracking only — keeps card balance and Transactions unchanged.'}
+                            ? form.cardBillingCycle === 'future'
+                              ? `Reserves credit limit, logs in Statements, and schedules into ${modalPreview.statementLabel} budget.`
+                              : `Updates card balance, logs in Statements, and syncs to ${modalPreview.statementLabel} budget.`
+                            : 'Budget-tracking only — keeps card Statements and target Monthly Budget unchanged.'}
                         </div>
                       </div>
                       <Switch
@@ -1624,7 +1872,7 @@ export default function ChristmasBudgetPanel({
                       <div className="pt-2 border-t border-border space-y-1 text-[11px]">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-muted-foreground">
-                            {modalPreview.selectedCard.name} Balance
+                            {modalPreview.selectedCard.name} Current Balance
                           </span>
                           <span className="font-mono tabular-nums">
                             {formatPeso(modalPreview.curCardBalance, fakeMode)}{' '}
@@ -1642,6 +1890,20 @@ export default function ChristmasBudgetPanel({
                             </span>
                           </span>
                         </div>
+                        {modalPreview.isFutureCycle && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">
+                              Future Unbilled ({modalPreview.statementLabel})
+                            </span>
+                            <span className="font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                              {formatPeso(modalPreview.curCardFuture, fakeMode)}{' '}
+                              <span className="text-muted-foreground">→</span>{' '}
+                              <span className="font-semibold">
+                                {formatPeso(modalPreview.projectedCardFuture, fakeMode)}
+                              </span>
+                            </span>
+                          </div>
+                        )}
                         {modalPreview.cardLimit > 0 && (
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-muted-foreground">Available Credit</span>
@@ -1862,11 +2124,15 @@ export default function ChristmasBudgetPanel({
               {modalPreview.nextFb.cardAmount > 0 && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-muted-foreground">
-                    Charged to {modalPreview.selectedCard?.name || 'Credit Card'}
+                    Charged to {modalPreview.selectedCard?.name || 'Credit Card'} ({modalPreview.statementLabel})
                   </span>
                   <span className="font-mono font-semibold tabular-nums text-foreground">
                     {formatPeso(modalPreview.nextFb.cardAmount, fakeMode)}
-                    {form.syncToCard ? ' · Syncs balance' : ' · Track only'}
+                    {form.syncToCard
+                      ? modalPreview.isFutureCycle
+                        ? ' · Future & Budget sync'
+                        : ' · Statement & Budget sync'
+                      : ' · Track only'}
                   </span>
                 </div>
               )}
