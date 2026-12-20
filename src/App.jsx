@@ -20,6 +20,7 @@ import DebtsView from "./modules/DebtsView";
 import CreditsView from "./modules/CreditsView";
 import MajorExpensesView from "./modules/MajorExpensesView";
 import ReportsView from "./modules/ReportsView";
+import ChristmasAnalyticsView from "./modules/ChristmasAnalyticsView";
 import AccountDashboardView from "./modules/AccountDashboardView";
 import AdminPanelView from "./modules/AdminPanelView";
 import { usePaginatedList } from "./hooks/usePaginatedList";
@@ -18900,6 +18901,7 @@ export default function App() {
     { id: 'expenses', label: sm ? '🎯' : '🎯 Major' },
     { id: 'calendar', label: sm ? '📅' : '📅 Calendar' },
     { id: 'reports', label: sm ? '📊' : '📊 Reports' },
+    { id: 'christmas-analytics', label: sm ? '🎁' : '🎁 Christmas Analytics' },
     ...(isAdmin ? [{ id: 'admin', label: sm ? '⚙️' : '⚙️ Admin Panel' }] : []),
   ].filter(t => getPermission(t.id) !== 'none');
 
@@ -18927,6 +18929,7 @@ export default function App() {
     calendar: 'Financial Calendar',
     graph: 'Financial Knowledge Graph',
     reports: 'Financial Reports',
+    'christmas-analytics': 'Christmas Analytics',
     admin: 'Admin Panel'
   };
 
@@ -18948,6 +18951,7 @@ export default function App() {
     { id: 'pru-funds', label: 'Pru Life Funds', icon: '🛡️', group: 'analytics' },
     { id: 'graph', label: 'Financial Graph', icon: '🕸', group: 'analytics' },
     { id: 'reports', label: 'Reports', icon: '📊', group: 'analytics' },
+    { id: 'christmas-analytics', label: 'Christmas Analytics', icon: '🎁', group: 'analytics' },
     { id: 'security', label: 'Cyber Security', icon: '🛡️', group: 'admin' },
     { id: 'pullboard', label: 'Pullboard (Specs)', icon: '📋', group: 'admin' },
     { id: 'ux-advisor', label: 'UX/UI Agent', icon: '🎨', group: 'admin' },
@@ -19100,7 +19104,7 @@ export default function App() {
               {tab === 'dashboard' && <DashboardView budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} fakeMode={fakeMode} setTab={setTab} />}
               {tab === 'account-dashboard' && <AccountDashboardView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
               {tab === 'history' && <HistoryTab budgetData={budgetData} sm={sm} />}
-              {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} debts={debts} setDebts={setDebts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} debts={debts} setDebts={setDebts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'account-manager' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'reconcile' && <ReconcileTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} sm={sm} canWrite={canWrite} canUpdate={canUpdate} />}
@@ -19114,6 +19118,7 @@ export default function App() {
               {tab === 'calendar' && <CalendarTab budgetData={budgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'graph' && <FinancialGraphTab budgetData={budgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} sm={sm} />}
               {tab === 'reports' && <ReportsView budgetData={budgetData} accounts={accounts} debts={debts} fakeMode={fakeMode} />}
+              {tab === 'christmas-analytics' && <ChristmasAnalyticsView budgetData={budgetData} fakeMode={fakeMode} setTab={setTab} />}
               {tab === 'security' && <SecurityCenterTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} credits={credits} setCredits={setCredits} debts={debts} setDebts={setDebts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} session={session} role={role} sm={sm} canUpdate={canUpdate} fakeMode={fakeMode} setFakeMode={setFakeMode} onLockVaultNow={() => { setIsVaultLocked(true); appendSecurityLog('Vault manually locked by user.', 'INFO'); }} onAppendSecurityLog={appendSecurityLog} onRecordHoneypotIntrusion={recordHoneypotIntrusion} onEmergencySignOutAndWipe={handleEmergencySignOutAndWipe} />}
               {tab === 'pullboard' && <PullboardTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} session={session} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}
               {tab === 'ux-advisor' && <UxUiAdvisorTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}

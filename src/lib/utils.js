@@ -285,11 +285,24 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
   const p20 = md['20th'] || { salary: 0, ot: { weekday: 0, weekend: 0, weekendOt: 0 }, extraIncomes: [], expenses: [] };
   const s5 = calcSummary(p5, otConfig, mode);
   const s20 = calcSummary(p20, otConfig, mode);
+  const xmas = calcMonthChristmasSummary(md);
   const income = s5.totalIncome + s20.totalIncome;
   const baseSalary = (s5.baseSalary || 0) + (s20.baseSalary || 0);
-  const expenses = s5.totalExpenses + s20.totalExpenses;
-  const budgeted = s5.totalBudgeted + s20.totalBudgeted;
-  const savings = s5.netSavings + s20.netSavings;
+  const regularExpenses = s5.totalExpenses + s20.totalExpenses;
+  const regularBudgeted = s5.totalBudgeted + s20.totalBudgeted;
+  const regularPaid = s5.paidExpenses + s20.paidExpenses;
+
+  // Mixed mode accounts for 100% of Christmas expenses (even when seasonal UI is turned off).
+  // Pure Salary & Salary + OT only include explicit Salary-split portions of Mixed-Split Christmas items.
+  const christmasExpensesIncluded = mode === 'mixed' ? xmas.totalActual : xmas.salarySplitSpent;
+  const christmasBudgetIncluded = mode === 'mixed' ? xmas.totalBudget : xmas.salarySplitSpent;
+  const christmasPaidIncluded = mode === 'mixed' ? xmas.paidActual : xmas.paidSalarySplitSpent;
+  const christmasAccountFunded = mode === 'mixed' ? xmas.accountSpent : 0;
+
+  const expenses = regularExpenses + christmasExpensesIncluded;
+  const budgeted = regularBudgeted + christmasBudgetIncluded;
+  const paidExpenses = regularPaid + christmasPaidIncluded;
+  const savings = income - expenses;
   const otIncome = s5.otCalc.net + s20.otCalc.net;
   const extraIncome = (s5.extraIncomeTotal || 0) + (s20.extraIncomeTotal || 0);
   return {
@@ -297,11 +310,17 @@ export function calcMonth(md = {}, otConfig = DEFAULT_OT_CONFIG, incomeMode = 'm
     baseSalary,
     income,
     mixedIncome: s5.mixedIncome + s20.mixedIncome,
+    regularExpenses,
     expenses,
     budgeted,
+    paidExpenses,
     savings,
     s5,
     s20,
+    christmas: xmas,
+    christmasExpensesIncluded,
+    christmasPaidIncluded,
+    christmasAccountFunded,
     otIncome,
     otGross: s5.otCalc.gross + s20.otCalc.gross,
     otTax: s5.otCalc.tax + s20.otCalc.tax,
@@ -570,7 +589,10 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx, incomeMode = 
           ? 'Watch'
           : 'High';
 
-  const monthlySalaryFunded = Math.max(0, curStats.expenses - curExtra.offsetTotal);
+  const monthlySalaryFunded = Math.max(
+    0,
+    curStats.expenses - curExtra.offsetTotal - (curStats.christmasAccountFunded || 0)
+  );
   const monthlyRemainingSalary = curStats.income - monthlySalaryFunded;
   const monthlyShortfall = monthlyRemainingSalary < 0 ? Math.abs(monthlyRemainingSalary) : 0;
 
@@ -620,6 +642,10 @@ export function calcMonthlyHealth(budgetData = {}, year, monthIdx, incomeMode = 
     monthlySalaryFunded,
     monthlyRemainingSalary,
     monthlyShortfall,
+    christmasTotal: curStats.christmas?.totalActual || 0,
+    christmasIncluded: curStats.christmasExpensesIncluded || 0,
+    christmasAccountFunded: curStats.christmasAccountFunded || 0,
+    christmasCount: curStats.christmas?.count || 0,
   };
 }
 
@@ -1297,4 +1323,442 @@ export function computeOffsetSplitPreview({
     defaultOffset,
   };
 }
+
+// ─── SEASONAL CHRISTMAS EXPENSES & ANALYTICS ENGINE ──────────────────────────
+
+export const CHRISTMAS_CATEGORIES = [
+  { key: 'gifts', label: 'Gifts', shortLabel: 'Gifts', color: 'var(--chart-1)' },
+  { key: 'food', label: 'Noche Buena / Food', shortLabel: 'Food', color: 'var(--chart-2)' },
+  { key: 'aguinaldo', label: 'Aguinaldo / Cash Gifts', shortLabel: 'Aguinaldo', color: 'var(--chart-3)' },
+  { key: 'travel', label: 'Travel & Gatherings', shortLabel: 'Travel', color: 'var(--chart-4)' },
+  { key: 'decor', label: 'Decor & Misc', shortLabel: 'Decor', color: 'var(--chart-5)' },
+];
+
+export const CHRISTMAS_FUNDING_SOURCES = [
+  { key: '13th_month', label: '13th Month', shortLabel: '13th Month', color: 'var(--chart-1)' },
+  { key: 'other_income', label: 'Other Income', shortLabel: 'Other Income', color: 'var(--chart-2)' },
+  { key: 'mixed', label: 'Mixed Split', shortLabel: 'Mixed Split', color: 'var(--chart-3)' },
+  { key: 'account', label: 'Bank Account', shortLabel: 'Bank Account', color: 'var(--chart-4)' },
+];
+
+export function getChristmasCategoryMeta(key) {
+  return CHRISTMAS_CATEGORIES.find((c) => c.key === key) || CHRISTMAS_CATEGORIES[0];
+}
+
+export function getChristmasFundingMeta(key) {
+  return CHRISTMAS_FUNDING_SOURCES.find((f) => f.key === key) || CHRISTMAS_FUNDING_SOURCES[0];
+}
+
+export function isChristmasSeasonEnabled(budgetData = {}) {
+  if (typeof budgetData?.seasonalConfig?.christmasEnabled === 'boolean') {
+    return budgetData.seasonalConfig.christmasEnabled;
+  }
+  return true;
+}
+
+export function isThirteenthMonthIncomeEntry(item = {}) {
+  if (!item) return false;
+  if (item.category === 'bonus') return true;
+  const txt = `${item.label || ''} ${item.note || ''}`;
+  return /13th|christmas|xmas|holiday|year[\s-]?end/i.test(txt);
+}
+
+export function getChristmasItemFundingBreakdown(item = {}) {
+  const budget = Math.max(0, Number(item.budget) || 0);
+  const actual = Math.max(0, Number(item.amount) || 0);
+  const rawSource = item.fundingSource;
+  const fundingSource =
+    rawSource === 'other_income' || rawSource === 'mixed' || rawSource === 'account'
+      ? rawSource
+      : '13th_month';
+
+  let thirteenthAmount = 0;
+  let otherIncomeAmount = 0;
+  let salaryAmount = 0;
+  let accountAmount = 0;
+
+  if (fundingSource === '13th_month') {
+    thirteenthAmount = actual;
+  } else if (fundingSource === 'other_income') {
+    otherIncomeAmount = actual;
+  } else if (fundingSource === 'account') {
+    accountAmount = actual;
+  } else {
+    const sp = item.split || {};
+    thirteenthAmount = Math.max(0, Number(sp.thirteenthAmount) || 0);
+    otherIncomeAmount = Math.max(0, Number(sp.otherIncomeAmount) || 0);
+    salaryAmount = Math.max(0, Number(sp.salaryAmount) || 0);
+    accountAmount = Math.max(0, Number(sp.accountAmount) || 0);
+    const sum = thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount;
+    if (sum === 0 && actual > 0) {
+      thirteenthAmount = actual;
+    } else if (sum > 0 && actual > 0 && Math.abs(sum - actual) > 0.01) {
+      // Scale proportionally if actual was edited without updating split
+      const ratio = actual / sum;
+      thirteenthAmount = Math.round(thirteenthAmount * ratio * 100) / 100;
+      otherIncomeAmount = Math.round(otherIncomeAmount * ratio * 100) / 100;
+      salaryAmount = Math.round(salaryAmount * ratio * 100) / 100;
+      accountAmount = Math.max(0, Math.round((actual - thirteenthAmount - otherIncomeAmount - salaryAmount) * 100) / 100);
+    }
+  }
+
+  const syncedAccountId = item.sync?.syncedAccountId || item.syncedAccountId || '';
+  const syncedAccountAmount = Math.max(
+    0,
+    Number(item.sync?.syncedAccountAmount ?? item.syncedAccountAmount) || 0
+  );
+  const isSynced = Boolean(syncedAccountId && syncedAccountAmount > 0);
+
+  return {
+    fundingSource,
+    budget,
+    actual,
+    thirteenthAmount,
+    otherIncomeAmount,
+    salaryAmount,
+    accountAmount,
+    totalAllocated: thirteenthAmount + otherIncomeAmount + salaryAmount + accountAmount,
+    accountId: item.accountId || syncedAccountId || '',
+    accountName: item.accountName || item.sync?.accountName || '',
+    isSynced,
+    syncedAccountId,
+    syncedAccountAmount,
+    txId: item.sync?.txId || item.txId || '',
+  };
+}
+
+export function calcMonthChristmasSummary(md = {}) {
+  const raw = md?.christmas && typeof md.christmas === 'object' ? md.christmas : {};
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  const budgetCap = Math.max(0, Number(raw.budgetCap) || 0);
+
+  const catMap = {};
+  CHRISTMAS_CATEGORIES.forEach((c) => {
+    catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
+  });
+  const recMap = new Map();
+
+  let totalBudget = 0;
+  let totalActual = 0;
+  let paidActual = 0;
+  let unpaidActual = 0;
+  let paidCount = 0;
+  let unpaidCount = 0;
+  let thirteenthSpent = 0;
+  let otherIncomeSpent = 0;
+  let salarySplitSpent = 0;
+  let paidSalarySplitSpent = 0;
+  let accountSpent = 0;
+  let syncedAccountSpent = 0;
+
+  const items = rawItems.map((it, idx) => {
+    const fb = getChristmasItemFundingBreakdown(it);
+    const catMeta = getChristmasCategoryMeta(it.category);
+    const done = Boolean(it.done);
+
+    totalBudget += fb.budget;
+    totalActual += fb.actual;
+    if (done) {
+      paidActual += fb.actual;
+      paidCount += 1;
+      paidSalarySplitSpent += fb.salaryAmount;
+    } else {
+      unpaidActual += fb.actual;
+      unpaidCount += 1;
+    }
+
+    thirteenthSpent += fb.thirteenthAmount;
+    otherIncomeSpent += fb.otherIncomeAmount;
+    salarySplitSpent += fb.salaryAmount;
+    accountSpent += fb.accountAmount;
+    if (fb.isSynced) syncedAccountSpent += fb.syncedAccountAmount;
+
+    const bucket = catMap[catMeta.key];
+    bucket.budget += fb.budget;
+    bucket.actual += fb.actual;
+    if (done) bucket.paid += fb.actual;
+    bucket.count += 1;
+
+    const recName = String(it.recipient || '').trim();
+    if (recName) {
+      const key = recName.toLowerCase();
+      const prev = recMap.get(key) || { recipient: recName, actual: 0, budget: 0, count: 0, paidCount: 0 };
+      prev.actual += fb.actual;
+      prev.budget += fb.budget;
+      prev.count += 1;
+      if (done) prev.paidCount += 1;
+      recMap.set(key, prev);
+    }
+
+    return {
+      ...it,
+      id: it.id || `xmas-${idx}`,
+      name: String(it.name || 'Christmas Item').trim(),
+      category: catMeta.key,
+      recipient: recName,
+      budget: fb.budget,
+      amount: fb.actual,
+      done,
+      fundingSource: fb.fundingSource,
+      breakdown: fb,
+    };
+  });
+
+  const byCategory = CHRISTMAS_CATEGORIES.map((c) => {
+    const b = catMap[c.key];
+    return {
+      ...b,
+      sharePct: totalActual > 0 ? (b.actual / totalActual) * 100 : 0,
+    };
+  });
+
+  const byFunding = [
+    { key: '13th_month', label: '13th Month', value: thirteenthSpent, color: 'var(--chart-1)' },
+    { key: 'other_income', label: 'Other Income', value: otherIncomeSpent, color: 'var(--chart-2)' },
+    { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
+    { key: 'account', label: 'Bank Account', value: accountSpent, color: 'var(--chart-4)' },
+  ].map((f) => ({
+    ...f,
+    sharePct: totalActual > 0 ? (f.value / totalActual) * 100 : 0,
+  }));
+
+  const byRecipient = [...recMap.values()].sort((a, b) => b.actual - a.actual || b.budget - a.budget);
+
+  return {
+    items,
+    budgetCap,
+    count: items.length,
+    paidCount,
+    unpaidCount,
+    totalBudget,
+    totalActual,
+    paidActual,
+    unpaidActual,
+    variance: totalBudget - totalActual,
+    thirteenthSpent,
+    otherIncomeSpent,
+    salarySplitSpent,
+    paidSalarySplitSpent,
+    accountSpent,
+    syncedAccountSpent,
+    byCategory,
+    byFunding,
+    byRecipient,
+  };
+}
+
+export function calcHolidayIncomePools(budgetData = {}, year, monthIdx = null) {
+  const keys =
+    monthIdx !== null && monthIdx !== undefined
+      ? [makeKey(year, monthIdx)]
+      : getMonthKeys(budgetData).filter((k) => parseKey(k).year === year);
+
+  let thirteenthPool = 0;
+  let thirteenthCount = 0;
+  let otherIncomePool = 0;
+  let otherIncomeCount = 0;
+  const thirteenthItems = [];
+  const otherItems = [];
+
+  keys.forEach((mk) => {
+    const md = budgetData?.[mk];
+    if (!md) return;
+    ['5th', '20th'].forEach((pKey) => {
+      const ex = getExtraIncomeSummary(md[pKey]);
+      ex.items.forEach((item) => {
+        const entry = { ...item, monthKey: mk, periodKey: pKey };
+        if (isThirteenthMonthIncomeEntry(item)) {
+          thirteenthPool += item.amount;
+          thirteenthCount += 1;
+          thirteenthItems.push(entry);
+        } else {
+          otherIncomePool += item.amount;
+          otherIncomeCount += 1;
+          otherItems.push(entry);
+        }
+      });
+    });
+  });
+
+  return {
+    thirteenthPool,
+    thirteenthCount,
+    otherIncomePool,
+    otherIncomeCount,
+    totalHolidayPool: thirteenthPool + otherIncomePool,
+    thirteenthItems,
+    otherItems,
+  };
+}
+
+export function calcChristmasYearAnalytics(budgetData = {}, selectedYear) {
+  const allMonthKeys = getMonthKeys(budgetData);
+  const yearSet = new Set([selectedYear]);
+  allMonthKeys.forEach((k) => {
+    const { year: y } = parseKey(k);
+    if (Number.isFinite(y)) yearSet.add(y);
+  });
+  const availableYears = [...yearSet].sort((a, b) => b - a);
+
+  const summarizeYear = (yr) => {
+    const catMap = {};
+    CHRISTMAS_CATEGORIES.forEach((c) => {
+      catMap[c.key] = { ...c, budget: 0, actual: 0, paid: 0, count: 0 };
+    });
+    const recMap = new Map();
+    const monthlyBreakdown = [];
+    const allItems = [];
+
+    let totalBudget = 0;
+    let totalActual = 0;
+    let paidActual = 0;
+    let unpaidActual = 0;
+    let itemCount = 0;
+    let paidCount = 0;
+    let unpaidCount = 0;
+    let budgetCap = 0;
+    let thirteenthSpent = 0;
+    let otherIncomeSpent = 0;
+    let salarySplitSpent = 0;
+    let accountSpent = 0;
+
+    for (let m = 0; m < 12; m += 1) {
+      const mk = makeKey(yr, m);
+      const md = budgetData?.[mk];
+      const summary = calcMonthChristmasSummary(md);
+      if (summary.budgetCap > 0) budgetCap += summary.budgetCap;
+      if (summary.count > 0 || m >= 9) {
+        monthlyBreakdown.push({
+          monthIdx: m,
+          monthKey: mk,
+          label: (MONTH_NAMES[m] || '').slice(0, 3),
+          budget: summary.totalBudget,
+          actual: summary.totalActual,
+          count: summary.count,
+        });
+      }
+      if (summary.count === 0) continue;
+
+      totalBudget += summary.totalBudget;
+      totalActual += summary.totalActual;
+      paidActual += summary.paidActual;
+      unpaidActual += summary.unpaidActual;
+      itemCount += summary.count;
+      paidCount += summary.paidCount;
+      unpaidCount += summary.unpaidCount;
+      thirteenthSpent += summary.thirteenthSpent;
+      otherIncomeSpent += summary.otherIncomeSpent;
+      salarySplitSpent += summary.salarySplitSpent;
+      accountSpent += summary.accountSpent;
+
+      summary.byCategory.forEach((c) => {
+        catMap[c.key].budget += c.budget;
+        catMap[c.key].actual += c.actual;
+        catMap[c.key].paid += c.paid;
+        catMap[c.key].count += c.count;
+      });
+
+      summary.byRecipient.forEach((r) => {
+        const key = r.recipient.toLowerCase();
+        const prev = recMap.get(key) || {
+          recipient: r.recipient,
+          actual: 0,
+          budget: 0,
+          count: 0,
+          paidCount: 0,
+        };
+        prev.actual += r.actual;
+        prev.budget += r.budget;
+        prev.count += r.count;
+        prev.paidCount += r.paidCount;
+        recMap.set(key, prev);
+      });
+
+      summary.items.forEach((it) => {
+        allItems.push({
+          ...it,
+          monthKey: mk,
+          monthIdx: m,
+          monthLabel: `${(MONTH_NAMES[m] || '').slice(0, 3)} ${yr}`,
+        });
+      });
+    }
+
+    const pools = calcHolidayIncomePools(budgetData, yr, null);
+    const thirteenthRemaining = pools.thirteenthPool - thirteenthSpent;
+    const thirteenthUsagePct =
+      pools.thirteenthPool > 0 ? (thirteenthSpent / pools.thirteenthPool) * 100 : 0;
+    const paidPct = totalActual > 0 ? Math.min(100, (paidActual / totalActual) * 100) : 0;
+
+    const byCategory = CHRISTMAS_CATEGORIES.map((c) => {
+      const b = catMap[c.key];
+      return {
+        ...b,
+        sharePct: totalActual > 0 ? (b.actual / totalActual) * 100 : 0,
+      };
+    });
+
+    const byFunding = [
+      { key: '13th_month', label: '13th Month', value: thirteenthSpent, color: 'var(--chart-1)' },
+      { key: 'other_income', label: 'Other Income', value: otherIncomeSpent, color: 'var(--chart-2)' },
+      { key: 'salary_split', label: 'Salary Split', value: salarySplitSpent, color: 'var(--chart-3)' },
+      { key: 'account', label: 'Bank Account', value: accountSpent, color: 'var(--chart-4)' },
+    ].map((f) => ({
+      ...f,
+      sharePct: totalActual > 0 ? (f.value / totalActual) * 100 : 0,
+    }));
+
+    const byRecipient = [...recMap.values()].sort((a, b) => b.actual - a.actual || b.budget - a.budget);
+
+    return {
+      year: yr,
+      totalBudget,
+      totalActual,
+      paidActual,
+      unpaidActual,
+      paidPct,
+      variance: totalBudget - totalActual,
+      budgetCap,
+      itemCount,
+      paidCount,
+      unpaidCount,
+      pools,
+      thirteenthSpent,
+      otherIncomeSpent,
+      salarySplitSpent,
+      accountSpent,
+      thirteenthRemaining,
+      thirteenthUsagePct,
+      byCategory,
+      byFunding,
+      byRecipient,
+      monthlyBreakdown,
+      allItems,
+    };
+  };
+
+  const current = summarizeYear(selectedYear);
+  const yearComparison = availableYears
+    .slice()
+    .sort((a, b) => a - b)
+    .map((yr) => {
+      const yData = yr === selectedYear ? current : summarizeYear(yr);
+      return {
+        year: yr,
+        label: String(yr),
+        budget: yData.totalBudget,
+        actual: yData.totalActual,
+        thirteenthPool: yData.pools.thirteenthPool,
+        itemCount: yData.itemCount,
+      };
+    })
+    .filter((row) => row.year === selectedYear || row.actual > 0 || row.budget > 0 || row.thirteenthPool > 0);
+
+  return {
+    availableYears,
+    current,
+    yearComparison,
+  };
+}
+
 

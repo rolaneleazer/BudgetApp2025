@@ -39,6 +39,7 @@ import {
   AlertTriangle,
   Pin,
   SlidersHorizontal,
+  Gift,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { Button } from '@/components/ui/button';
@@ -71,6 +72,7 @@ const MODULE_ICONS = {
   'pru-funds': ShieldCheck,
   graph: Network,
   reports: BarChart3,
+  'christmas-analytics': Gift,
   security: ShieldAlert,
   pullboard: ClipboardCheck,
   'ux-advisor': Palette,

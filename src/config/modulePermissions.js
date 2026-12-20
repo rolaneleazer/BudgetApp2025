@@ -30,6 +30,7 @@ export const BASELINE_USER_MODULES = new Set([
   "calendar",
   "graph",
   "reports",
+  "christmas-analytics",
 ]);
 
 /**

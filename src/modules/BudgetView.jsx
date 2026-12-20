@@ -27,7 +27,9 @@ import {
   RefreshCw,
   Download,
   GripVertical,
+  Gift,
 } from 'lucide-react';
+import ChristmasBudgetPanel from '@/components/budget/ChristmasBudgetPanel';
 import { KpiCard, BarChartCard } from '@/components/tremor/AnalyticsKit';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -82,6 +84,7 @@ import {
   getNextCutoff,
   getNextMonthSameCutoff,
   getOtConfig,
+  isChristmasSeasonEnabled,
   makeDefaultMonthData,
   makeDefaultPeriod,
   makeKey,
@@ -139,6 +142,7 @@ export default function BudgetView({
   readOnly = false,
   canWrite = true,
   canUpdate = true,
+  setTab,
 }) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -331,17 +335,39 @@ export default function BudgetView({
   const salaryRunway = cutoffInsights.salaryRunway;
   const extraIncomeSummary = useMemo(() => getExtraIncomeSummary(periodData), [periodData]);
 
+  const christmasEnabled = useMemo(() => isChristmasSeasonEnabled(budgetData), [budgetData]);
+  const isMonthScope = activeTab === 'overview' || activeTab === 'christmas';
+
+  const handleToggleChristmasSeason = (nextEnabled) => {
+    if (readOnly || !canWrite) return;
+    setBudgetData((prev) => ({
+      ...(prev || {}),
+      seasonalConfig: {
+        ...(prev?.seasonalConfig || {}),
+        christmasEnabled: Boolean(nextEnabled),
+      },
+    }));
+    if (!nextEnabled && activeTab === 'christmas') {
+      setActiveTab('5th');
+    }
+    toast.success(
+      nextEnabled
+        ? 'Seasonal Christmas tab enabled in Monthly Budget'
+        : 'Christmas tab hidden — all recorded holiday totals stay accounted for in Mixed & Christmas Analytics'
+    );
+  };
+
   const incomeComparisons = useMemo(
     () =>
       calcIncomeViewComparisons({
-        activeTab,
+        activeTab: isMonthScope ? 'overview' : activeTab,
         periodData,
         budgetData,
         year,
         monthIdx,
         periodKey,
       }),
-    [activeTab, periodData, budgetData, year, monthIdx, periodKey]
+    [isMonthScope, activeTab, periodData, budgetData, year, monthIdx, periodKey]
   );
 
   const extraIncomeImpactPreview = useMemo(() => {
@@ -376,11 +402,11 @@ export default function BudgetView({
     [budgetData, year, monthIdx, incomeViewMode]
   );
 
-  const activeStats = activeTab === 'overview'
+  const activeStats = isMonthScope
     ? {
         income: monthStats.income,
         expenses: monthStats.expenses,
-        paid: monthStats.s5.paidExpenses + monthStats.s20.paidExpenses,
+        paid: monthStats.paidExpenses ?? (monthStats.s5.paidExpenses + monthStats.s20.paidExpenses),
         savings: monthStats.savings,
         savingsRate: monthStats.savingsRate,
       }
@@ -2141,6 +2167,18 @@ export default function BudgetView({
 
           {canWrite && !readOnly && (
             <>
+              <label
+                className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 h-9 md:h-8 text-xs font-medium text-foreground cursor-pointer select-none whitespace-nowrap"
+                title="Toggle seasonal Christmas Expenses tab (totals stay accounted in Mixed & Christmas Analytics when off)"
+              >
+                <Gift className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span>Christmas</span>
+                <Switch
+                  checked={christmasEnabled}
+                  onCheckedChange={handleToggleChristmasSeason}
+                  aria-label="Toggle seasonal Christmas Expenses feature"
+                />
+              </label>
               <Button
                 variant="outline"
                 size="sm"
@@ -2159,6 +2197,43 @@ export default function BudgetView({
         </div>
       </div>
 
+      {/* Subtle off-season accounting notice when Christmas tab is hidden but month has Christmas data */}
+      {!christmasEnabled && (monthStats.christmas?.count || 0) > 0 && (
+        <div className="rounded-lg border border-border bg-secondary/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <Gift className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+            <span>
+              {MONTH_NAMES[monthIdx]} {year} includes{' '}
+              <span className="font-mono font-semibold text-foreground tabular-nums">
+                {formatPeso(monthStats.christmas.totalActual, fakeMode)}
+              </span>{' '}
+              across {monthStats.christmas.count} Christmas{' '}
+              {monthStats.christmas.count === 1 ? 'item' : 'items'} (seasonal tab off — preserved in Mixed &amp; Analytics).
+            </span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            {setTab && (
+              <button
+                type="button"
+                onClick={() => setTab('christmas-analytics')}
+                className="font-medium text-primary hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Open Analytics
+              </button>
+            )}
+            {canWrite && !readOnly && (
+              <button
+                type="button"
+                onClick={() => handleToggleChristmasSeason(true)}
+                className="font-medium text-foreground hover:underline cursor-pointer whitespace-nowrap"
+              >
+                Turn On
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ─── THREE-LENS INCOME DASHBOARD COMPARISON STRIP ────────────────── */}
       <section aria-label="Income dashboard comparison" className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -2166,7 +2241,7 @@ export default function BudgetView({
             Income Dashboards
             <span aria-hidden="true" className="mx-1.5">·</span>
             <span className="text-foreground">
-              {activeTab === 'overview' ? `Full Month (${MONTH_NAMES[monthIdx]} ${year})` : `${periodKey} Payday`}
+              {isMonthScope ? `Full Month (${MONTH_NAMES[monthIdx]} ${year})` : `${periodKey} Payday`}
             </span>
           </div>
           <div className="text-[11px] text-muted-foreground">
@@ -2313,13 +2388,13 @@ export default function BudgetView({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
         <KpiCard
           label={
-            activeTab === 'overview'
+            isMonthScope
               ? `Monthly Income · ${activeIncomeMeta.shortLabel}`
               : `${periodKey} Income · ${activeIncomeMeta.shortLabel}`
           }
           value={formatPeso(activeStats.income, fakeMode)}
           subtext={
-            activeTab === 'overview'
+            isMonthScope
               ? incomeViewMode === 'base'
                 ? monthStats.excludedOtNet > 0 || monthStats.excludedExtraIncome > 0
                   ? 'Base pay only · excludes OT & extra'
@@ -2349,8 +2424,10 @@ export default function BudgetView({
           label="Total Expenses"
           value={formatPeso(activeStats.expenses, fakeMode)}
           subtext={
-            activeTab === 'overview'
-              ? `${(monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0)} items across month`
+            isMonthScope
+              ? monthStats.christmasExpensesIncluded > 0
+                ? `Incl. Christmas ${formatPeso(monthStats.christmasExpensesIncluded, fakeMode)} · ${(monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0) + (monthStats.christmas?.count || 0)} items`
+                : `${(monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0)} items across month`
               : `${(periodData.expenses || []).length} items in ${periodKey}`
           }
         />
@@ -2374,15 +2451,26 @@ export default function BudgetView({
       </div>
 
       {/* ─── PAY PERIOD TABS ─────────────────────────────────────────────── */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={christmasEnabled ? activeTab : activeTab === 'christmas' ? '5th' : activeTab} onValueChange={setActiveTab}>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="w-full sm:w-auto grid grid-cols-3 sm:inline-flex">
+          <TabsList
+            className={cn(
+              'w-full sm:w-auto grid sm:inline-flex',
+              christmasEnabled ? 'grid-cols-4' : 'grid-cols-3'
+            )}
+          >
             <TabsTrigger value="5th">5th Payday</TabsTrigger>
             <TabsTrigger value="20th">20th Payday</TabsTrigger>
             <TabsTrigger value="overview">Full Month</TabsTrigger>
+            {christmasEnabled && (
+              <TabsTrigger value="christmas" className="gap-1.5">
+                <Gift className="h-3.5 w-3.5 hidden sm:inline shrink-0" />
+                <span>Christmas</span>
+              </TabsTrigger>
+            )}
           </TabsList>
 
-          {activeTab !== 'overview' && canWrite && !readOnly && (
+          {!isMonthScope && canWrite && !readOnly && (
             <Button onClick={openAddExpense} className="w-full sm:w-auto">
               <Plus className="h-4 w-4" />
               Add Expense
@@ -4151,6 +4239,19 @@ export default function BudgetView({
                       )}
                     </span>
                   </div>
+                  {monthlyHealth.christmasTotal > 0 && (
+                    <div className="flex items-center justify-between py-1 border-b border-border/60">
+                      <span className="text-muted-foreground">
+                        Christmas Spend ({christmasEnabled ? 'Seasonal On' : 'Hidden · Accounted'})
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums text-foreground">
+                        {formatPeso(monthlyHealth.christmasTotal, fakeMode)}
+                        <span className="text-muted-foreground font-normal ml-1">
+                          ({monthlyHealth.christmasCount} {monthlyHealth.christmasCount === 1 ? 'item' : 'items'})
+                        </span>
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between py-1">
                     <span className="text-muted-foreground">
                       Remaining Monthly Salary ({activeIncomeMeta.shortLabel})
@@ -4250,6 +4351,27 @@ export default function BudgetView({
             })}
           </div>
         </TabsContent>
+
+        {/* ─── SEASONAL CHRISTMAS EXPENSES TAB ────────────────────────────── */}
+        {christmasEnabled && (
+          <TabsContent value="christmas" className="space-y-4">
+            <ChristmasBudgetPanel
+              monthKey={monthKey}
+              year={year}
+              monthIdx={monthIdx}
+              monthData={monthData}
+              budgetData={budgetData}
+              setBudgetData={setBudgetData}
+              accounts={accounts}
+              setAccounts={setAccounts}
+              fakeMode={fakeMode}
+              readOnly={readOnly}
+              canWrite={canWrite}
+              canUpdate={canUpdate}
+              onOpenAnalytics={setTab ? () => setTab('christmas-analytics') : undefined}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* ─── ADD / EDIT EXPENSE DIALOG ───────────────────────────────────── */}
