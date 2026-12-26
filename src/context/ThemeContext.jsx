@@ -29,7 +29,7 @@ export function ThemeProvider({ children }) {
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', theme === 'dark' ? '#020617' : '#f8fafc');
+      meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
     }
     try {
       window.localStorage.setItem(STORAGE_KEY, theme);

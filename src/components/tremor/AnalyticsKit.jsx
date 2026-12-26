@@ -50,8 +50,8 @@ export function KpiCard({
   return (
     <Card
       className={cn(
-        'transition-colors duration-150',
-        onClick && 'hover:border-primary/40 cursor-pointer text-left w-full',
+        'transition-all duration-150',
+        onClick && 'hover:border-primary/40 active:scale-[0.985] cursor-pointer text-left w-full',
         className
       )}
     >
@@ -78,9 +78,9 @@ export function KpiCard({
                   onToggleMask();
                 }
               }}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
+              className="inline-flex h-9 w-9 -mr-1.5 -my-1.5 md:mr-0 md:my-0 md:h-7 md:w-7 items-center justify-center rounded-xl md:rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground active:scale-95 transition-all"
             >
-              {masked ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              {masked ? <EyeOff className="h-4 w-4 md:h-3.5 md:w-3.5" /> : <Eye className="h-4 w-4 md:h-3.5 md:w-3.5" />}
             </span>
           )}
         </div>
@@ -104,7 +104,7 @@ function ChartTooltipContent({ active, payload, label, masked, valueFormatter })
   if (!active || !payload?.length) return null;
   const fmt = valueFormatter || ((v) => formatPeso(v, masked));
   return (
-    <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-lg">
+    <div className="rounded-xl border border-border/80 bg-popover/95 backdrop-blur-md px-3 py-2 text-xs shadow-lg">
       {label && <div className="mb-1.5 font-medium text-foreground">{label}</div>}
       <div className="space-y-1">
         {payload.map((entry, idx) => (

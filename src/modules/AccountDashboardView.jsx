@@ -806,7 +806,7 @@ export default function AccountDashboardView({
       {/* ─── TOP HEADER & PRIMARY ACTIONS ────────────────────────────────── */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+          <h2 className="hidden md:block text-lg md:text-xl font-bold tracking-tight text-foreground">
             Account Dashboard
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
@@ -816,27 +816,29 @@ export default function AccountDashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={toggleLocalMask}>
-            {masked ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-            <span>{masked ? 'Show Balances' : 'Hide Balances'}</span>
-          </Button>
           {canWrite && !readOnly && (
-            <>
-              <Button size="sm" onClick={() => openQuickLogger('credit')}>
-                <ArrowDownLeft className="h-3.5 w-3.5" />
+            <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-center">
+              <Button size="sm" onClick={() => openQuickLogger('credit')} className="h-11 md:h-8 w-full sm:w-auto">
+                <ArrowDownLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
                 <span>Money In</span>
               </Button>
-              <Button variant="outline" size="sm" onClick={() => openQuickLogger('debit')}>
-                <ArrowUpRight className="h-3.5 w-3.5" />
+              <Button variant="outline" size="sm" onClick={() => openQuickLogger('debit')} className="h-11 md:h-8 w-full sm:w-auto">
+                <ArrowUpRight className="h-4 w-4 md:h-3.5 md:w-3.5" />
                 <span>Money Out</span>
               </Button>
-            </>
+            </div>
           )}
-          {setTab && (
-            <Button variant="ghost" size="sm" onClick={() => setTab('accounts')}>
-              Manage Accounts
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Button variant="secondary" size="sm" onClick={toggleLocalMask} className="h-10 md:h-8 flex-1 sm:flex-none">
+              {masked ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              <span>{masked ? 'Show Balances' : 'Hide Balances'}</span>
             </Button>
-          )}
+            {setTab && (
+              <Button variant="ghost" size="sm" onClick={() => setTab('accounts')} className="h-10 md:h-8">
+                Manage Accounts
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1431,15 +1433,15 @@ export default function AccountDashboardView({
                 </Table>
               </div>
 
-              {/* Mobile Infinite-Scroll Tap List */}
-              <div className="md:hidden divide-y divide-border">
+              {/* Mobile iOS Inset Grouped Activity Rows */}
+              <div className="md:hidden divide-y divide-border/75">
                 {logsPagination.visibleItems.map((tx) => {
                   const isConfirming = confirmDeleteId === tx.id;
                   return (
-                    <div key={tx.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2">
+                    <div key={tx.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5 min-h-[56px]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="text-sm font-semibold text-foreground truncate">
+                          <div className="text-[15px] font-medium leading-snug text-foreground truncate">
                             {tx.description || 'Untitled'}
                           </div>
                           <div className="mt-0.5 text-xs text-muted-foreground truncate">

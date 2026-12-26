@@ -9,13 +9,13 @@ export const Switch = React.forwardRef(({ className, ...props }, ref) => (
     ref={ref}
     data-control="switch"
     className={cn(
-      'peer inline-flex h-6 w-11 md:h-5 md:w-9 min-h-0 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent p-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input',
+      'peer inline-flex h-[31px] w-[51px] md:h-5 md:w-9 min-h-0 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent p-0 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-secondary',
       className
     )}
     {...props}
   >
     <SwitchPrimitive.Thumb
-      className="pointer-events-none block h-5 w-5 md:h-4 md:w-4 rounded-full bg-white shadow-xs transition-transform data-[state=checked]:translate-x-5 md:data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
+      className="pointer-events-none block h-[27px] w-[27px] md:h-4 md:w-4 rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.22)] transition-transform duration-200 data-[state=checked]:translate-x-[20px] md:data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
     />
   </SwitchPrimitive.Root>
 ));
@@ -47,7 +47,7 @@ export const Checkbox = React.forwardRef(
         onClick={() => !disabled && onCheckedChange?.(!checked)}
         className={cn(
           'group inline-flex items-center justify-center min-h-0 shrink-0 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer',
-          touchWrapper ? 'h-10 w-10 md:h-7 md:w-7 -ml-2 md:-ml-1 hover:bg-secondary/60' : 'h-6 w-6',
+          touchWrapper ? 'h-11 w-11 md:h-7 md:w-7 -ml-2.5 md:-ml-1 hover:bg-secondary/60' : 'h-6 w-6',
           className
         )}
         {...props}
@@ -134,9 +134,9 @@ export const TableCell = ({ className, ...props }) => (
 
 export function EmptyState({ icon: Icon, title, description, action }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/50 px-6 py-10 text-center">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/60 px-6 py-10 text-center">
       {Icon && (
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-muted-foreground">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-secondary text-muted-foreground">
           <Icon className="h-5 w-5" />
         </div>
       )}

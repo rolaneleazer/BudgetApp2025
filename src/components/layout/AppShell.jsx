@@ -46,6 +46,7 @@ import { Button } from '@/components/ui/button';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { Dialog, SheetContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Separator } from '@/components/ui/primitives';
+import { GroupedSection, GroupedRow } from '@/components/ui/ios-grouped';
 import { cn } from '@/lib/utils';
 import NavCustomizerModal, {
   DEFAULT_DESKTOP_PINS,
@@ -139,6 +140,21 @@ export default function AppShell({
   const [drawerQuery, setDrawerQuery] = useState('');
   const [customizerOpen, setCustomizerOpen] = useState(false);
   const [localNavConfig, setLocalNavConfig] = useState(() => loadLocalNavConfig());
+  const [mobileScrolled, setMobileScrolled] = useState(false);
+
+  // Track vertical scroll for iOS Collapsible Large Title -> Frosted Inline Navigation Bar transition
+  useEffect(() => {
+    const onScroll = () => {
+      setMobileScrolled(window.scrollY > 24);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    setMobileScrolled(window.scrollY > 24);
+  }, [tab]);
 
   // Keep localStorage synced when cloud navConfig loads
   useEffect(() => {
@@ -570,9 +586,17 @@ export default function AppShell({
         </div>
       </header>
 
-      {/* ─── MOBILE COMPACT STICKY TOP BAR (52px + Safe Area Top) ────────── */}
-      <header className="md:hidden sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur-md pt-safe">
-        <div className="flex h-[52px] items-center justify-between gap-2 px-3.5">
+      {/* ─── IPHONE APPLE HIG NAVIGATION BAR (44px + Safe Area Top, Frosted on Scroll) ─ */}
+      <header
+        className={cn(
+          'md:hidden sticky top-0 z-20 pt-safe transition-colors duration-200 border-b',
+          mobileScrolled
+            ? 'ios-glass-bar border-border/75'
+            : 'bg-background/0 border-transparent'
+        )}
+      >
+        <div className="relative flex h-[44px] items-center justify-between px-3">
+          {/* Left slot: Home Brand Icon (44x44 hitbox) */}
           <button
             type="button"
             onClick={() => handleNavClick(defaultHomeTab)}
@@ -581,50 +605,54 @@ export default function AppShell({
                 ? 'Go to Account Dashboard'
                 : 'Go to Dashboard'
             }
-            className="flex items-center gap-2 min-w-0 text-left cursor-pointer rounded-lg py-1 pr-1 -ml-0.5 hover:opacity-90 active:opacity-80 transition-opacity"
+            className="inline-flex h-11 w-11 -ml-1.5 items-center justify-center rounded-xl active:scale-95 transition-transform cursor-pointer z-10"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+            <span className="flex h-7 w-7 items-center justify-center rounded-[9px] bg-primary text-primary-foreground shadow-sm">
               <Wallet className="h-3.5 w-3.5" />
-            </div>
-            <div className="min-w-0">
-              <div className="font-display text-sm font-bold leading-tight text-foreground truncate">
-                {effectiveTabTitle}
-              </div>
-              <div className={cn('text-[10px] font-medium leading-tight', syncColor)}>{syncLabel}</div>
-            </div>
+            </span>
           </button>
 
-          <div className="flex items-center gap-0.5 shrink-0">
+          {/* Center slot: Inline Title fades in when Large Title scrolls past */}
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-x-28 flex items-center justify-center transition-all duration-200',
+              mobileScrolled ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1'
+            )}
+          >
+            <span className="font-display text-[15px] font-semibold tracking-tight text-foreground truncate">
+              {effectiveTabTitle}
+            </span>
+          </div>
+
+          {/* Right slot: Quick iPhone actions with 44pt touch hitboxes */}
+          <div className="flex items-center -mr-1.5 shrink-0 z-10">
             <button
               type="button"
-              data-control="compact"
               onClick={onToggleFakeMode}
               aria-label={fakeMode ? 'Disable privacy mask' : 'Enable privacy mask'}
               className={cn(
-                'inline-flex h-10 w-10 items-center justify-center rounded-lg transition-colors cursor-pointer',
-                fakeMode ? 'text-amber-500 bg-amber-500/10' : 'text-muted-foreground hover:bg-secondary'
+                'inline-flex h-11 w-10 items-center justify-center rounded-xl transition-all active:scale-95 cursor-pointer',
+                fakeMode ? 'text-amber-500' : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              {fakeMode ? <EyeOff className="h-[18px] w-[18px]" /> : <Eye className="h-[18px] w-[18px]" />}
+              {fakeMode ? <EyeOff className="h-[19px] w-[19px]" /> : <Eye className="h-[19px] w-[19px]" />}
             </button>
             <button
               type="button"
-              data-control="compact"
               onClick={toggleTheme}
               aria-label={isDark ? 'Switch to Light mode' : 'Switch to Dark mode'}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary transition-colors cursor-pointer"
+              className="inline-flex h-11 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground transition-all active:scale-95 cursor-pointer"
             >
-              {isDark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+              {isDark ? <Sun className="h-[19px] w-[19px]" /> : <Moon className="h-[19px] w-[19px]" />}
             </button>
             <button
               type="button"
-              data-control="compact"
               onClick={onOpenProfile}
               aria-label="Open profile settings"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg cursor-pointer"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-xl active:scale-95 transition-transform cursor-pointer"
             >
               <span
-                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-primary/15 text-primary text-xs font-bold overflow-hidden"
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-border/80 bg-primary/15 text-primary text-xs font-bold overflow-hidden"
                 style={
                   userAvatarUrl
                     ? { backgroundImage: `url(${userAvatarUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
@@ -645,9 +673,38 @@ export default function AppShell({
           sidebarCollapsed ? 'md:pl-[72px]' : 'md:pl-[256px]'
         )}
       >
-        <div className="mx-auto w-full max-w-[1520px] px-3.5 py-4 pb-mobile-nav md:px-6 md:py-5">
+        <div className="mx-auto w-full max-w-[1520px] px-4 pt-1 pb-mobile-nav md:px-6 md:py-5">
+          {/* iPhone Apple HIG Collapsible Large Title Header */}
+          <div
+            className={cn(
+              'md:hidden mb-3.5 flex items-end justify-between gap-3 transition-opacity duration-200',
+              mobileScrolled ? 'opacity-20' : 'opacity-100'
+            )}
+          >
+            <div className="min-w-0">
+              <h1 className="font-display text-[28px] font-bold tracking-[-0.025em] leading-[1.12] text-foreground truncate">
+                {effectiveTabTitle}
+              </h1>
+            </div>
+            <div className="flex items-center gap-1.5 pb-1 shrink-0">
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  !isSupabaseConfigured
+                    ? 'bg-amber-500'
+                    : syncStatus === 'saved'
+                      ? 'bg-emerald-500'
+                      : syncStatus === 'syncing'
+                        ? 'bg-sky-500 animate-pulse'
+                        : 'bg-destructive'
+                )}
+              />
+              <span className={cn('text-[11px] font-medium leading-none', syncColor)}>{syncLabel}</span>
+            </div>
+          </div>
+
           {viewingUserId && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs md:text-sm text-amber-800 dark:text-amber-300">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs md:text-sm text-amber-800 dark:text-amber-300">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span className="truncate">
@@ -664,13 +721,13 @@ export default function AppShell({
         </div>
       </main>
 
-      {/* ─── IPHONE 15 / 15 PRO MAX CUSTOMIZABLE BOTTOM TAB BAR (60px + Safe Area) ── */}
+      {/* ─── IPHONE APPLE HIG FLOATING FROSTED TAB BAR ───────────────────── */}
       <nav
         aria-label="Primary mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur-md pb-safe"
+        className="md:hidden fixed inset-x-3 bottom-[max(0.5rem,env(safe-area-inset-bottom,0px))] z-30 ios-glass-dock rounded-[28px] px-1.5 py-1"
       >
         <div
-          className="grid h-[60px] items-center px-1"
+          className="grid items-center gap-0.5"
           style={{ gridTemplateColumns: `repeat(${mobilePinnedTabs.length + 1}, minmax(0, 1fr))` }}
         >
           {mobilePinnedTabs.map((item) => {
@@ -682,14 +739,16 @@ export default function AppShell({
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 className={cn(
-                  'flex flex-col items-center justify-center min-h-[44px] gap-1 rounded-lg px-1 transition-colors cursor-pointer min-w-0',
-                  active ? 'text-primary' : 'text-muted-foreground'
+                  'flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer min-w-0',
+                  active
+                    ? 'bg-primary/14 text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <Icon className={cn('h-5 w-5 shrink-0', active && 'stroke-[2.25]')} />
+                <Icon className={cn('h-[20px] w-[20px] shrink-0', active && 'stroke-[2.25]')} />
                 <span
                   className={cn(
-                    'text-[10px] leading-none tracking-tight max-w-full truncate',
+                    'text-[10px] leading-none tracking-tight max-w-full truncate px-0.5',
                     active ? 'font-semibold' : 'font-medium'
                   )}
                 >
@@ -703,38 +762,45 @@ export default function AppShell({
             onClick={() => setMoreOpen(true)}
             aria-label="Open all modules menu"
             className={cn(
-              'flex flex-col items-center justify-center min-h-[44px] gap-1 rounded-lg transition-colors cursor-pointer',
-              isMoreActive ? 'text-primary' : 'text-muted-foreground'
+              'flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer',
+              isMoreActive
+                ? 'bg-primary/14 text-primary'
+                : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            <Menu className={cn('h-5 w-5', isMoreActive && 'stroke-[2.25]')} />
-            <span className={cn('text-[10px] leading-none tracking-tight', isMoreActive ? 'font-semibold' : 'font-medium')}>
+            <Menu className={cn('h-[20px] w-[20px]', isMoreActive && 'stroke-[2.25]')} />
+            <span
+              className={cn(
+                'text-[10px] leading-none tracking-tight',
+                isMoreActive ? 'font-semibold' : 'font-medium'
+              )}
+            >
               More
             </span>
           </button>
         </div>
       </nav>
 
-      {/* ─── MOBILE "MORE" BOTTOM DRAWER (ALL MODULES + CUSTOMIZE + LOGOUT) ─ */}
+      {/* ─── MOBILE "MORE" IOS BOTTOM SHEET (INSET GROUPED LISTS) ────────── */}
       <Dialog open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent side="bottom">
-          <div className="flex items-center justify-between gap-2 px-5 pt-2 pb-3 border-b border-border shrink-0">
+          <div className="flex items-center justify-between gap-2 px-5 pt-2 pb-3 border-b border-border/75 shrink-0">
             <div>
-              <DialogTitle className="text-base">All Modules</DialogTitle>
+              <DialogTitle className="text-[17px] font-semibold tracking-tight">All Modules</DialogTitle>
               <DialogDescription className="text-xs">
                 {customizedNavTabs.length} available views · {role}
               </DialogDescription>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   setMoreOpen(false);
                   setCustomizerOpen(true);
                 }}
-                className="h-9 gap-1.5 text-xs"
+                className="h-9 gap-1.5 rounded-full px-3 text-xs"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 Customize
@@ -743,27 +809,27 @@ export default function AppShell({
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Close modules menu"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary cursor-pointer"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-secondary/85 text-muted-foreground hover:bg-secondary hover:text-foreground active:scale-95 transition-all cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="px-5 pt-3 pb-2 shrink-0 space-y-3">
+          <div className="px-4 pt-3 pb-2 shrink-0 space-y-3 bg-background/60">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 value={drawerQuery}
                 onChange={(e) => setDrawerQuery(e.target.value)}
-                placeholder="Search modules (debts, reports, admin...)"
-                className="pl-9 text-base sm:text-sm"
+                placeholder="Search modules"
+                className="pl-10"
               />
             </div>
 
             {isAdmin && session?.user?.id && (
               <div className="space-y-1">
-                <label className="text-xs font-medium text-muted-foreground">Viewing User Account</label>
+                <label className="px-1 text-xs font-medium text-muted-foreground">Viewing User Account</label>
                 <NativeSelect
                   value={viewingUserId || session.user.id}
                   onChange={(e) => onSelectViewingUser(e.target.value)}
@@ -781,16 +847,14 @@ export default function AppShell({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 py-2 space-y-5">
+          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-5 bg-background/60">
             {!drawerQuery.trim() && mobilePinnedTabs.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Pin className="h-3 w-3" />
-                    Pinned to Bottom Bar
-                  </span>
+              <section className="space-y-1.5">
+                <div className="flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+                  <Pin className="h-3 w-3" />
+                  <span>Pinned to Tab Bar</span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-2">
                   {mobilePinnedTabs.map((item) => {
                     const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
                     const active = tab === item.id;
@@ -800,10 +864,10 @@ export default function AppShell({
                         type="button"
                         onClick={() => handleNavClick(item.id)}
                         className={cn(
-                          'flex items-center gap-2 rounded-xl border px-3 min-h-[44px] text-xs font-medium transition-colors cursor-pointer text-left',
+                          'flex items-center gap-2.5 rounded-2xl border px-3.5 min-h-[48px] text-[13px] font-medium transition-all active:scale-[0.98] cursor-pointer text-left',
                           active
                             ? 'border-primary/40 bg-primary/12 text-primary font-semibold'
-                            : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+                            : 'border-border/80 bg-card text-foreground hover:bg-secondary/50'
                         )}
                       >
                         <Icon className="h-4 w-4 shrink-0" />
@@ -812,53 +876,42 @@ export default function AppShell({
                     );
                   })}
                 </div>
-              </div>
+              </section>
             )}
 
             {effectiveNavGroups.map(([group, label]) => {
               const items = filteredDrawerTabs.filter((t) => t.group === group);
               if (!items.length) return null;
               return (
-                <div key={group} className="space-y-1">
-                  {label && (
-                    <div className="text-xs font-semibold text-muted-foreground pb-1">{label}</div>
-                  )}
-                  <div className="grid grid-cols-1 gap-1">
-                    {items.map((item) => {
-                      const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
-                      const active = tab === item.id;
-                      const isPinnedMobile = mobilePinnedIds.has(item.id);
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleNavClick(item.id)}
-                          className={cn(
-                            'flex items-center justify-between gap-3 rounded-xl px-3.5 min-h-[48px] text-sm font-medium transition-colors cursor-pointer text-left',
-                            active
-                              ? 'bg-primary/12 text-primary font-semibold'
-                              : 'text-foreground hover:bg-secondary'
-                          )}
-                        >
-                          <span className="flex items-center gap-3 min-w-0">
-                            <Icon className="h-[18px] w-[18px] shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          {isPinnedMobile && (
-                            <span className="inline-flex items-center gap-1 rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
-                              <Pin className="h-2.5 w-2.5" />
+                <GroupedSection key={group} title={label || 'Overview'}>
+                  {items.map((item, idx) => {
+                    const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
+                    const active = tab === item.id;
+                    const isPinnedMobile = mobilePinnedIds.has(item.id);
+                    return (
+                      <GroupedRow
+                        key={item.id}
+                        icon={Icon}
+                        title={item.label}
+                        active={active}
+                        isLast={idx === items.length - 1}
+                        showChevron
+                        onClick={() => handleNavClick(item.id)}
+                        trailing={
+                          isPinnedMobile ? (
+                            <span className="text-[11px] font-medium text-muted-foreground">
                               Pinned
                             </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                          ) : null
+                        }
+                      />
+                    );
+                  })}
+                </GroupedSection>
               );
             })}
             {filteredDrawerTabs.length === 0 && (
-              <div className="py-8 text-center text-sm text-muted-foreground">
+              <div className="py-10 text-center text-sm text-muted-foreground">
                 No modules match &ldquo;{drawerQuery}&rdquo;.
               </div>
             )}
@@ -866,10 +919,10 @@ export default function AppShell({
 
           <Separator />
 
-          <div className="p-4 grid grid-cols-2 gap-2.5 shrink-0 bg-card">
+          <div className="px-4 pt-3 pb-2 grid grid-cols-2 gap-2.5 shrink-0 bg-card">
             {hasActiveVaultPin ? (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="touch"
                 onClick={() => {
                   setMoreOpen(false);
@@ -881,7 +934,7 @@ export default function AppShell({
               </Button>
             ) : (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="touch"
                 onClick={() => {
                   setMoreOpen(false);

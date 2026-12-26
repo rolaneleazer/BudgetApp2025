@@ -20,6 +20,7 @@ import {
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { GroupedRow } from '@/components/ui/ios-grouped';
 import ChristmasLimitTrackerCard from '@/components/budget/ChristmasLimitTrackerCard';
 import {
   calcChristmasYearAnalytics,
@@ -215,7 +216,7 @@ export default function DashboardView({
       {/* ─── TOP CONTEXT & QUICK ACTIONS BAR ─────────────────────────────── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+          <h2 className="hidden md:block text-lg md:text-xl font-bold tracking-tight text-foreground">
             Financial Overview
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
@@ -407,7 +408,7 @@ export default function DashboardView({
 
       {/* ─── OPERATIONAL ROW: RECENT ACTIVITY + LIABILITIES & GOALS ──────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <Card className="lg:col-span-7">
+        <Card className="lg:col-span-7 overflow-hidden">
           <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3">
             <div>
               <CardTitle>Recent Activity</CardTitle>
@@ -418,129 +419,86 @@ export default function DashboardView({
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-0">
             {recentTransactions.length === 0 ? (
-              <div className="py-8 text-center text-xs text-muted-foreground">
+              <div className="px-5 py-8 text-center text-xs text-muted-foreground">
                 No transactions logged yet. Tap &ldquo;Log Activity&rdquo; to record your first entry.
               </div>
             ) : (
-              <div className="divide-y divide-border">
+              <div>
                 {recentTransactions.map((tx, idx) => (
-                  <div
+                  <GroupedRow
                     key={tx.id || idx}
-                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 min-h-[52px]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-foreground truncate">
-                        {tx.description || 'Untitled transaction'}
-                      </div>
-                      <div className="text-xs text-muted-foreground truncate">
-                        {tx.accountName || 'Account'} · {tx.sourceLabel} · {tx.date || '—'}
-                      </div>
-                    </div>
-                    <div
-                      className={
-                        tx.isCredit
-                          ? 'font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0'
-                          : 'font-mono text-sm font-semibold text-foreground tabular-nums shrink-0'
-                      }
-                    >
-                      {tx.isCredit ? '+' : '-'}
-                      {formatPeso(tx.amount, fakeMode)}
-                    </div>
-                  </div>
+                    title={tx.description || 'Untitled transaction'}
+                    subtitle={`${tx.accountName || 'Account'} · ${tx.sourceLabel} · ${tx.date || '—'}`}
+                    value={`${tx.isCredit ? '+' : '-'}${formatPeso(tx.amount, fakeMode)}`}
+                    valueClassName={
+                      tx.isCredit
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-foreground'
+                    }
+                    isLast={idx === recentTransactions.length - 1}
+                    onClick={() => setTab('transactions')}
+                    showChevron
+                  />
                 ))}
               </div>
             )}
           </CardContent>
         </Card>
 
-        <Card className="lg:col-span-5">
+        <Card className="lg:col-span-5 overflow-hidden">
           <CardHeader className="pb-3">
             <CardTitle>Quick Shortcuts & Snapshots</CardTitle>
             <CardDescription>Jump directly to key planning views</CardDescription>
           </CardHeader>
-          <CardContent className="divide-y divide-border">
-            <button
-              type="button"
-              onClick={() => setTab('debts')}
-              className="flex w-full items-center justify-between gap-3 py-3 first:pt-0 text-left hover:opacity-85 transition-opacity min-h-[56px] cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
-                  <CreditCard className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">Debts & Credit Cards</div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {debts.length} cards · {creditUtilization.toFixed(0)}% used · Avail {formatPeso(creditPortfolio.totalAvailableCredit, fakeMode)}
-                  </div>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="font-mono text-sm font-semibold text-foreground tabular-nums">
-                  {formatPeso(totalDebt, fakeMode)}
-                </div>
-                {creditPortfolio.totalFutureUnbilled > 0 && (
-                  <div className="font-mono text-[11px] text-amber-600 dark:text-amber-400 tabular-nums">
-                    +{formatPeso(creditPortfolio.totalFutureUnbilled, fakeMode)} future
-                  </div>
-                )}
-              </div>
-            </button>
+          <CardContent className="p-0">
+            <div>
+              <GroupedRow
+                icon={CreditCard}
+                title="Debts & Credit Cards"
+                subtitle={`${debts.length} cards · ${creditUtilization.toFixed(0)}% used · Avail ${formatPeso(creditPortfolio.totalAvailableCredit, fakeMode)}`}
+                value={formatPeso(totalDebt, fakeMode)}
+                valueSubtext={
+                  creditPortfolio.totalFutureUnbilled > 0
+                    ? `+${formatPeso(creditPortfolio.totalFutureUnbilled, fakeMode)} future`
+                    : undefined
+                }
+                onClick={() => setTab('debts')}
+                showChevron
+              />
 
-            <button
-              type="button"
-              onClick={() => setTab('credits')}
-              className="flex w-full items-center justify-between gap-3 py-3 text-left hover:opacity-85 transition-opacity min-h-[56px] cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
-                  <Handshake className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">Credits Owed to You</div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {credits.filter((c) => !c.done).length} pending receivables
-                  </div>
-                </div>
-              </div>
-              <span className="font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                {formatPeso(outstandingCredits, fakeMode)}
-              </span>
-            </button>
+              <GroupedRow
+                icon={Handshake}
+                title="Credits Owed to You"
+                subtitle={`${credits.filter((c) => !c.done).length} pending receivables`}
+                value={formatPeso(outstandingCredits, fakeMode)}
+                valueClassName="text-emerald-600 dark:text-emerald-400"
+                onClick={() => setTab('credits')}
+                showChevron
+              />
 
-            <button
-              type="button"
-              onClick={() => setTab('expenses')}
-              className="flex w-full items-center justify-between gap-3 py-3 text-left hover:opacity-85 transition-opacity min-h-[56px] cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground">
-                  <Target className="h-4 w-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-foreground">Major Goals & Milestones</div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {activeGoals.length} active milestones
-                  </div>
-                </div>
-              </div>
-              <span className="font-mono text-sm font-semibold text-foreground tabular-nums shrink-0">
-                {formatPeso(activeGoalsBudget, fakeMode)}
-              </span>
-            </button>
+              <GroupedRow
+                icon={Target}
+                title="Major Goals & Milestones"
+                subtitle={`${activeGoals.length} active milestones`}
+                value={formatPeso(activeGoalsBudget, fakeMode)}
+                onClick={() => setTab('expenses')}
+                showChevron
+                isLast
+              />
+            </div>
 
-            <div className="pt-3 grid grid-cols-3 gap-2">
-              <Button variant="outline" size="sm" onClick={() => setTab('budget')} className="w-full">
+            <div className="border-t border-border/75 p-4 grid grid-cols-3 gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setTab('budget')} className="w-full">
                 <CalendarRange className="h-3.5 w-3.5" />
                 Budget
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setTab('accounts')} className="w-full">
+              <Button variant="secondary" size="sm" onClick={() => setTab('accounts')} className="w-full">
                 <Wallet className="h-3.5 w-3.5" />
                 Accounts
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setTab('reports')} className="w-full">
+              <Button variant="secondary" size="sm" onClick={() => setTab('reports')} className="w-full">
                 <BarChart3 className="h-3.5 w-3.5" />
                 Reports
               </Button>

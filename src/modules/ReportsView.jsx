@@ -372,7 +372,7 @@ export default function ReportsView({
       {/* ─── TOP HEADER & GLOBAL CONTROLS ────────────────────────────────── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg md:text-xl font-bold tracking-tight text-foreground">
+          <h2 className="hidden md:block text-lg md:text-xl font-bold tracking-tight text-foreground">
             Financial Reports &amp; Analytics
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
@@ -406,33 +406,35 @@ export default function ReportsView({
         </div>
       </div>
 
-      {/* ─── QUICK REPORT SECTION TABS ───────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div
-          role="tablist"
-          aria-label="Financial report sections"
-          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-secondary/60 p-1"
-        >
-          {REPORT_SECTIONS.map((tab) => {
-            const active = section === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSection(tab.id)}
-                className={cn(
-                  'px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer',
-                  active
-                    ? 'bg-card text-foreground shadow-xs border border-border'
-                    : 'text-muted-foreground hover:text-foreground border border-transparent'
-                )}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+      {/* ─── QUICK REPORT SECTION TABS (iOS SEGMENTED CONTROL) ───────────── */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border/75 pb-3">
+        <div className="overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div
+            role="tablist"
+            aria-label="Financial report sections"
+            className="inline-flex items-center gap-0.5 rounded-[11px] bg-secondary/85 p-[3px]"
+          >
+            {REPORT_SECTIONS.map((tab) => {
+              const active = section === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSection(tab.id)}
+                  className={cn(
+                    'inline-flex items-center justify-center min-h-[34px] md:min-h-[28px] px-3.5 text-xs font-medium rounded-[8px] transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98]',
+                    active
+                      ? 'bg-card text-foreground font-semibold shadow-xs border border-border/60'
+                      : 'text-muted-foreground hover:text-foreground border border-transparent'
+                  )}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="text-xs text-muted-foreground font-mono tabular-nums">
