@@ -2594,6 +2594,26 @@ export function applyCardChargeDeltaToBudget(
   };
 }
 
+export const MOBILE_DEFAULT_BREAKPOINT = 768;
+
+export function resolveDefaultHomeTab({
+  width,
+  isAdmin = false,
+  role = 'user',
+  isSuperAdmin = false,
+  canAccessAccountDashboard = true,
+} = {}) {
+  const numericWidth = Number(width);
+  const isMobileViewport =
+    Number.isFinite(numericWidth) && numericWidth > 0 && numericWidth < MOBILE_DEFAULT_BREAKPOINT;
+  const isEffectiveAdmin = Boolean(isAdmin || role === 'admin' || isSuperAdmin);
+
+  if (isMobileViewport && !isEffectiveAdmin && canAccessAccountDashboard) {
+    return 'account-dashboard';
+  }
+  return 'dashboard';
+}
+
 
 
 

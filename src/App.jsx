@@ -42,7 +42,7 @@ import {
   TableHeader,
   TableRow,
 } from "./components/ui/primitives";
-import { reorderById } from "./lib/utils";
+import { reorderById, resolveDefaultHomeTab } from "./lib/utils";
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const OT_RATES = { weekday: 783.05, weekend: 814.37, weekendOt: 1058.68 };
@@ -18583,7 +18583,13 @@ const checkSessionAdmin = (sess) => {
 export default function App() {
   const width = useWidth();
   const sm = width < 640;
-  const [tab, setTab] = useState('dashboard');
+  const [tab, setTabRaw] = useState('dashboard');
+  const hasUserNavigatedRef = useRef(false);
+  const appliedDefaultSessionRef = useRef(null);
+  const setTab = (nextTab) => {
+    hasUserNavigatedRef.current = true;
+    setTabRaw(nextTab);
+  };
   const [fakeMode, setFakeMode] = useState(() => {
     try {
       return localStorage.getItem('budget-fake-mode') === 'true';
@@ -18618,6 +18624,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [role, setRole] = useState('user');
   const [permissions, setPermissions] = useState({});
+  const [profileResolved, setProfileResolved] = useState(() => !isSupabaseConfigured);
 
   // Admin Impersonation and User States (raised to root level)
   const [viewingUserId, setViewingUserId] = useState(null);
@@ -18648,7 +18655,10 @@ export default function App() {
   }, []);
 
   const fetchProfile = async () => {
-    if (!session?.access_token) return;
+    if (!session?.access_token) {
+      setProfileResolved(true);
+      return;
+    }
     const isSuperAdmin = isSuperAdminEmail(session?.user?.email);
     try {
       const res = await fetch("/api/profile", {
@@ -18676,17 +18686,25 @@ export default function App() {
         setIsAdmin(true);
         activeUserIsAdmin = true;
       }
+    } finally {
+      setProfileResolved(true);
     }
   };
 
   // Check role & permissions on session change
   useEffect(() => {
     console.log("[App Client] Auth session changed:", session ? session.user.email : "null");
+    hasUserNavigatedRef.current = false;
+    appliedDefaultSessionRef.current = null;
     if (!session) {
       setIsAdmin(false);
       setRole('user');
       setPermissions({});
       activeUserIsAdmin = false;
+      setProfileResolved(!isSupabaseConfigured);
+      if (isSupabaseConfigured) {
+        setTabRaw('dashboard');
+      }
       return;
     }
 
@@ -18707,8 +18725,10 @@ export default function App() {
       setIsAdmin(true);
       setRole('admin');
       activeUserIsAdmin = true;
+      setProfileResolved(true);
     } else {
       activeUserIsAdmin = checkSessionAdmin(session);
+      setProfileResolved(false);
     }
     fetchProfile();
   }, [session]);
@@ -19231,6 +19251,26 @@ export default function App() {
     return getDefaultModuleAccess(role, tabId);
   };
 
+  const defaultHomeTab = resolveDefaultHomeTab({
+    width,
+    isAdmin,
+    role,
+    isSuperAdmin: isSuperAdminEmail(session?.user?.email),
+    canAccessAccountDashboard: getPermission('account-dashboard') !== 'none',
+  });
+
+  // Apply mobile non-admin default landing tab once per session after role resolves
+  useEffect(() => {
+    if (isSupabaseConfigured && !session) return;
+    if (!profileResolved) return;
+    const sessionKey = session?.user?.id || 'local';
+    if (appliedDefaultSessionRef.current === sessionKey) return;
+    appliedDefaultSessionRef.current = sessionKey;
+    if (!hasUserNavigatedRef.current && defaultHomeTab !== tab) {
+      setTabRaw(defaultHomeTab);
+    }
+  }, [session, profileResolved, defaultHomeTab, tab]);
+
   const TABS = [
     { id: 'dashboard', label: sm ? '📊' : '📊 Dashboard' },
     { id: 'account-dashboard', label: sm ? '🏧' : '🏧 Account Dashboard' },
@@ -19384,6 +19424,7 @@ export default function App() {
       <AppShell
         tab={tab}
         setTab={setTab}
+        defaultHomeTab={defaultHomeTab}
         navTabs={NAV_TABS}
         navGroups={navGroups}
         navConfig={budgetData?.navConfig}
@@ -19445,7 +19486,9 @@ export default function App() {
                 <div className="text-sm text-muted-foreground mb-4">
                   You do not have permission to access <strong className="text-foreground">{TLBL[tab] || tab}</strong> with your current role (<strong className="text-amber-500">{role}</strong>). Ask an Administrator to grant access in the Role Permissions Manager if needed.
                 </div>
-                <BtnG onClick={() => setTab('dashboard')}>Return to Dashboard</BtnG>
+                <BtnG onClick={() => setTab(defaultHomeTab)}>
+                  {defaultHomeTab === 'account-dashboard' ? 'Return to Account Dashboard' : 'Return to Dashboard'}
+                </BtnG>
               </Card>
             );
           }
@@ -19486,7 +19529,9 @@ export default function App() {
           <Card style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center' }}>
             <SecTitle style={{ marginBottom: 8 }}>Admin Panel Restricted</SecTitle>
             <div className="text-sm text-muted-foreground mb-4">Only Administrator accounts can view the Admin Panel.</div>
-            <BtnG onClick={() => setTab('dashboard')}>Return to Dashboard</BtnG>
+            <BtnG onClick={() => setTab(defaultHomeTab)}>
+              {defaultHomeTab === 'account-dashboard' ? 'Return to Account Dashboard' : 'Return to Dashboard'}
+            </BtnG>
           </Card>
         )}
       </AppShell>

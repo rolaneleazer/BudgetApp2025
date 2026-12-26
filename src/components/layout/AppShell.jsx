@@ -98,6 +98,7 @@ function loadLocalNavConfig() {
 export default function AppShell({
   tab,
   setTab,
+  defaultHomeTab = 'dashboard',
   navTabs = [],
   navGroups = [],
   navConfig,
@@ -300,7 +301,7 @@ export default function AppShell({
         <div className="flex h-14 items-center justify-between gap-2 border-b border-border px-3.5 shrink-0">
           <button
             type="button"
-            onClick={() => handleNavClick('dashboard')}
+            onClick={() => handleNavClick(defaultHomeTab)}
             className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
           >
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -572,7 +573,16 @@ export default function AppShell({
       {/* ─── MOBILE COMPACT STICKY TOP BAR (52px + Safe Area Top) ────────── */}
       <header className="md:hidden sticky top-0 z-20 border-b border-border bg-background/90 backdrop-blur-md pt-safe">
         <div className="flex h-[52px] items-center justify-between gap-2 px-3.5">
-          <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => handleNavClick(defaultHomeTab)}
+            aria-label={
+              defaultHomeTab === 'account-dashboard'
+                ? 'Go to Account Dashboard'
+                : 'Go to Dashboard'
+            }
+            className="flex items-center gap-2 min-w-0 text-left cursor-pointer rounded-lg py-1 pr-1 -ml-0.5 hover:opacity-90 active:opacity-80 transition-opacity"
+          >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <Wallet className="h-3.5 w-3.5" />
             </div>
@@ -582,7 +592,7 @@ export default function AppShell({
               </div>
               <div className={cn('text-[10px] font-medium leading-tight', syncColor)}>{syncLabel}</div>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-0.5 shrink-0">
             <button
