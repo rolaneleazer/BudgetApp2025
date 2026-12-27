@@ -25,6 +25,7 @@ import EmailCenterView from "./modules/EmailCenterView";
 import ChristmasAnalyticsView from "./modules/ChristmasAnalyticsView";
 import AccountDashboardView from "./modules/AccountDashboardView";
 import ReconcileView from "./modules/ReconcileView";
+import FinancialGraphView from "./modules/FinancialGraphView";
 import AdminPanelView from "./modules/AdminPanelView";
 import { usePaginatedList } from "./hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
@@ -19520,7 +19521,7 @@ export default function App() {
               {tab === 'receivables' && <ReceivablesView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'expenses' && <MajorExpensesView majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'calendar' && <CalendarTab budgetData={budgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'graph' && <FinancialGraphTab budgetData={budgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} sm={sm} />}
+              {tab === 'graph' && <FinancialGraphView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} fakeMode={fakeMode} readOnly={readOnly} />}
               {tab === 'reports' && <ReportsView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} credits={credits} majorExpenses={majorExpenses} balanceHistory={balanceHistory} fakeMode={fakeMode} readOnly={readOnly} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'scheduler' && <EmailCenterView session={session} isAdmin={isAdmin} users={users} budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'christmas-analytics' && <ChristmasAnalyticsView budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} setTab={setTab} />}
