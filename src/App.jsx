@@ -22,6 +22,7 @@ import MajorExpensesView from "./modules/MajorExpensesView";
 import ReportsView from "./modules/ReportsView";
 import ChristmasAnalyticsView from "./modules/ChristmasAnalyticsView";
 import AccountDashboardView from "./modules/AccountDashboardView";
+import ReconcileView from "./modules/ReconcileView";
 import AdminPanelView from "./modules/AdminPanelView";
 import { usePaginatedList } from "./hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
@@ -19501,7 +19502,7 @@ export default function App() {
               {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} debts={debts} setDebts={setDebts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'account-manager' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
-              {tab === 'reconcile' && <ReconcileTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'reconcile' && <ReconcileView accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'transactions' && <TransactionsView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'balancelog' && <BalanceLogTab accounts={accounts} setAccounts={setAccounts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'investments' && <InvestmentsTab accounts={accounts} setAccounts={setAccounts} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}

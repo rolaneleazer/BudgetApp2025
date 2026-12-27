@@ -2614,6 +2614,224 @@ export function resolveDefaultHomeTab({
   return 'dashboard';
 }
 
+// ─── CURRENCY INPUT FORMATTING & PARSING (THOUSANDS / MILLIONS + DECIMALS) ──
 
+export function formatCurrencyInputValue(
+  raw,
+  { maxDecimals = 2, allowNegative = false } = {}
+) {
+  if (raw === '' || raw === null || raw === undefined) return '';
+  const str = String(raw).trim();
+  if (!str) return '';
 
+  const isNeg = allowNegative && str.startsWith('-');
+  const cleaned = str.replace(/[^0-9.]/g, '');
+  if (!cleaned) return isNeg ? '-' : '';
 
+  const dotIdx = cleaned.indexOf('.');
+  const hasDot = maxDecimals > 0 && dotIdx !== -1;
+  let intRaw = hasDot ? cleaned.slice(0, dotIdx) : cleaned;
+  let decRaw = hasDot ? cleaned.slice(dotIdx + 1).replace(/\./g, '') : '';
+
+  if (maxDecimals > 0 && decRaw.length > maxDecimals) {
+    decRaw = decRaw.slice(0, maxDecimals);
+  }
+
+  // Normalize leading zeros while preserving single "0"
+  if (intRaw.length > 1) {
+    intRaw = intRaw.replace(/^0+/, '') || '0';
+  } else if (intRaw === '' && hasDot) {
+    intRaw = '0';
+  }
+
+  const formattedInt = intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const sign = isNeg ? '-' : '';
+
+  if (hasDot) {
+    return `${sign}${formattedInt}.${decRaw}`;
+  }
+  return `${sign}${formattedInt}`;
+}
+
+export function parseCurrencyInputValue(raw, { allowNegative = false } = {}) {
+  if (raw === '' || raw === null || raw === undefined) return '';
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return '';
+    return !allowNegative && raw < 0 ? 0 : raw;
+  }
+  const cleaned = String(raw)
+    .replace(/[₱,\s]/g, '')
+    .trim();
+  if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '-.') return '';
+  const num = Number(cleaned);
+  if (!Number.isFinite(num)) return '';
+  return !allowNegative && num < 0 ? 0 : num;
+}
+
+// ─── PER-ACCOUNT AUDIT & SNAPSHOT BREAKDOWN ANALYTICS ───────────────────────
+
+export function calcPerAccountAuditSummary(accounts = [], balanceHistory = []) {
+  const safeAccounts = Array.isArray(accounts) ? accounts : [];
+  const safeHistory = Array.isArray(balanceHistory) ? balanceHistory : [];
+
+  const ascHistory = [...safeHistory]
+    .filter((h) => h && typeof h.date === 'string' && h.date.trim())
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const byAccountId = {};
+  let totalLive = 0;
+  let totalLastAudited = 0;
+  let balancedCount = 0;
+  let driftedCount = 0;
+  let neverAuditedCount = 0;
+
+  const accountSummaries = safeAccounts.map((acc) => {
+    const liveBalance = Number(acc.balance) || 0;
+    totalLive += liveBalance;
+
+    const pointsAsc = [];
+    ascHistory.forEach((snap) => {
+      const bals = snap.balances || {};
+      if (!Object.prototype.hasOwnProperty.call(bals, acc.id)) return;
+      const val = Number(bals[acc.id]);
+      if (!Number.isFinite(val)) return;
+      const prev = pointsAsc.length > 0 ? pointsAsc[pointsAsc.length - 1] : null;
+      const prevBalance = prev ? prev.balance : null;
+      const delta = prevBalance !== null ? val - prevBalance : null;
+      const deltaPct =
+        prevBalance !== null && Math.abs(prevBalance) > 0
+          ? ((val - prevBalance) / Math.abs(prevBalance)) * 100
+          : null;
+      pointsAsc.push({
+        date: snap.date,
+        label: snap.date.slice(5),
+        balance: val,
+        prevBalance,
+        delta,
+        deltaPct,
+        note: typeof snap.note === 'string' ? snap.note : '',
+      });
+    });
+
+    const latest = pointsAsc.length > 0 ? pointsAsc[pointsAsc.length - 1] : null;
+    const earliest = pointsAsc.length > 0 ? pointsAsc[0] : null;
+    const lastAuditedBalance = latest ? latest.balance : null;
+    const lastAuditedDate = latest ? latest.date : null;
+    const variance = lastAuditedBalance !== null ? liveBalance - lastAuditedBalance : null;
+    const lastDelta = latest ? latest.delta : null;
+    const allTimeDelta =
+      latest && earliest && pointsAsc.length >= 2 ? latest.balance - earliest.balance : null;
+
+    if (lastAuditedBalance !== null) {
+      totalLastAudited += lastAuditedBalance;
+    }
+
+    let status = 'never';
+    if (variance === null) {
+      status = 'never';
+      neverAuditedCount += 1;
+    } else if (Math.abs(variance) < 0.01) {
+      status = 'balanced';
+      balancedCount += 1;
+    } else if (variance > 0) {
+      status = 'higher';
+      driftedCount += 1;
+    } else {
+      status = 'lower';
+      driftedCount += 1;
+    }
+
+    const summary = {
+      id: acc.id,
+      name: acc.name || 'Unnamed Account',
+      type: acc.type || 'Savings',
+      liveBalance,
+      lastAuditedBalance,
+      lastAuditedDate,
+      variance,
+      lastDelta,
+      allTimeDelta,
+      auditCount: pointsAsc.length,
+      status,
+      chartPoints: pointsAsc,
+      historyDesc: [...pointsAsc].reverse(),
+    };
+
+    byAccountId[acc.id] = summary;
+    return summary;
+  });
+
+  return {
+    accounts: accountSummaries,
+    byAccountId,
+    totalLive,
+    totalLastAudited,
+    totalVariance: totalLive - totalLastAudited,
+    balancedCount,
+    driftedCount,
+    neverAuditedCount,
+  };
+}
+
+export function calcAuditSnapshotBreakdown(date, accounts = [], balanceHistory = []) {
+  if (!date) return null;
+  const safeAccounts = Array.isArray(accounts) ? accounts : [];
+  const safeHistory = Array.isArray(balanceHistory) ? balanceHistory : [];
+
+  const ascHistory = [...safeHistory]
+    .filter((h) => h && typeof h.date === 'string')
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const idx = ascHistory.findIndex((h) => h.date === date);
+  if (idx === -1) return null;
+
+  const snap = ascHistory[idx];
+  const prevSnap = idx > 0 ? ascHistory[idx - 1] : null;
+  const accMap = new Map(safeAccounts.map((a) => [a.id, a]));
+  const bals = snap.balances || {};
+  const prevBals = prevSnap?.balances || {};
+
+  const allIds = new Set([...Object.keys(bals), ...Object.keys(prevBals)]);
+  const rows = [];
+  let total = 0;
+  let prevTotal = prevSnap ? 0 : null;
+
+  allIds.forEach((id) => {
+    const hasCur = Object.prototype.hasOwnProperty.call(bals, id);
+    const hasPrev = prevSnap && Object.prototype.hasOwnProperty.call(prevBals, id);
+    const curVal = hasCur ? Number(bals[id]) || 0 : 0;
+    const prevVal = hasPrev ? Number(prevBals[id]) || 0 : prevSnap ? 0 : null;
+    total += curVal;
+    if (prevSnap) prevTotal += prevVal;
+
+    const meta = accMap.get(id);
+    const delta = prevVal !== null ? curVal - prevVal : null;
+    const deltaPct =
+      prevVal !== null && Math.abs(prevVal) > 0
+        ? ((curVal - prevVal) / Math.abs(prevVal)) * 100
+        : null;
+
+    rows.push({
+      accountId: id,
+      name: meta?.name || `Archived (${id})`,
+      type: meta?.type || 'Account',
+      isArchived: !meta,
+      balance: curVal,
+      prevBalance: prevVal,
+      delta,
+      deltaPct,
+    });
+  });
+
+  rows.sort((a, b) => b.balance - a.balance);
+
+  return {
+    date: snap.date,
+    note: typeof snap.note === 'string' ? snap.note : '',
+    total,
+    prevDate: prevSnap ? prevSnap.date : null,
+    prevTotal,
+    totalDelta: prevTotal !== null ? total - prevTotal : null,
+    rows,
+  };
+}
