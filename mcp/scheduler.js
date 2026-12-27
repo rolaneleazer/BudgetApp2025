@@ -6,7 +6,7 @@
 import cron from "node-cron";
 import { createClient } from "@supabase/supabase-js";
 import ws from "ws";
-import { generateReportHTML } from "./report-generator.js";
+import { generateReportPayload } from "./report-generator.js";
 import { sendReportEmail } from "./email.js";
 import { resolveSupabaseUrl, resolveSupabaseServiceKey } from "./core.js";
 
@@ -98,19 +98,23 @@ export function shouldFire(schedule) {
 }
 
 /**
- * Process a single schedule: fetch data, generate report, send email.
+ * Process a single schedule: fetch data, generate customized report, send email, and record log.
  */
 export async function processSchedule(supabase, schedule) {
   let status = 'success';
   let errorMessage = null;
   let email = null;
   try {
-    // Get the user's email from auth
+    // Get the user's email & display name from auth
     const { data: authData, error: authErr } = await supabase.auth.admin.getUserById(schedule.user_id);
     if (authErr || !authData?.user?.email) {
       throw new Error(authErr?.message || `Cannot find email for user ${schedule.user_id}`);
     }
     email = authData.user.email;
+    const displayName =
+      authData.user.user_metadata?.full_name ||
+      authData.user.user_metadata?.name ||
+      email.split('@')[0];
 
     // Fetch user's budget data
     const { data: rows, error: dataErr } = await supabase
@@ -125,8 +129,7 @@ export async function processSchedule(supabase, schedule) {
 
     const userData = rows[0];
     const range = schedule.report_range || 'current';
-    const html = generateReportHTML(userData, range);
-    const subject = `Budget App — Scheduled Report (${schedule.frequency})`;
+    const { subject, html } = generateReportPayload(userData, range, null, displayName);
 
     await sendReportEmail(email, subject, html);
 
@@ -158,6 +161,7 @@ export async function processSchedule(supabase, schedule) {
       console.warn('[Scheduler] Failed to write to scheduler_logs table:', logErr.message);
     }
   }
+  return { status, errorMessage, email };
 }
 
 /**

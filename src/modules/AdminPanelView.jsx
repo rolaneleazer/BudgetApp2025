@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Coins,
   Cpu,
   CreditCard,
   Database,
@@ -85,6 +86,7 @@ const DIAGNOSTIC_MODULES = [
   { id: 'pru-funds', label: 'Pru Life Funds', group: 'Finance', icon: Shield },
   { id: 'debts', label: 'Debt & Credit Cards', group: 'Finance', icon: CreditCard },
   { id: 'credits', label: 'Credits Receivable', group: 'Finance', icon: Users },
+  { id: 'receivables', label: 'Receivables & Payouts', group: 'Finance', icon: Coins },
   { id: 'major', label: 'Major Goals', group: 'Finance', icon: Target },
   { id: 'calendar', label: 'Calendar Bills', group: 'Finance', icon: Calendar },
   { id: 'graph', label: 'Financial Graph', group: 'Finance', icon: Network },
@@ -97,7 +99,7 @@ const DIAGNOSTIC_MODULES = [
   { id: 'code-sentinel', label: 'Code Sentinel', group: 'System', icon: Terminal },
   { id: 'raw', label: 'Raw Parser Module', group: 'System', icon: FileCode2 },
   { id: 'mcp', label: 'MCP Tools Schema', group: 'System', icon: Bot },
-  { id: 'scheduler', label: 'Email Scheduler', group: 'System', icon: Mail },
+  { id: 'scheduler', label: 'Email Center', group: 'System', icon: Mail },
 ];
 
 const PERMISSION_MODULES = [
@@ -112,10 +114,12 @@ const PERMISSION_MODULES = [
   { id: 'pru-funds', label: 'Pru Life Funds', group: 'Finance', icon: Shield },
   { id: 'debts', label: 'Debt Manager', group: 'Finance', icon: CreditCard },
   { id: 'credits', label: 'Credits', group: 'Finance', icon: Users },
+  { id: 'receivables', label: 'Receivables & Payouts', group: 'Finance', icon: Coins },
   { id: 'expenses', label: 'Major Goals', group: 'Finance', icon: Target },
   { id: 'calendar', label: 'Calendar Bills', group: 'Finance', icon: Calendar },
   { id: 'graph', label: 'Financial Graph', group: 'Finance', icon: Network },
   { id: 'reports', label: 'Reports', group: 'Finance', icon: BarChart3 },
+  { id: 'scheduler', label: 'Email Center', group: 'Finance', icon: Mail },
   { id: 'security', label: 'Cyber Security', group: 'System', icon: Shield },
   { id: 'pullboard', label: 'Pullboard (Specs)', group: 'System', icon: Layers },
   { id: 'ux-advisor', label: 'UX/UI Agent', group: 'System', icon: Palette },

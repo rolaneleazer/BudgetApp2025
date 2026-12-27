@@ -8,6 +8,7 @@ import {
   CreditCard,
   Handshake,
   Target,
+  Coins,
 } from 'lucide-react';
 import {
   KpiCard,
@@ -26,6 +27,7 @@ import {
   calcChristmasYearAnalytics,
   calcCreditPortfolioSummary,
   calcMonth,
+  calcReceivablesSummary,
   classifyExpense,
   displayKey,
   formatPeso,
@@ -209,6 +211,12 @@ export default function DashboardView({
   const activeGoalsBudget = useMemo(
     () => activeGoals.reduce((s, g) => s + (Number(g.budget) || 0), 0),
     [activeGoals]
+  );
+
+  // Planned receivables summary — strictly excluded from Net Worth & live Assets
+  const receivablesSummary = useMemo(
+    () => calcReceivablesSummary(budgetData?.receivables || []),
+    [budgetData?.receivables]
   );
 
   return (
@@ -475,6 +483,20 @@ export default function DashboardView({
                 value={formatPeso(outstandingCredits, fakeMode)}
                 valueClassName="text-emerald-600 dark:text-emerald-400"
                 onClick={() => setTab('credits')}
+                showChevron
+              />
+
+              <GroupedRow
+                icon={Coins}
+                title="Upcoming Receivables"
+                subtitle={
+                  receivablesSummary.plannedCount > 0
+                    ? `${receivablesSummary.plannedCount} planned · Next ${receivablesSummary.nextPayout?.expectedDate || 'TBD'} · Excluded from Net Worth`
+                    : 'Plan bonuses & time deposit interest · Not in Net Worth'
+                }
+                value={formatPeso(receivablesSummary.totalExpected, fakeMode)}
+                valueClassName="text-amber-600 dark:text-amber-400"
+                onClick={() => setTab('receivables')}
                 showChevron
               />
 

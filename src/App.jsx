@@ -18,8 +18,10 @@ import BudgetView from "./modules/BudgetView";
 import TransactionsView from "./modules/TransactionsView";
 import DebtsView from "./modules/DebtsView";
 import CreditsView from "./modules/CreditsView";
+import ReceivablesView from "./modules/ReceivablesView";
 import MajorExpensesView from "./modules/MajorExpensesView";
 import ReportsView from "./modules/ReportsView";
+import EmailCenterView from "./modules/EmailCenterView";
 import ChristmasAnalyticsView from "./modules/ChristmasAnalyticsView";
 import AccountDashboardView from "./modules/AccountDashboardView";
 import ReconcileView from "./modules/ReconcileView";
@@ -19290,9 +19292,11 @@ export default function App() {
     { id: 'pru-funds', label: sm ? '🛡️' : '🛡️ Pru Life Funds' },
     { id: 'debts', label: sm ? '💳' : '💳 Debt Manager' },
     { id: 'credits', label: sm ? '🤝' : '🤝 Credits' },
+    { id: 'receivables', label: sm ? '💰' : '💰 Receivables & Payouts' },
     { id: 'expenses', label: sm ? '🎯' : '🎯 Major' },
     { id: 'calendar', label: sm ? '📅' : '📅 Calendar' },
     { id: 'reports', label: sm ? '📊' : '📊 Reports' },
+    { id: 'scheduler', label: sm ? '✉️' : '✉️ Email Center' },
     { id: 'christmas-analytics', label: sm ? '🎁' : '🎁 Christmas Analytics' },
     ...(isAdmin ? [{ id: 'admin', label: sm ? '⚙️' : '⚙️ Admin Panel' }] : []),
   ].filter(t => getPermission(t.id) !== 'none');
@@ -19317,10 +19321,12 @@ export default function App() {
     'pru-funds': 'Pru Life UK (PH) PRULink Fund Value & NAVPU Tracker',
     debts: 'Debt Manager',
     credits: 'Credits (Money Owed)',
+    receivables: 'Receivables & Payouts',
     expenses: 'Major Expenses',
     calendar: 'Financial Calendar',
     graph: 'Financial Knowledge Graph',
     reports: 'Financial Reports',
+    scheduler: 'Email Center',
     'christmas-analytics': 'Christmas Analytics',
     admin: 'Admin Panel'
   };
@@ -19335,6 +19341,7 @@ export default function App() {
     // Balance Log removed — superseded by Reconcile & Audit tab (data preserved)
     { id: 'debts', label: 'Debts', icon: '💳', group: 'manage' },
     { id: 'credits', label: 'Credits (Owed to You)', icon: '🤝', group: 'manage' },
+    { id: 'receivables', label: 'Receivables & Payouts', icon: '💰', group: 'manage' },
     { id: 'expenses', label: 'Goals', icon: '🎯', group: 'manage' },
     { id: 'budget', label: 'Monthly Budget', icon: '📅', group: 'manage' },
     { id: 'history', label: 'Budget History', icon: '📋', group: 'manage' },
@@ -19343,6 +19350,7 @@ export default function App() {
     { id: 'pru-funds', label: 'Pru Life Funds', icon: '🛡️', group: 'analytics' },
     { id: 'graph', label: 'Financial Graph', icon: '🕸', group: 'analytics' },
     { id: 'reports', label: 'Reports', icon: '📊', group: 'analytics' },
+    { id: 'scheduler', label: 'Email Center', icon: '✉️', group: 'analytics' },
     { id: 'christmas-analytics', label: 'Christmas Analytics', icon: '🎁', group: 'analytics' },
     { id: 'security', label: 'Cyber Security', icon: '🛡️', group: 'admin' },
     { id: 'pullboard', label: 'Pullboard (Specs)', icon: '📋', group: 'admin' },
@@ -19509,10 +19517,12 @@ export default function App() {
               {tab === 'pru-funds' && <PruFundTrackerTab budgetData={budgetData} setBudgetData={setBudgetData} session={session} sm={sm} canUpdate={canUpdate} />}
               {tab === 'debts' && <DebtsView debts={debts} setDebts={setDebts} accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'credits' && <CreditsView credits={credits} setCredits={setCredits} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
+              {tab === 'receivables' && <ReceivablesView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'expenses' && <MajorExpensesView majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'calendar' && <CalendarTab budgetData={budgetData} sm={sm} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'graph' && <FinancialGraphTab budgetData={budgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} sm={sm} />}
               {tab === 'reports' && <ReportsView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} credits={credits} majorExpenses={majorExpenses} balanceHistory={balanceHistory} fakeMode={fakeMode} readOnly={readOnly} canUpdate={canUpdate} setTab={setTab} />}
+              {tab === 'scheduler' && <EmailCenterView session={session} isAdmin={isAdmin} users={users} budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} debts={debts} majorExpenses={majorExpenses} credits={credits} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}
               {tab === 'christmas-analytics' && <ChristmasAnalyticsView budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} setTab={setTab} />}
               {tab === 'security' && <SecurityCenterTab accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} majorExpenses={majorExpenses} setMajorExpenses={setMajorExpenses} credits={credits} setCredits={setCredits} debts={debts} setDebts={setDebts} balanceHistory={balanceHistory} setBalanceHistory={setBalanceHistory} session={session} role={role} sm={sm} canUpdate={canUpdate} fakeMode={fakeMode} setFakeMode={setFakeMode} onLockVaultNow={() => { setIsVaultLocked(true); appendSecurityLog('Vault manually locked by user.', 'INFO'); }} onAppendSecurityLog={appendSecurityLog} onRecordHoneypotIntrusion={recordHoneypotIntrusion} onEmergencySignOutAndWipe={handleEmergencySignOutAndWipe} />}
               {tab === 'pullboard' && <PullboardTab accounts={accounts} budgetData={budgetData} setBudgetData={setBudgetData} debts={debts} credits={credits} majorExpenses={majorExpenses} session={session} sm={sm} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} onAppendSecurityLog={appendSecurityLog} />}

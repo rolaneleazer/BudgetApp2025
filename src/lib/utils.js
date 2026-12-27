@@ -2835,3 +2835,204 @@ export function calcAuditSnapshotBreakdown(date, accounts = [], balanceHistory =
     rows,
   };
 }
+
+// ─── RECEIVABLES & TIME DEPOSIT INTEREST TIMELINE HELPERS ───────────────────
+
+export const RECEIVABLE_CATEGORIES = [
+  { id: 'bonus', label: 'Bonus', shortLabel: 'Bonus' },
+  { id: 'time_deposit', label: 'Time Deposit Interest', shortLabel: 'TD Interest' },
+  { id: 'other', label: 'Other Payout', shortLabel: 'Other' },
+];
+
+export function calcTimeDepositInterest({
+  principal = 0,
+  annualRatePct = 0,
+  termDays = 30,
+  applyWithholdingTax = true,
+  taxRatePct = 20,
+} = {}) {
+  const p = Math.max(0, Number(principal) || 0);
+  const r = Math.max(0, Number(annualRatePct) || 0) / 100;
+  const d = Math.max(0, Number(termDays) || 0);
+  const grossInterest = Math.round(p * r * (d / 365) * 100) / 100;
+  const taxRate = applyWithholdingTax ? Math.max(0, Number(taxRatePct) || 20) / 100 : 0;
+  const taxAmount = Math.round(grossInterest * taxRate * 100) / 100;
+  const netInterest = Math.round((grossInterest - taxAmount) * 100) / 100;
+  return {
+    principal: p,
+    grossInterest,
+    taxAmount,
+    netInterest,
+    totalMaturity: Math.round((p + netInterest) * 100) / 100,
+  };
+}
+
+export function calcReceivablesSummary(receivables = [], referenceDate = new Date()) {
+  const safeList = Array.isArray(receivables) ? receivables : [];
+  const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const todayUtc = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  const curYear = ref.getFullYear();
+
+  const planned = [];
+  const received = [];
+
+  let totalExpected = 0;
+  let next30DaysTotal = 0;
+  let next30DaysCount = 0;
+  let overdueTotal = 0;
+  let overdueCount = 0;
+  let bonusTotal = 0;
+  let timeDepositTotal = 0;
+  let otherTotal = 0;
+  let receivedTotal = 0;
+  let receivedYtdTotal = 0;
+
+  const monthBuckets = new Map();
+
+  safeList.forEach((item) => {
+    if (!item || typeof item !== 'object') return;
+    const amt = Math.max(0, Number(item.amount) || 0);
+    const cat =
+      item.category === 'bonus' || item.category === 'time_deposit' ? item.category : 'other';
+    const isReceived = item.status === 'received';
+
+    if (isReceived) {
+      const actualAmt = Math.max(0, Number(item.receivedAmount ?? amt) || 0);
+      receivedTotal += actualAmt;
+      const rDate = String(item.receivedDate || item.expectedDate || '');
+      if (rDate.startsWith(String(curYear))) {
+        receivedYtdTotal += actualAmt;
+      }
+      received.push({ ...item, category: cat, amount: amt, receivedAmount: actualAmt });
+      return;
+    }
+
+    totalExpected += amt;
+    if (cat === 'bonus') bonusTotal += amt;
+    else if (cat === 'time_deposit') timeDepositTotal += amt;
+    else otherTotal += amt;
+
+    const expDateStr = String(item.expectedDate || '').trim();
+    let daysUntil = null;
+    let monthKey = 'unscheduled';
+    let monthLabel = 'Unscheduled';
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(expDateStr)) {
+      const [yy, mm, dd] = expDateStr.split('-').map(Number);
+      const itemUtc = Date.UTC(yy, mm - 1, dd);
+      daysUntil = Math.round((itemUtc - todayUtc) / 86400000);
+      monthKey = `${yy}-${String(mm).padStart(2, '0')}`;
+      monthLabel = displayKey(monthKey);
+
+      if (daysUntil < 0) {
+        overdueTotal += amt;
+        overdueCount += 1;
+      } else if (daysUntil <= 30) {
+        next30DaysTotal += amt;
+        next30DaysCount += 1;
+      }
+    }
+
+    const enriched = {
+      ...item,
+      category: cat,
+      amount: amt,
+      expectedDate: expDateStr,
+      daysUntil,
+      monthKey,
+      monthLabel,
+    };
+    planned.push(enriched);
+
+    if (monthKey !== 'unscheduled') {
+      if (!monthBuckets.has(monthKey)) {
+        monthBuckets.set(monthKey, {
+          monthKey,
+          label: shortKey(monthKey),
+          fullLabel: monthLabel,
+          bonus: 0,
+          timeDeposit: 0,
+          other: 0,
+          total: 0,
+          items: [],
+        });
+      }
+      const bucket = monthBuckets.get(monthKey);
+      if (cat === 'bonus') bucket.bonus += amt;
+      else if (cat === 'time_deposit') bucket.timeDeposit += amt;
+      else bucket.other += amt;
+      bucket.total += amt;
+      bucket.items.push(enriched);
+    }
+  });
+
+  planned.sort((a, b) => {
+    const da = a.expectedDate || '9999-99-99';
+    const db = b.expectedDate || '9999-99-99';
+    return da.localeCompare(db);
+  });
+
+  received.sort((a, b) => {
+    const da = a.receivedDate || a.expectedDate || '';
+    const db = b.receivedDate || b.expectedDate || '';
+    return db.localeCompare(da);
+  });
+
+  const sortedMonthKeys = [...monthBuckets.keys()].sort((a, b) => a.localeCompare(b));
+  const monthlySeries = sortedMonthKeys.map((k) => {
+    const b = monthBuckets.get(k);
+    return {
+      monthKey: b.monthKey,
+      label: b.label,
+      fullLabel: b.fullLabel,
+      bonus: Math.round(b.bonus),
+      timeDeposit: Math.round(b.timeDeposit),
+      other: Math.round(b.other),
+      total: Math.round(b.total),
+    };
+  });
+
+  const timelineGroups = sortedMonthKeys.map((k) => {
+    const b = monthBuckets.get(k);
+    return {
+      monthKey: b.monthKey,
+      label: b.fullLabel,
+      total: b.total,
+      items: b.items.sort((x, y) => (x.expectedDate || '').localeCompare(y.expectedDate || '')),
+    };
+  });
+
+  const unscheduledItems = planned.filter((p) => p.monthKey === 'unscheduled');
+  if (unscheduledItems.length > 0) {
+    timelineGroups.push({
+      monthKey: 'unscheduled',
+      label: 'Unscheduled Date',
+      total: unscheduledItems.reduce((s, i) => s + i.amount, 0),
+      items: unscheduledItems,
+    });
+  }
+
+  const nextPayout =
+    planned.find((p) => p.daysUntil !== null && p.daysUntil >= 0) || planned[0] || null;
+
+  return {
+    planned,
+    received,
+    plannedCount: planned.length,
+    receivedCount: received.length,
+    totalExpected,
+    next30DaysTotal,
+    next30DaysCount,
+    overdueTotal,
+    overdueCount,
+    bonusTotal,
+    timeDepositTotal,
+    otherTotal,
+    receivedTotal,
+    receivedYtdTotal,
+    nextPayout,
+    monthlySeries,
+    timelineGroups,
+  };
+}
+

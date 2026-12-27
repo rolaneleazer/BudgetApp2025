@@ -26,10 +26,12 @@ export const BASELINE_USER_MODULES = new Set([
   "pru-funds",
   "debts",
   "credits",
+  "receivables",
   "expenses",
   "calendar",
   "graph",
   "reports",
+  "scheduler",
   "christmas-analytics",
 ]);
 

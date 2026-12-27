@@ -40,6 +40,8 @@ import {
   Pin,
   SlidersHorizontal,
   Gift,
+  Coins,
+  Mail,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { Button } from '@/components/ui/button';
@@ -65,6 +67,7 @@ const MODULE_ICONS = {
   transactions: ArrowLeftRight,
   debts: CreditCard,
   credits: Handshake,
+  receivables: Coins,
   expenses: Target,
   budget: CalendarRange,
   history: History,
@@ -73,6 +76,7 @@ const MODULE_ICONS = {
   'pru-funds': ShieldCheck,
   graph: Network,
   reports: BarChart3,
+  scheduler: Mail,
   'christmas-analytics': Gift,
   security: ShieldAlert,
   pullboard: ClipboardCheck,
