@@ -42,6 +42,7 @@ import {
   Gift,
   Coins,
   Mail,
+  BadgeCheck,
 } from 'lucide-react';
 import { useTheme } from '@/context/ThemeContext';
 import { Button } from '@/components/ui/button';
@@ -61,6 +62,7 @@ const NAV_CONFIG_STORAGE_KEY = 'budgetapp-nav-config-v1';
 const MODULE_ICONS = {
   dashboard: LayoutDashboard,
   'account-dashboard': Landmark,
+  approvals: BadgeCheck,
   accounts: Wallet,
   'account-manager': Wallet,
   reconcile: Scale,
@@ -106,6 +108,7 @@ export default function AppShell({
   defaultHomeTab = 'dashboard',
   navTabs = [],
   navGroups = [],
+  navBadges = {},
   navConfig,
   onSaveNavConfig,
   tabTitle,
@@ -392,6 +395,7 @@ export default function AppShell({
               {desktopPinnedTabs.map((item) => {
                 const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
                 const active = tab === item.id;
+                const badgeCount = Number(navBadges?.[item.id]) || 0;
                 return (
                   <button
                     key={`pin-${item.id}`}
@@ -399,7 +403,7 @@ export default function AppShell({
                     onClick={() => handleNavClick(item.id)}
                     title={sidebarCollapsed ? `${item.label} (Pinned)` : undefined}
                     className={cn(
-                      'w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-xs font-medium transition-colors duration-150 cursor-pointer',
+                      'relative w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-xs font-medium transition-colors duration-150 cursor-pointer',
                       sidebarCollapsed && 'justify-center px-0',
                       active
                         ? 'bg-primary/12 text-primary font-semibold'
@@ -408,7 +412,15 @@ export default function AppShell({
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
-                    {!sidebarCollapsed && (
+                    {!sidebarCollapsed && badgeCount > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 font-mono text-[10px] font-bold text-white tabular-nums shrink-0">
+                        {badgeCount > 99 ? '99+' : badgeCount}
+                      </span>
+                    )}
+                    {sidebarCollapsed && badgeCount > 0 && (
+                      <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-amber-500" />
+                    )}
+                    {!sidebarCollapsed && badgeCount === 0 && (
                       <Pin className="h-3 w-3 shrink-0 text-muted-foreground/60" />
                     )}
                   </button>
@@ -431,6 +443,7 @@ export default function AppShell({
                 {items.map((item) => {
                   const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
                   const active = tab === item.id;
+                  const badgeCount = Number(navBadges?.[item.id]) || 0;
                   return (
                     <button
                       key={item.id}
@@ -438,7 +451,7 @@ export default function AppShell({
                       onClick={() => handleNavClick(item.id)}
                       title={sidebarCollapsed ? item.label : undefined}
                       className={cn(
-                        'w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-xs font-medium transition-colors duration-150 cursor-pointer',
+                        'relative w-full flex items-center gap-2.5 rounded-lg px-2.5 h-9 text-xs font-medium transition-colors duration-150 cursor-pointer',
                         sidebarCollapsed && 'justify-center px-0',
                         active
                           ? 'bg-primary/12 text-primary font-semibold'
@@ -446,7 +459,15 @@ export default function AppShell({
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      {!sidebarCollapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+                      {!sidebarCollapsed && badgeCount > 0 && (
+                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 font-mono text-[10px] font-bold text-white tabular-nums shrink-0">
+                          {badgeCount > 99 ? '99+' : badgeCount}
+                        </span>
+                      )}
+                      {sidebarCollapsed && badgeCount > 0 && (
+                        <span className="absolute right-1.5 top-1 h-2 w-2 rounded-full bg-amber-500" />
+                      )}
                     </button>
                   );
                 })}
@@ -737,19 +758,27 @@ export default function AppShell({
           {mobilePinnedTabs.map((item) => {
             const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
             const active = tab === item.id;
+            const badgeCount = Number(navBadges?.[item.id]) || 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
                 className={cn(
-                  'flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer min-w-0',
+                  'relative flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer min-w-0',
                   active
                     ? 'bg-primary/14 text-primary'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <Icon className={cn('h-[20px] w-[20px] shrink-0', active && 'stroke-[2.25]')} />
+                <span className="relative inline-flex">
+                  <Icon className={cn('h-[20px] w-[20px] shrink-0', active && 'stroke-[2.25]')} />
+                  {badgeCount > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                      {badgeCount > 99 ? '99+' : badgeCount}
+                    </span>
+                  )}
+                </span>
                 <span
                   className={cn(
                     'text-[10px] leading-none tracking-tight max-w-full truncate px-0.5',
@@ -761,27 +790,42 @@ export default function AppShell({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMoreOpen(true)}
-            aria-label="Open all modules menu"
-            className={cn(
-              'flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer',
-              isMoreActive
-                ? 'bg-primary/14 text-primary'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <Menu className={cn('h-[20px] w-[20px]', isMoreActive && 'stroke-[2.25]')} />
-            <span
-              className={cn(
-                'text-[10px] leading-none tracking-tight',
-                isMoreActive ? 'font-semibold' : 'font-medium'
-              )}
-            >
-              More
-            </span>
-          </button>
+          {(() => {
+            const unpinnedBadgeTotal = customizedNavTabs.reduce((sum, item) => {
+              if (mobilePinnedIds.has(item.id)) return sum;
+              return sum + (Number(navBadges?.[item.id]) || 0);
+            }, 0);
+            return (
+              <button
+                type="button"
+                onClick={() => setMoreOpen(true)}
+                aria-label="Open all modules menu"
+                className={cn(
+                  'relative flex flex-col items-center justify-center min-h-[48px] gap-1 rounded-[22px] px-1 transition-all duration-150 active:scale-[0.95] cursor-pointer',
+                  isMoreActive
+                    ? 'bg-primary/14 text-primary'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <span className="relative inline-flex">
+                  <Menu className={cn('h-[20px] w-[20px]', isMoreActive && 'stroke-[2.25]')} />
+                  {unpinnedBadgeTotal > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                      {unpinnedBadgeTotal > 99 ? '99+' : unpinnedBadgeTotal}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    'text-[10px] leading-none tracking-tight',
+                    isMoreActive ? 'font-semibold' : 'font-medium'
+                  )}
+                >
+                  More
+                </span>
+              </button>
+            );
+          })()}
         </div>
       </nav>
 
@@ -892,6 +936,7 @@ export default function AppShell({
                     const Icon = MODULE_ICONS[item.id] || LayoutDashboard;
                     const active = tab === item.id;
                     const isPinnedMobile = mobilePinnedIds.has(item.id);
+                    const badgeCount = Number(navBadges?.[item.id]) || 0;
                     return (
                       <GroupedRow
                         key={item.id}
@@ -902,7 +947,11 @@ export default function AppShell({
                         showChevron
                         onClick={() => handleNavClick(item.id)}
                         trailing={
-                          isPinnedMobile ? (
+                          badgeCount > 0 ? (
+                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-amber-500 px-1.5 font-mono text-[11px] font-bold text-white tabular-nums">
+                              {badgeCount > 99 ? '99+' : badgeCount}
+                            </span>
+                          ) : isPinnedMobile ? (
                             <span className="text-[11px] font-medium text-muted-foreground">
                               Pinned
                             </span>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
   Line, LineChart, PieChart, Pie, Cell, AreaChart, Area, ComposedChart, ReferenceLine
@@ -24,9 +24,11 @@ import ReportsView from "./modules/ReportsView";
 import EmailCenterView from "./modules/EmailCenterView";
 import ChristmasAnalyticsView from "./modules/ChristmasAnalyticsView";
 import AccountDashboardView from "./modules/AccountDashboardView";
+import ApprovalsView from "./modules/ApprovalsView";
 import ReconcileView from "./modules/ReconcileView";
 import FinancialGraphView from "./modules/FinancialGraphView";
 import AdminPanelView from "./modules/AdminPanelView";
+import { fetchFundRequests } from "./lib/fundRequestsClient";
 import { usePaginatedList } from "./hooks/usePaginatedList";
 import { DataPagination, PageSizeSelect } from "./components/ui/data-pagination";
 import useInteractiveTable from "./hooks/useInteractiveTable";
@@ -19275,9 +19277,34 @@ export default function App() {
     }
   }, [session, profileResolved, defaultHomeTab, tab]);
 
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+
+  const refreshPendingApprovals = useCallback(async () => {
+    try {
+      const res = await fetchFundRequests({
+        session,
+        isAdmin,
+        localBudgetData: budgetData,
+      });
+      setPendingApprovalsCount(Number(res.pendingCount) || 0);
+    } catch {
+      const localList = Array.isArray(budgetData?.fundRequests) ? budgetData.fundRequests : [];
+      setPendingApprovalsCount(localList.filter((r) => r.status === 'pending').length);
+    }
+  }, [session, isAdmin, budgetData]);
+
+  useEffect(() => {
+    if (isSupabaseConfigured && !session) {
+      setPendingApprovalsCount(0);
+      return;
+    }
+    refreshPendingApprovals();
+  }, [session, isAdmin, budgetData?.fundRequests, refreshPendingApprovals]);
+
   const TABS = [
     { id: 'dashboard', label: sm ? '📊' : '📊 Dashboard' },
     { id: 'account-dashboard', label: sm ? '🏧' : '🏧 Account Dashboard' },
+    { id: 'approvals', label: sm ? '✅' : `✅ Approvals${pendingApprovalsCount > 0 ? ` (${pendingApprovalsCount})` : ''}` },
     { id: 'security', label: sm ? '🛡️' : '🛡️ Cyber Security' },
     { id: 'pullboard', label: sm ? '📋' : '📋 Pullboard' },
     { id: 'ux-advisor', label: sm ? '🎨' : '🎨 UX/UI Agent' },
@@ -19305,6 +19332,7 @@ export default function App() {
   const TLBL = {
     dashboard: 'Dashboard',
     'account-dashboard': 'Account Dashboard & In/Out Logs',
+    approvals: 'Approvals & Transfer Trail',
     security: 'Cyber Security & Data Protection',
     pullboard: 'Pullboard — Spec-Driven Workflow & Verification',
     'ux-advisor': 'UX/UI Design Architect & Advisor Agent',
@@ -19335,6 +19363,7 @@ export default function App() {
   const NAV_TABS = [
     { id: 'dashboard', label: 'Dashboard', icon: '📊', group: 'main' },
     { id: 'account-dashboard', label: 'Account Dashboard', icon: '🏧', group: 'main' },
+    { id: 'approvals', label: 'Approvals', icon: '✅', group: 'main' },
     { id: 'accounts', label: 'Accounts', icon: '🏦', group: 'manage' },
 
     { id: 'reconcile', label: 'Reconcile & Audit', icon: '🔍', group: 'manage' },
@@ -19437,6 +19466,7 @@ export default function App() {
         defaultHomeTab={defaultHomeTab}
         navTabs={NAV_TABS}
         navGroups={navGroups}
+        navBadges={{ approvals: pendingApprovalsCount }}
         navConfig={budgetData?.navConfig}
         onSaveNavConfig={(nextNavConfig) =>
           setBudgetData((prev) => ({ ...(prev || {}), navConfig: nextNavConfig }))
@@ -19506,7 +19536,8 @@ export default function App() {
           return (
             <>
               {tab === 'dashboard' && <DashboardView budgetData={budgetData} accounts={accounts} majorExpenses={majorExpenses} credits={credits} debts={debts} balanceHistory={balanceHistory} fakeMode={fakeMode} setTab={setTab} />}
-              {tab === 'account-dashboard' && <AccountDashboardView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} ownerName={viewingUserEmail || displayName} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
+              {tab === 'account-dashboard' && <AccountDashboardView accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} ownerName={viewingUserEmail || displayName} session={session} isAdmin={isAdmin} viewingUserId={viewingUserId} pendingApprovalsCount={pendingApprovalsCount} onSyncFundRequests={refreshPendingApprovals} onTriggerCanaryTrap={() => recordHoneypotIntrusion({ severity: 'CRITICAL', trapType: 'CANARY_ACCOUNT', trapName: 'Canary Bank Account Trap (BPI Executive Reserve ••9941)', attemptedAction: 'Snooper clicked decoy Canary Bank Account card to inspect passbook & Peso balance', responseAction: (secConfig.autoLockOnCanary && hasActiveVaultPin) ? 'Blocked Passbook Access + Logged Intruder IP & Device + Auto-Locked App Vault' : 'Served Decoy Hardware-Key Error 403-CANARY + Logged Intruder IP & Device', autoLock: Boolean(secConfig.autoLockOnCanary) })} />}
+              {tab === 'approvals' && <ApprovalsView session={session} isAdmin={isAdmin} viewingUserId={viewingUserId} accounts={accounts} setAccounts={setAccounts} budgetData={budgetData} setBudgetData={setBudgetData} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} onSyncFundRequests={refreshPendingApprovals} />}
               {tab === 'history' && <HistoryTab budgetData={budgetData} setBudgetData={setBudgetData} sm={sm} readOnly={readOnly} canUpdate={canUpdate} />}
               {tab === 'budget' && <BudgetView budgetData={budgetData} setBudgetData={setBudgetData} accounts={accounts} setAccounts={setAccounts} debts={debts} setDebts={setDebts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} setTab={setTab} />}
               {tab === 'accounts' && <AccountsView accounts={accounts} setAccounts={setAccounts} fakeMode={fakeMode} readOnly={readOnly} canWrite={canWrite} canUpdate={canUpdate} />}

@@ -77,6 +77,7 @@ import { DataPagination, PageSizeSelect } from '@/components/ui/data-pagination'
 const DIAGNOSTIC_MODULES = [
   { id: 'dashboard', label: 'Dashboard Module', group: 'Finance', icon: LayoutDashboard },
   { id: 'account-dashboard', label: 'Account Dashboard', group: 'Finance', icon: Wallet },
+  { id: 'approvals', label: 'Approvals Queue', group: 'Finance', icon: CheckCircle2 },
   { id: 'monthly', label: 'Monthly Budget', group: 'Finance', icon: Calendar },
   { id: 'history', label: 'Budget History', group: 'Finance', icon: Clock },
   { id: 'accounts', label: 'Accounts Ledger', group: 'Finance', icon: Landmark },
@@ -105,6 +106,7 @@ const DIAGNOSTIC_MODULES = [
 const PERMISSION_MODULES = [
   { id: 'dashboard', label: 'Dashboard', group: 'Finance', icon: LayoutDashboard },
   { id: 'account-dashboard', label: 'Account Dashboard', group: 'Finance', icon: Wallet },
+  { id: 'approvals', label: 'Approvals Queue', group: 'Finance', icon: CheckCircle2 },
   { id: 'budget', label: 'Monthly Budget', group: 'Finance', icon: Calendar },
   { id: 'history', label: 'History Logs', group: 'Finance', icon: Clock },
   { id: 'accounts', label: 'Accounts', group: 'Finance', icon: Landmark },

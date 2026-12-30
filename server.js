@@ -15,6 +15,7 @@ import oauthTokenHandler from "./api/oauth/token.js";
 import profileHandler from "./api/profile.js";
 import schedulesHandler from "./api/schedules.js";
 import sendReportHandler from "./api/send-report.js";
+import fundRequestsHandler from "./api/fund-requests.js";
 import { healthPayload } from "./mcp/core.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +57,7 @@ async function startServer() {
   app.all("/api/profile", wrapHandler(profileHandler));
   app.all("/api/schedules", wrapHandler(schedulesHandler));
   app.all("/api/send-report", wrapHandler(sendReportHandler));
+  app.all("/api/fund-requests", wrapHandler(fundRequestsHandler));
   app.all("/api/admin-tests", wrapHandler(adminTestsHandler));
   app.all(/^\/api\/admin(\/.*)?$/, wrapHandler(adminApiHandler));
 

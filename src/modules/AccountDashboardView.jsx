@@ -3,10 +3,14 @@ import { toast } from 'sonner';
 import {
   ArrowDown,
   ArrowDownLeft,
+  ArrowDownUp,
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   BookOpen,
   Check,
+  ChevronRight,
+  Clock,
   Eye,
   EyeOff,
   GripVertical,
@@ -15,6 +19,7 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -63,6 +68,12 @@ import {
   moveItemByStep,
   reorderById,
 } from '@/lib/utils';
+import { FUND_REQUEST_STATUSES, FUND_REQUEST_TYPES } from '@/lib/fundRequestsEngine';
+import WithdrawTransferSheet from '@/components/fund-requests/WithdrawTransferSheet';
+import RequestTrailSheet, {
+  formatRequestTimestamp,
+  getStatusMeta,
+} from '@/components/fund-requests/RequestTrailSheet';
 
 const ACCENT_PRESETS = [
   { label: 'Emerald', color: '#10b981' },
@@ -193,6 +204,11 @@ export default function AccountDashboardView({
   setTab,
   ownerName = '',
   onTriggerCanaryTrap,
+  session = null,
+  isAdmin = false,
+  viewingUserId = null,
+  pendingApprovalsCount = 0,
+  onSyncFundRequests,
 }) {
   const [periodRange, setPeriodRange] = useState('all'); // 'all' | 'this-month' | '30d' | '7d' | 'custom'
   const [customFrom, setCustomFrom] = useState('');
@@ -245,11 +261,63 @@ export default function AccountDashboardView({
   // Canary decoy modal
   const [canaryModalOpen, setCanaryModalOpen] = useState(false);
 
+  // Withdraw / Transfer Request & Approval Trail state
+  const [moveSheetOpen, setMoveSheetOpen] = useState(false);
+  const [moveSheetMode, setMoveSheetMode] = useState(FUND_REQUEST_TYPES.WITHDRAW);
+  const [moveSheetAccountId, setMoveSheetAccountId] = useState('');
+  const [activeTrailRequestId, setActiveTrailRequestId] = useState(null);
+  const [requestStatusFilter, setRequestStatusFilter] = useState('all');
+
   // Account card drag-and-drop & manual reorder state
   const [armedDragAccId, setArmedDragAccId] = useState(null);
   const [draggingAccId, setDraggingAccId] = useState(null);
   const [dragOverAccId, setDragOverAccId] = useState(null);
   const suppressCardClickRef = useRef(false);
+
+  const openMoveSheet = (mode, accId = '') => {
+    setMoveSheetMode(mode);
+    setMoveSheetAccountId(
+      accId || (selectedAccFilter !== 'all' ? selectedAccFilter : accounts[0]?.id || '')
+    );
+    setMoveSheetOpen(true);
+  };
+
+  const fundRequests = useMemo(() => {
+    const raw = Array.isArray(budgetData?.fundRequests) ? budgetData.fundRequests : [];
+    return [...raw].sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+  }, [budgetData?.fundRequests]);
+
+  const pendingFundRequests = useMemo(
+    () => fundRequests.filter((r) => r.status === FUND_REQUEST_STATUSES.PENDING),
+    [fundRequests]
+  );
+
+  const pendingTotalAmount = useMemo(
+    () => pendingFundRequests.reduce((s, r) => s + (Number(r.amount) || 0), 0),
+    [pendingFundRequests]
+  );
+
+  const filteredFundRequests = useMemo(() => {
+    return fundRequests.filter((r) => {
+      if (selectedAccFilter !== 'all') {
+        const matchesAcc =
+          String(r.fromAccountId) === String(selectedAccFilter) ||
+          String(r.toAccountId) === String(selectedAccFilter);
+        if (!matchesAcc) return false;
+      }
+      if (requestStatusFilter !== 'all' && r.status !== requestStatusFilter) return false;
+      return true;
+    });
+  }, [fundRequests, selectedAccFilter, requestStatusFilter]);
+
+  const activeTrailRequest = useMemo(
+    () => fundRequests.find((r) => r.id === activeTrailRequestId) || null,
+    [fundRequests, activeTrailRequestId]
+  );
+
+  const effectivePendingCount = Math.max(pendingFundRequests.length, pendingApprovalsCount || 0);
 
   const canReorderAccounts = Boolean(
     canUpdate && !readOnly && setAccounts && selectedAccFilter === 'all' && accounts.length > 1
@@ -811,20 +879,29 @@ export default function AccountDashboardView({
           </h2>
           <p className="text-xs md:text-sm text-muted-foreground">
             {ownerName ? `${ownerName} · ` : ''}
-            {accounts.length} accounts · Cash flow &amp; passbook ledger
+            {accounts.length} accounts · Tap any account to withdraw, transfer, or view passbook
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canWrite && !readOnly && (
+          {canWrite && !readOnly && accounts.length > 0 && (
             <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:items-center">
-              <Button size="sm" onClick={() => openQuickLogger('credit')} className="h-11 md:h-8 w-full sm:w-auto">
+              <Button
+                size="sm"
+                onClick={() => openMoveSheet(FUND_REQUEST_TYPES.WITHDRAW)}
+                className="h-11 md:h-8 w-full sm:w-auto gap-1.5"
+              >
+                <ArrowDownUp className="h-4 w-4 md:h-3.5 md:w-3.5" />
+                <span>Move Money</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openQuickLogger('credit')}
+                className="h-11 md:h-8 w-full sm:w-auto gap-1.5"
+              >
                 <ArrowDownLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
                 <span>Money In</span>
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => openQuickLogger('debit')} className="h-11 md:h-8 w-full sm:w-auto">
-                <ArrowUpRight className="h-4 w-4 md:h-3.5 md:w-3.5" />
-                <span>Money Out</span>
               </Button>
             </div>
           )}
@@ -841,6 +918,62 @@ export default function AccountDashboardView({
           </div>
         </div>
       </div>
+
+      {/* ─── LIVE PENDING APPROVALS BANNER ───────────────────────────────── */}
+      {effectivePendingCount > 0 && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 md:px-4 md:py-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-foreground">
+                {effectivePendingCount}{' '}
+                {effectivePendingCount === 1
+                  ? 'Withdrawal / Transfer Request'
+                  : 'Withdrawal & Transfer Requests'}{' '}
+                Awaiting Admin Approval
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5">
+                {pendingTotalAmount > 0 ? (
+                  <>
+                    <span className="font-mono tabular-nums font-semibold text-amber-700 dark:text-amber-300">
+                      {formatPeso(pendingTotalAmount, masked)}
+                    </span>{' '}
+                    pending in this account · Balances update only after admin sign-off
+                  </>
+                ) : (
+                  'Open Approvals to review and approve pending user requests'
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {pendingFundRequests[0] && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setActiveTrailRequestId(pendingFundRequests[0].id)}
+                className="min-h-[40px] md:min-h-[34px] flex-1 sm:flex-none bg-card"
+              >
+                {isAdmin ? 'Review Latest' : 'View Trail'}
+              </Button>
+            )}
+            {setTab && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setTab('approvals')}
+                className="min-h-[40px] md:min-h-[34px] flex-1 sm:flex-none"
+              >
+                Open Approvals ({effectivePendingCount})
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ─── PERIOD & ACCOUNT SCOPE TOOLBAR ──────────────────────────────── */}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -1150,7 +1283,8 @@ export default function AccountDashboardView({
                     </div>
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground group-hover:text-primary transition-colors shrink-0">
                       <BookOpen className="h-3.5 w-3.5" />
-                      <span>Passbook ({acc.txCount})</span>
+                      <span>Details ({acc.txCount})</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
                 </div>
@@ -1214,6 +1348,163 @@ export default function AccountDashboardView({
           </>
         )}
       </section>
+
+      {/* ─── WITHDRAWAL & TRANSFER REQUESTS + AUDIT TRAIL ────────────────── */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                Withdrawal &amp; Transfer Trail
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Every withdrawal and transfer request requires admin sign-off before balances move. Tap any item to inspect its full timeline.
+              </CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              {setTab && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTab('approvals')}
+                  className="h-9 text-xs"
+                >
+                  Open Approvals Center
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: `All (${fundRequests.length})` },
+              { id: 'pending', label: `Pending (${pendingFundRequests.length})` },
+              { id: 'approved', label: 'Approved' },
+              { id: 'rejected', label: 'Rejected' },
+            ].map((tabItem) => (
+              <button
+                key={tabItem.id}
+                type="button"
+                onClick={() => setRequestStatusFilter(tabItem.id)}
+                className={cn(
+                  'min-h-[36px] rounded-xl px-3 text-xs font-medium transition-colors cursor-pointer',
+                  requestStatusFilter === tabItem.id
+                    ? 'bg-primary text-primary-foreground font-semibold'
+                    : 'bg-secondary/75 text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {tabItem.label}
+              </button>
+            ))}
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          {filteredFundRequests.length === 0 ? (
+            <div className="py-8 text-center space-y-2">
+              <div className="text-sm font-medium text-foreground">
+                No withdrawal or transfer requests yet
+              </div>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                Tap <strong>Withdraw</strong> or <strong>Transfer</strong> on any account card above to submit a request for admin approval.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredFundRequests.slice(0, 8).map((req) => {
+                const isTransfer = req.type === FUND_REQUEST_TYPES.TRANSFER;
+                const statusMeta = getStatusMeta(req.status);
+                const StatusIcon = statusMeta.icon;
+                const isPending = req.status === FUND_REQUEST_STATUSES.PENDING;
+
+                return (
+                  <div
+                    key={req.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setActiveTrailRequestId(req.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setActiveTrailRequestId(req.id);
+                      }
+                    }}
+                    className="rounded-2xl border border-border bg-card hover:bg-secondary/35 p-3.5 transition-colors cursor-pointer flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div
+                        className={cn(
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl',
+                          isTransfer
+                            ? 'bg-sky-500/12 text-sky-600 dark:text-sky-400'
+                            : 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                        )}
+                      >
+                        {isTransfer ? (
+                          <ArrowDownUp className="h-4 w-4" />
+                        ) : (
+                          <ArrowUpRight className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-sm font-semibold text-foreground truncate">
+                            {req.fromAccountName}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          <span className="text-sm font-semibold text-foreground truncate">
+                            {isTransfer ? req.toAccountName : req.destinationLabel}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                          <span className="font-mono tabular-nums">{req.referenceCode}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatRequestTimestamp(req.createdAt)}</span>
+                          {req.note && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate max-w-[200px]">{req.note}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60 shrink-0">
+                      <div className="text-left sm:text-right">
+                        <div className="font-mono tabular-nums text-base font-bold text-foreground">
+                          {formatPeso(req.amount, masked)}
+                        </div>
+                        <div className={cn('inline-flex items-center gap-1 text-xs font-medium', statusMeta.textClass)}>
+                          <StatusIcon className="h-3.5 w-3.5" />
+                          <span>{statusMeta.shortLabel}</span>
+                        </div>
+                      </div>
+                      {isAdmin && isPending ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveTrailRequestId(req.id);
+                          }}
+                          className="min-h-[40px] md:min-h-[34px] text-xs"
+                        >
+                          Review
+                        </Button>
+                      ) : (
+                        <span className="text-xs font-medium text-muted-foreground">Trail →</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* ─── CASH FLOW CHART & ALLOCATION ────────────────────────────────── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -1511,15 +1802,20 @@ export default function AccountDashboardView({
         <DialogContent className="sm:max-w-3xl">
           {passbookAccount && (() => {
             const brand = resolveBankBrand(passbookAccount);
+            const accountPendingRequests = pendingFundRequests.filter(
+              (r) =>
+                String(r.fromAccountId) === String(passbookAccount.id) ||
+                String(r.toAccountId) === String(passbookAccount.id)
+            );
             return (
               <>
                 <DialogHeader>
                   <div className="flex items-center gap-3">
                     <BankMark brand={brand} />
                     <div className="min-w-0">
-                      <DialogTitle className="truncate">{passbookAccount.name} Passbook</DialogTitle>
+                      <DialogTitle className="truncate">{passbookAccount.name}</DialogTitle>
                       <DialogDescription>
-                        {brand.fullName} · Current Balance{' '}
+                        {brand.fullName} · Available Balance{' '}
                         <span className="font-mono font-semibold text-foreground">
                           {formatPeso(passbookAccount.balance, masked)}
                         </span>
@@ -1529,7 +1825,65 @@ export default function AccountDashboardView({
                 </DialogHeader>
 
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Primary Contextual Actions (Context-Locked to This Account) */}
+                  {canWrite && !readOnly && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetId = passbookAccount.id;
+                            setPassbookAccId(null);
+                            openMoveSheet(FUND_REQUEST_TYPES.WITHDRAW, targetId);
+                          }}
+                          className="inline-flex items-center justify-center gap-2 min-h-[46px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors active:scale-[0.98] cursor-pointer"
+                        >
+                          <ArrowUpRight className="h-4 w-4" />
+                          <span>Withdraw</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={accounts.length < 2}
+                          onClick={() => {
+                            const targetId = passbookAccount.id;
+                            setPassbookAccId(null);
+                            openMoveSheet(FUND_REQUEST_TYPES.TRANSFER, targetId);
+                          }}
+                          className="inline-flex items-center justify-center gap-2 min-h-[46px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition-colors active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                        >
+                          <ArrowDownUp className="h-4 w-4" />
+                          <span>Transfer</span>
+                        </button>
+                      </div>
+
+                      {accountPendingRequests.length > 0 && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+                          <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-medium min-w-0 truncate">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span className="truncate">
+                              {accountPendingRequests.length} pending{' '}
+                              {accountPendingRequests.length === 1 ? 'request' : 'requests'} awaiting approval
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const firstId = accountPendingRequests[0].id;
+                              setPassbookAccId(null);
+                              setActiveTrailRequestId(firstId);
+                            }}
+                            className="inline-flex items-center gap-0.5 font-semibold text-amber-800 dark:text-amber-200 hover:underline shrink-0 cursor-pointer"
+                          >
+                            <span>View Trail</span>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Passbook Filter & Secondary Manual Ledger Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/75">
                     <Tabs value={passbookFlow} onValueChange={setPassbookFlow}>
                       <TabsList>
                         <TabsTrigger value="all">All</TabsTrigger>
@@ -1538,21 +1892,24 @@ export default function AccountDashboardView({
                       </TabsList>
                     </Tabs>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       {canWrite && !readOnly && (
                         <>
                           <Button
+                            variant="ghost"
                             size="sm"
                             onClick={() => openQuickLogger('credit', passbookAccount.id)}
+                            className="h-9 md:h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                           >
-                            + In
+                            + Log In
                           </Button>
                           <Button
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             onClick={() => openQuickLogger('debit', passbookAccount.id)}
+                            className="h-9 md:h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
                           >
-                            - Out
+                            - Log Out
                           </Button>
                         </>
                       )}
@@ -1925,6 +2282,37 @@ export default function AccountDashboardView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ─── WITHDRAW / TRANSFER BOTTOM SHEET ────────────────────────────── */}
+      <WithdrawTransferSheet
+        open={moveSheetOpen}
+        onOpenChange={setMoveSheetOpen}
+        initialMode={moveSheetMode}
+        initialAccountId={moveSheetAccountId}
+        accounts={accounts}
+        budgetData={budgetData}
+        setBudgetData={setBudgetData}
+        session={session}
+        targetUserId={viewingUserId}
+        fakeMode={masked}
+        onSyncFundRequests={onSyncFundRequests}
+      />
+
+      {/* ─── REQUEST AUDIT TRAIL & ADMIN REVIEW BOTTOM SHEET ─────────────── */}
+      <RequestTrailSheet
+        request={activeTrailRequest}
+        open={Boolean(activeTrailRequest)}
+        onOpenChange={(open) => !open && setActiveTrailRequestId(null)}
+        isAdmin={isAdmin}
+        session={session}
+        activeViewingUserId={viewingUserId}
+        accounts={accounts}
+        setAccounts={setAccounts}
+        budgetData={budgetData}
+        setBudgetData={setBudgetData}
+        fakeMode={masked}
+        onSyncFundRequests={onSyncFundRequests}
+      />
     </div>
   );
 }

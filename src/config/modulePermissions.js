@@ -17,6 +17,7 @@ export const ADMIN_ONLY_MODULES = new Set([
 export const BASELINE_USER_MODULES = new Set([
   "dashboard",
   "account-dashboard",
+  "approvals",
   "history",
   "budget",
   "accounts",
