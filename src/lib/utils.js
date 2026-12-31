@@ -1,5 +1,9 @@
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import {
+  hydrateMonthlyItemsFromTemplate,
+  materializeCutoffListsFromMonthly,
+} from './budgetTemplateEngine.js';
 
 export function cn(...inputs) {
   return twMerge(clsx(inputs));
@@ -1010,23 +1014,19 @@ export function resolveCardBillingAmount(
 
 export function getMasterTemplate(budgetData = {}) {
   const raw = budgetData?.masterTemplate;
-  const normalizePeriod = (p) => ({
-    salary: Math.max(0, Number(p?.salary) || 0),
-    items: Array.isArray(p?.items)
-      ? p.items
-          .filter((it) => it && String(it.name || '').trim())
-          .map((it, idx) => ({
-            id: it.id || `tpl-${idx}-${String(it.name).toLowerCase().replace(/\s+/g, '-')}`,
-            name: String(it.name).trim(),
-            budget: Math.max(0, Number(it.budget) || 0),
-            defaultActualMode: it.defaultActualMode === 'zero' ? 'zero' : 'same',
-          }))
-      : [],
-  });
+  const monthlyItems = hydrateMonthlyItemsFromTemplate(raw || {});
+  const materialized = materializeCutoffListsFromMonthly(monthlyItems);
 
   return {
-    '5th': normalizePeriod(raw?.['5th']),
-    '20th': normalizePeriod(raw?.['20th']),
+    '5th': {
+      salary: Math.max(0, Number(raw?.['5th']?.salary) || 0),
+      items: materialized['5th'],
+    },
+    '20th': {
+      salary: Math.max(0, Number(raw?.['20th']?.salary) || 0),
+      items: materialized['20th'],
+    },
+    monthlyItems,
     updatedAt: raw?.updatedAt || null,
     hasSavedTemplate: Boolean(raw && raw.updatedAt),
   };

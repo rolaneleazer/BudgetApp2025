@@ -30,6 +30,20 @@ import {
   Gift,
 } from 'lucide-react';
 import ChristmasBudgetPanel from '@/components/budget/ChristmasBudgetPanel';
+import {
+  FullMonthTemplateEditor,
+  ApplyMonthOverridesPanel,
+} from '@/components/budget/FullMonthTemplateSection';
+import {
+  SPLIT_MODES,
+  applyOverridesToMonthlyItems,
+  computeCutoffSplit,
+  materializeCutoffListsFromMonthly,
+  mergeCutoffListsToMonthlyItems,
+  normalizeMonthlyTemplateItem,
+  removeMonthlyItemFromCutoff,
+  updateMonthlyItemFromCutoffEdit,
+} from '@/lib/budgetTemplateEngine';
 import useInteractiveTable from '@/hooks/useInteractiveTable';
 import {
   SortableFilterableHead,
@@ -222,15 +236,18 @@ export default function BudgetView({
   // Master Monthly Budget Template Modal State
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [templateModalTab, setTemplateModalTab] = useState('edit');
-  const [templateEditPeriod, setTemplateEditPeriod] = useState('5th');
+  const [templateEditPeriod, setTemplateEditPeriod] = useState('full');
   const [templateDraft, setTemplateDraft] = useState({
-    '5th': { salary: '', items: [] },
-    '20th': { salary: '', items: [] },
+    salary5th: '',
+    salary20th: '',
+    monthlyItems: [],
   });
   const [templateCardPlans, setTemplateCardPlans] = useState({});
+  const [applyOverrides, setApplyOverrides] = useState({});
   const [newTplItem, setNewTplItem] = useState({
     name: '',
     budget: '',
+    splitMode: SPLIT_MODES.FIFTY_FIFTY,
     defaultActualMode: 'same',
   });
   const [applyOptions, setApplyOptions] = useState({
@@ -1017,14 +1034,15 @@ export default function BudgetView({
   const openMasterTemplateModal = (initialTab = 'edit') => {
     const tpl = getMasterTemplate(budgetData);
     setTemplateDraft({
-      '5th': {
-        salary: tpl['5th'].salary > 0 ? String(tpl['5th'].salary) : '',
-        items: tpl['5th'].items.map((it) => ({ ...it, budget: String(it.budget ?? 0) })),
-      },
-      '20th': {
-        salary: tpl['20th'].salary > 0 ? String(tpl['20th'].salary) : '',
-        items: tpl['20th'].items.map((it) => ({ ...it, budget: String(it.budget ?? 0) })),
-      },
+      salary5th: tpl['5th'].salary > 0 ? String(tpl['5th'].salary) : '',
+      salary20th: tpl['20th'].salary > 0 ? String(tpl['20th'].salary) : '',
+      monthlyItems: (tpl.monthlyItems || []).map((it, idx) => {
+        const normalized = normalizeMonthlyTemplateItem(it, idx);
+        return {
+          ...normalized,
+          monthlyTotalInput: String(normalized.monthlyTotal),
+        };
+      }),
     });
     const planMap = {};
     (debts || []).forEach((card) => {
@@ -1037,8 +1055,14 @@ export default function BudgetView({
       };
     });
     setTemplateCardPlans(planMap);
-    setNewTplItem({ name: '', budget: '', defaultActualMode: 'same' });
-    setTemplateEditPeriod(activeTab === '20th' ? '20th' : '5th');
+    setApplyOverrides({});
+    setNewTplItem({
+      name: '',
+      budget: '',
+      splitMode: SPLIT_MODES.FIFTY_FIFTY,
+      defaultActualMode: 'same',
+    });
+    setTemplateEditPeriod('full');
     const existingCount =
       (monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0);
     setApplyOptions({
@@ -1079,7 +1103,7 @@ export default function BudgetView({
         fixedRows.push({
           id: `tpl-${pKey}-${Date.now()}-${idx}`,
           name: String(exp.name || '').trim(),
-          budget: String(budgetNum),
+          budget: budgetNum,
           defaultActualMode: actualNum === 0 && budgetNum > 0 ? 'zero' : 'same',
         });
       });
@@ -1089,30 +1113,43 @@ export default function BudgetView({
       };
     };
 
+    const p5 = extractPeriod('5th');
+    const p20 = extractPeriod('20th');
+    const mergedMonthly = mergeCutoffListsToMonthlyItems(p5.items, p20.items).map((it) => ({
+      ...it,
+      monthlyTotalInput: String(it.monthlyTotal),
+    }));
+
     setTemplateDraft({
-      '5th': extractPeriod('5th'),
-      '20th': extractPeriod('20th'),
+      salary5th: p5.salary,
+      salary20th: p20.salary,
+      monthlyItems: mergedMonthly,
     });
     setTemplateCardPlans(nextCardPlans);
-    toast.success(`Captured ${MONTH_NAMES[monthIdx]} ${year} bills & credit cards into template draft`);
+    setApplyOverrides({});
+    toast.success(`Captured ${MONTH_NAMES[monthIdx]} ${year} into Full-Month template draft`);
   };
 
-  const buildDraftMasterTemplateObj = () => {
-    const normalizePeriod = (pKey) => ({
-      salary: Math.max(0, Number(templateDraft[pKey]?.salary) || 0),
-      items: (templateDraft[pKey]?.items || [])
-        .filter((it) => String(it.name || '').trim())
-        .map((it) => ({
-          id: it.id || `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: String(it.name).trim(),
-          budget: Math.max(0, Number(it.budget) || 0),
-          defaultActualMode: it.defaultActualMode === 'zero' ? 'zero' : 'same',
-        })),
-    });
+  const buildDraftMasterTemplateObj = (overridesMap = null) => {
+    const cleanMonthly = (templateDraft.monthlyItems || [])
+      .filter((it) => String(it?.name || '').trim())
+      .map((it, idx) => normalizeMonthlyTemplateItem(it, idx));
+
+    const effectiveMonthly = overridesMap
+      ? applyOverridesToMonthlyItems(cleanMonthly, overridesMap)
+      : cleanMonthly;
+    const materialized = materializeCutoffListsFromMonthly(effectiveMonthly);
 
     return {
-      '5th': normalizePeriod('5th'),
-      '20th': normalizePeriod('20th'),
+      '5th': {
+        salary: Math.max(0, Number(templateDraft.salary5th) || 0),
+        items: materialized['5th'],
+      },
+      '20th': {
+        salary: Math.max(0, Number(templateDraft.salary20th) || 0),
+        items: materialized['20th'],
+      },
+      monthlyItems: cleanMonthly,
       updatedAt: new Date().toISOString(),
     };
   };
@@ -1132,31 +1169,70 @@ export default function BudgetView({
       };
     });
 
+  const handleUpdateMonthlyTemplateItem = (itemId, patch) => {
+    setTemplateDraft((prev) => ({
+      ...prev,
+      monthlyItems: (prev.monthlyItems || []).map((it) =>
+        it.id === itemId ? { ...it, ...patch } : it
+      ),
+    }));
+  };
+
+  const handleRemoveMonthlyTemplateItem = (itemId) => {
+    setTemplateDraft((prev) => ({
+      ...prev,
+      monthlyItems: (prev.monthlyItems || []).filter((it) => it.id !== itemId),
+    }));
+    setApplyOverrides((prev) => {
+      if (!prev[itemId]) return prev;
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
+    });
+  };
+
   const handleAddTemplateFixedItem = () => {
     const name = newTplItem.name.trim();
     if (!name) {
       toast.error('Enter a fixed bill name to add.');
       return;
     }
+    const targetSplitMode =
+      templateEditPeriod === '5th'
+        ? SPLIT_MODES.FIFTH_ONLY
+        : templateEditPeriod === '20th'
+          ? SPLIT_MODES.TWENTIETH_ONLY
+          : newTplItem.splitMode || SPLIT_MODES.FIFTY_FIFTY;
+
+    const total = Math.max(0, Number(newTplItem.budget) || 0);
+    const split = computeCutoffSplit({
+      monthlyTotal: total,
+      splitMode: targetSplitMode,
+      pct5th: 50,
+    });
     const item = {
-      id: `tpl-${templateEditPeriod}-${Date.now()}`,
+      id: `tpl-m-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       name,
-      budget: String(Math.max(0, Number(newTplItem.budget) || 0)),
+      ...split,
+      monthlyTotalInput: String(split.monthlyTotal),
       defaultActualMode: newTplItem.defaultActualMode === 'zero' ? 'zero' : 'same',
     };
+
     setTemplateDraft((prev) => ({
       ...prev,
-      [templateEditPeriod]: {
-        ...prev[templateEditPeriod],
-        items: [...(prev[templateEditPeriod]?.items || []), item],
-      },
+      monthlyItems: [...(prev.monthlyItems || []), item],
     }));
-    setNewTplItem({ name: '', budget: '', defaultActualMode: 'same' });
+    setNewTplItem({
+      name: '',
+      budget: '',
+      splitMode: targetSplitMode === SPLIT_MODES.FIFTY_FIFTY ? SPLIT_MODES.FIFTY_FIFTY : newTplItem.splitMode || SPLIT_MODES.FIFTY_FIFTY,
+      defaultActualMode: 'same',
+    });
   };
 
   const handleSaveMasterTemplate = (switchToApply = false) => {
     if (readOnly || !canWrite) return;
-    const savedTemplate = buildDraftMasterTemplateObj();
+    const savedTemplate = buildDraftMasterTemplateObj(null);
     const updatedDebts = buildDraftDebtsWithPlans();
 
     setBudgetData((prev) => ({
@@ -1169,7 +1245,7 @@ export default function BudgetView({
 
     if (switchToApply) {
       setTemplateModalTab('apply');
-      toast.success('Master template saved — review and apply below');
+      toast.success('Master template saved — review or adjust for this month below');
     } else {
       setTemplateModalOpen(false);
       toast.success('Master Monthly Budget template saved');
@@ -1178,9 +1254,10 @@ export default function BudgetView({
 
   const handleApplyMasterTemplate = () => {
     if (readOnly || !canWrite) return;
-    const savedTemplate = buildDraftMasterTemplateObj();
+    const savedTemplate = buildDraftMasterTemplateObj(null);
+    const applyTemplate = buildDraftMasterTemplateObj(applyOverrides);
     const updatedDebts = buildDraftDebtsWithPlans();
-    const snapshot = buildMasterTemplateSnapshot(savedTemplate, updatedDebts, instPlans);
+    const snapshot = buildMasterTemplateSnapshot(applyTemplate, updatedDebts, instPlans);
 
     if (snapshot.totalItems === 0 && snapshot['5th'].salary === 0 && snapshot['20th'].salary === 0) {
       toast.error('Your Master Template is empty. Add fixed bills or include credit cards first.');
@@ -1199,11 +1276,13 @@ export default function BudgetView({
       setDebts(updatedDebts);
     }
 
+    const overrideCount = Object.keys(applyOverrides || {}).length;
     const parts = [];
     if (stats.addedFixed > 0) parts.push(`${stats.addedFixed} fixed`);
     if (stats.addedCards > 0) parts.push(`${stats.addedCards} live ${stats.addedCards === 1 ? 'card' : 'cards'}`);
     if (stats.updatedCards > 0) parts.push(`${stats.updatedCards} ${stats.updatedCards === 1 ? 'card' : 'cards'} refreshed`);
     if (stats.preservedRollovers > 0) parts.push(`${stats.preservedRollovers} rolled kept`);
+    if (overrideCount > 0) parts.push(`${overrideCount} custom for ${MONTH_NAMES[monthIdx].slice(0, 3)}`);
 
     toast.success(
       `Applied Master Template to ${MONTH_NAMES[monthIdx]} ${year}${parts.length ? ` (${parts.join(' · ')})` : ''}`
@@ -2169,12 +2248,19 @@ export default function BudgetView({
     return resolveCardBillingAmount(editLinkedCard, instPlans, expenseForm.billingMode);
   }, [editLinkedCard, instPlans, expenseForm.billingMode]);
 
+  const templateCutoffItems = useMemo(
+    () => materializeCutoffListsFromMonthly(templateDraft.monthlyItems || []),
+    [templateDraft.monthlyItems]
+  );
+
   const templateDraftSnapshot = useMemo(() => {
     if (!templateModalOpen) return null;
-    const draftTpl = buildDraftMasterTemplateObj();
+    const draftTpl = buildDraftMasterTemplateObj(
+      templateModalTab === 'apply' ? applyOverrides : null
+    );
     const draftDebts = buildDraftDebtsWithPlans();
     return buildMasterTemplateSnapshot(draftTpl, draftDebts, instPlans);
-  }, [templateModalOpen, templateDraft, templateCardPlans, debts, instPlans]);
+  }, [templateModalOpen, templateModalTab, templateDraft, applyOverrides, templateCardPlans, debts, instPlans]);
 
   const targetMonthExistingCount =
     (monthData['5th']?.expenses?.length || 0) + (monthData['20th']?.expenses?.length || 0);
@@ -6096,7 +6182,7 @@ export default function BudgetView({
 
       {/* ─── MASTER MONTHLY BUDGET TEMPLATE MODAL (EDIT & APPLY) ─────────── */}
       <Dialog open={templateModalOpen} onOpenChange={setTemplateModalOpen}>
-        <DialogContent className="p-0 pb-0 pt-2.5 sm:p-0 sm:max-w-[680px] max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden">
+        <DialogContent className="p-0 pb-0 pt-2.5 sm:p-0 sm:max-w-[740px] max-h-[92dvh] sm:max-h-[88vh] flex flex-col overflow-hidden">
           <DialogHeader className="px-4 sm:px-6 pt-1 pb-3.5 sm:pt-5 sm:pb-4 mb-0 border-b border-border shrink-0">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pr-6">
               <div className="min-w-0">
@@ -6105,7 +6191,7 @@ export default function BudgetView({
                   <span className="truncate">Master Monthly Budget Template</span>
                 </DialogTitle>
                 <DialogDescription className="mt-0.5">
-                  Maintain your fixed 5th &amp; 20th budget and pull live credit card bills into any month.
+                  Plan full-month bills with 5th &amp; 20th cutoff splits and pull live credit card bills into any month.
                 </DialogDescription>
               </div>
             </div>
@@ -6142,22 +6228,26 @@ export default function BudgetView({
           <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5">
             {templateModalTab === 'edit' ? (
               <>
-                {/* Cutoff Switcher + Capture from Current Month */}
+                {/* View Switcher (Full Month | 5th Payday | 20th Payday) + Capture */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="inline-flex rounded-lg border border-border bg-secondary/40 p-0.5">
-                    {['5th', '20th'].map((pKey) => (
+                    {[
+                      { id: 'full', label: 'Full Month' },
+                      { id: '5th', label: '5th Payday' },
+                      { id: '20th', label: '20th Payday' },
+                    ].map((tabItem) => (
                       <button
-                        key={pKey}
+                        key={tabItem.id}
                         type="button"
-                        onClick={() => setTemplateEditPeriod(pKey)}
+                        onClick={() => setTemplateEditPeriod(tabItem.id)}
                         className={cn(
-                          'px-3.5 h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
-                          templateEditPeriod === pKey
+                          'px-3 h-8 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                          templateEditPeriod === tabItem.id
                             ? 'bg-background text-foreground shadow-xs'
                             : 'text-muted-foreground hover:text-foreground'
                         )}
                       >
-                        {pKey} Payday
+                        {tabItem.label}
                       </button>
                     ))}
                   </div>
@@ -6174,204 +6264,255 @@ export default function BudgetView({
                   </Button>
                 </div>
 
-                {/* Base Salary for Active Template Cutoff */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="tpl-base-salary">
-                    Base Salary ({templateEditPeriod} Payday)
-                  </Label>
-                  <div className="relative">
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
-                    >
-                      ₱
-                    </span>
-                    <Input
-                      id="tpl-base-salary"
-                      type="number"
-                      inputMode="decimal"
-                      step="any"
-                      min="0"
-                      value={templateDraft[templateEditPeriod]?.salary ?? ''}
-                      onChange={(e) =>
-                        setTemplateDraft((prev) => ({
-                          ...prev,
-                          [templateEditPeriod]: {
-                            ...prev[templateEditPeriod],
-                            salary: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="0"
-                      className="pl-7 font-mono tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                {/* Fixed & Recurring Bills List */}
-                <div className="space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h4 className="text-xs font-semibold text-foreground">
-                      Fixed &amp; Recurring Bills ({templateEditPeriod} Payday)
-                    </h4>
-                    <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                      {(templateDraft[templateEditPeriod]?.items || []).length} items
-                    </span>
-                  </div>
-
-                  {(templateDraft[templateEditPeriod]?.items || []).length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-border bg-secondary/15 px-4 py-5 text-center space-y-1">
-                      <div className="text-xs font-medium text-foreground">
-                        No fixed bills in {templateEditPeriod} Payday yet
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        Add recurring bills below or click Capture from {MONTH_NAMES[monthIdx].slice(0, 3)} {year} above.
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border border-border divide-y divide-border/70">
-                      {(templateDraft[templateEditPeriod]?.items || []).map((it, i) => (
-                        <div
-                          key={it.id || i}
-                          className="p-2.5 sm:p-3 flex flex-col sm:flex-row sm:items-center gap-2"
-                        >
-                          <Input
-                            value={it.name}
-                            onChange={(e) =>
-                              setTemplateDraft((prev) => ({
-                                ...prev,
-                                [templateEditPeriod]: {
-                                  ...prev[templateEditPeriod],
-                                  items: prev[templateEditPeriod].items.map((row, rIdx) =>
-                                    rIdx === i ? { ...row, name: e.target.value } : row
-                                  ),
-                                },
-                              }))
-                            }
-                            placeholder="Bill name"
-                            className="flex-1 min-w-0 h-9 md:h-8 text-xs"
-                          />
-                          <div className="flex items-center gap-1.5">
-                            <div className="relative w-32 sm:w-28 shrink-0">
-                              <span
-                                aria-hidden="true"
-                                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
-                              >
-                                ₱
-                              </span>
-                              <Input
-                                type="number"
-                                inputMode="decimal"
-                                step="any"
-                                min="0"
-                                value={it.budget}
-                                onChange={(e) =>
-                                  setTemplateDraft((prev) => ({
-                                    ...prev,
-                                    [templateEditPeriod]: {
-                                      ...prev[templateEditPeriod],
-                                      items: prev[templateEditPeriod].items.map((row, rIdx) =>
-                                        rIdx === i ? { ...row, budget: e.target.value } : row
-                                      ),
-                                    },
-                                  }))
-                                }
-                                className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
-                              />
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setTemplateDraft((prev) => ({
-                                  ...prev,
-                                  [templateEditPeriod]: {
-                                    ...prev[templateEditPeriod],
-                                    items: prev[templateEditPeriod].items.map((row, rIdx) =>
-                                      rIdx === i
-                                        ? {
-                                            ...row,
-                                            defaultActualMode:
-                                              row.defaultActualMode === 'zero' ? 'same' : 'zero',
-                                          }
-                                        : row
-                                    ),
-                                  },
-                                }))
-                              }
-                              title="Toggle whether Actual starts equal to Budget or ₱0 until spent"
-                              className={cn(
-                                'h-9 md:h-8 px-2 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0',
-                                it.defaultActualMode === 'zero'
-                                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                                  : 'border-border bg-secondary/35 text-muted-foreground hover:text-foreground'
-                              )}
-                            >
-                              {it.defaultActualMode === 'zero' ? 'Actual ₱0' : 'Auto-fill'}
-                            </button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="iconSm"
-                              className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
-                              onClick={() =>
-                                setTemplateDraft((prev) => ({
-                                  ...prev,
-                                  [templateEditPeriod]: {
-                                    ...prev[templateEditPeriod],
-                                    items: prev[templateEditPeriod].items.filter((_, rIdx) => rIdx !== i),
-                                  },
-                                }))
-                              }
-                              aria-label={`Remove ${it.name}`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Add New Fixed Bill Row */}
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
-                    <Input
-                      value={newTplItem.name}
-                      onChange={(e) => setNewTplItem((f) => ({ ...f, name: e.target.value }))}
-                      placeholder="Add fixed bill (e.g. Rent, Parents, Derma)"
-                      className="flex-1 h-9 md:h-8 text-xs"
-                    />
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1 sm:w-28">
+                {templateEditPeriod === 'full' ? (
+                  <FullMonthTemplateEditor
+                    salary5th={templateDraft.salary5th}
+                    salary20th={templateDraft.salary20th}
+                    onChangeSalary5th={(val) =>
+                      setTemplateDraft((prev) => ({ ...prev, salary5th: val }))
+                    }
+                    onChangeSalary20th={(val) =>
+                      setTemplateDraft((prev) => ({ ...prev, salary20th: val }))
+                    }
+                    monthlyItems={templateDraft.monthlyItems || []}
+                    onUpdateItem={handleUpdateMonthlyTemplateItem}
+                    onRemoveItem={handleRemoveMonthlyTemplateItem}
+                    onAddItem={handleAddTemplateFixedItem}
+                    newItem={newTplItem}
+                    onChangeNewItem={setNewTplItem}
+                    monthLabel={`${MONTH_NAMES[monthIdx].slice(0, 3)} ${year}`}
+                    fakeMode={fakeMode}
+                  />
+                ) : (
+                  <>
+                    {/* Base Salary for Active Template Cutoff */}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="tpl-base-salary">
+                        Base Salary ({templateEditPeriod} Payday)
+                      </Label>
+                      <div className="relative">
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground"
                         >
                           ₱
                         </span>
                         <Input
+                          id="tpl-base-salary"
                           type="number"
                           inputMode="decimal"
                           step="any"
                           min="0"
-                          value={newTplItem.budget}
-                          onChange={(e) => setNewTplItem((f) => ({ ...f, budget: e.target.value }))}
+                          value={
+                            templateEditPeriod === '5th'
+                              ? templateDraft.salary5th
+                              : templateDraft.salary20th
+                          }
+                          onChange={(e) =>
+                            setTemplateDraft((prev) => ({
+                              ...prev,
+                              [templateEditPeriod === '5th' ? 'salary5th' : 'salary20th']:
+                                e.target.value,
+                            }))
+                          }
                           placeholder="0"
-                          className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                          className="pl-7 font-mono tabular-nums"
                         />
                       </div>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={handleAddTemplateFixedItem}
-                        className="shrink-0 whitespace-nowrap"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        Add
-                      </Button>
                     </div>
-                  </div>
-                </div>
+
+                    {/* Fixed & Recurring Bills List (Live-Synced with Full Month) */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h4 className="text-xs font-semibold text-foreground">
+                          Fixed &amp; Recurring Bills ({templateEditPeriod} Payday)
+                        </h4>
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                          {(templateCutoffItems[templateEditPeriod] || []).length} items
+                        </span>
+                      </div>
+
+                      {(templateCutoffItems[templateEditPeriod] || []).length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border bg-secondary/15 px-4 py-5 text-center space-y-1">
+                          <div className="text-xs font-medium text-foreground">
+                            No fixed bills in {templateEditPeriod} Payday yet
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            Add a bill below, switch to Full Month to spread a monthly budget across both cutoffs, or click Capture from {MONTH_NAMES[monthIdx].slice(0, 3)} {year}.
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-lg border border-border divide-y divide-border/70">
+                          {(templateCutoffItems[templateEditPeriod] || []).map((it) => (
+                            <div
+                              key={it.id}
+                              className="p-2.5 sm:p-3 space-y-1.5"
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                <Input
+                                  value={it.name}
+                                  onChange={(e) =>
+                                    setTemplateDraft((prev) => ({
+                                      ...prev,
+                                      monthlyItems: updateMonthlyItemFromCutoffEdit(
+                                        prev.monthlyItems,
+                                        it.sourceMonthlyId,
+                                        templateEditPeriod,
+                                        { name: e.target.value }
+                                      ).map((row) => ({
+                                        ...row,
+                                        monthlyTotalInput: String(row.monthlyTotal),
+                                      })),
+                                    }))
+                                  }
+                                  placeholder="Bill name"
+                                  className="flex-1 min-w-0 h-9 md:h-8 text-xs"
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <div className="relative w-32 sm:w-28 shrink-0">
+                                    <span
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                                    >
+                                      ₱
+                                    </span>
+                                    <Input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="any"
+                                      min="0"
+                                      value={it.budget}
+                                      onChange={(e) =>
+                                        setTemplateDraft((prev) => ({
+                                          ...prev,
+                                          monthlyItems: updateMonthlyItemFromCutoffEdit(
+                                            prev.monthlyItems,
+                                            it.sourceMonthlyId,
+                                            templateEditPeriod,
+                                            { budget: e.target.value }
+                                          ).map((row) => ({
+                                            ...row,
+                                            monthlyTotalInput: String(row.monthlyTotal),
+                                          })),
+                                        }))
+                                      }
+                                      className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setTemplateDraft((prev) => ({
+                                        ...prev,
+                                        monthlyItems: updateMonthlyItemFromCutoffEdit(
+                                          prev.monthlyItems,
+                                          it.sourceMonthlyId,
+                                          templateEditPeriod,
+                                          {
+                                            defaultActualMode:
+                                              it.defaultActualMode === 'zero' ? 'same' : 'zero',
+                                          }
+                                        ).map((row) => ({
+                                          ...row,
+                                          monthlyTotalInput: String(row.monthlyTotal),
+                                        })),
+                                      }))
+                                    }
+                                    title="Toggle whether Actual starts equal to Budget or ₱0 until spent"
+                                    className={cn(
+                                      'h-9 md:h-8 px-2 rounded-md border text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0',
+                                      it.defaultActualMode === 'zero'
+                                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                        : 'border-border bg-secondary/35 text-muted-foreground hover:text-foreground'
+                                    )}
+                                  >
+                                    {it.defaultActualMode === 'zero' ? 'Actual ₱0' : 'Auto-fill'}
+                                  </button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="iconSm"
+                                    className="text-destructive hover:text-destructive hover:bg-destructive/10 shrink-0"
+                                    onClick={() =>
+                                      setTemplateDraft((prev) => ({
+                                        ...prev,
+                                        monthlyItems: removeMonthlyItemFromCutoff(
+                                          prev.monthlyItems,
+                                          it.sourceMonthlyId,
+                                          templateEditPeriod
+                                        ).map((row) => ({
+                                          ...row,
+                                          monthlyTotalInput: String(row.monthlyTotal),
+                                        })),
+                                      }))
+                                    }
+                                    aria-label={`Remove ${it.name} from ${templateEditPeriod} Payday`}
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </Button>
+                                </div>
+                              </div>
+                              {it.isSplitAcrossBoth && (
+                                <div className="text-[11px] text-muted-foreground font-mono tabular-nums flex items-center justify-between gap-2 px-0.5">
+                                  <span>
+                                    Split from {formatPeso(it.monthlyTotal, fakeMode)}/mo full-month budget
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTemplateEditPeriod('full')}
+                                    className="text-primary hover:underline font-sans font-medium cursor-pointer"
+                                  >
+                                    Adjust split
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Add New Fixed Bill Row */}
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                        <Input
+                          value={newTplItem.name}
+                          onChange={(e) => setNewTplItem((f) => ({ ...f, name: e.target.value }))}
+                          placeholder={`Add bill for ${templateEditPeriod} Payday`}
+                          className="flex-1 h-9 md:h-8 text-xs"
+                        />
+                        <div className="flex items-center gap-2">
+                          <div className="relative flex-1 sm:w-28">
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground"
+                            >
+                              ₱
+                            </span>
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              step="any"
+                              min="0"
+                              value={newTplItem.budget}
+                              onChange={(e) => setNewTplItem((f) => ({ ...f, budget: e.target.value }))}
+                              placeholder="0"
+                              className="pl-6 h-9 md:h-8 text-xs font-mono tabular-nums"
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleAddTemplateFixedItem}
+                            className="shrink-0 whitespace-nowrap"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {/* Live Linked Credit Cards Section */}
                 {debts.length > 0 && (
@@ -6498,7 +6639,31 @@ export default function BudgetView({
             ) : (
               /* ─── APPLY TO MONTH TAB ─────────────────────────────────── */
               templateDraftSnapshot && (
-                <div className="space-y-5">
+                <div className="space-y-4">
+                  {/* Full-Month Combined Summary Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-secondary/25 px-3.5 py-2.5 text-xs">
+                    <span className="font-semibold text-foreground">
+                      Full-Month Total ({MONTH_NAMES[monthIdx].slice(0, 3)} {year})
+                    </span>
+                    <div className="flex items-center gap-3 font-mono tabular-nums">
+                      <span className="text-muted-foreground">
+                        Fixed {formatPeso(templateDraftSnapshot.totalFixedAmount, fakeMode)}
+                      </span>
+                      {templateDraftSnapshot.totalCardAmount > 0 && (
+                        <span className="text-sky-600 dark:text-sky-400">
+                          + Cards {formatPeso(templateDraftSnapshot.totalCardAmount, fakeMode)}
+                        </span>
+                      )}
+                      <strong className="text-sm text-foreground">
+                        {formatPeso(
+                          templateDraftSnapshot['5th'].totalBudgeted +
+                            templateDraftSnapshot['20th'].totalBudgeted,
+                          fakeMode
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+
                   {/* Live Snapshot Preview for Both 5th & 20th */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {['5th', '20th'].map((pKey) => {
@@ -6538,6 +6703,25 @@ export default function BudgetView({
                       );
                     })}
                   </div>
+
+                  {/* Ephemeral Per-Month Adjustments Panel */}
+                  <ApplyMonthOverridesPanel
+                    monthlyItems={templateDraft.monthlyItems || []}
+                    applyOverrides={applyOverrides}
+                    onChangeOverride={(id, nextVal) =>
+                      setApplyOverrides((prev) => ({ ...prev, [id]: nextVal }))
+                    }
+                    onResetOverride={(id) =>
+                      setApplyOverrides((prev) => {
+                        const next = { ...prev };
+                        delete next[id];
+                        return next;
+                      })
+                    }
+                    onResetAllOverrides={() => setApplyOverrides({})}
+                    monthLabel={`${MONTH_NAMES[monthIdx].slice(0, 3)} ${year}`}
+                    fakeMode={fakeMode}
+                  />
 
                   {/* Live Credit Card Billing Breakdown Being Pulled */}
                   {templateDraftSnapshot.totalCardCount > 0 && (
